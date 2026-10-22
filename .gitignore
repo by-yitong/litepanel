@@ -8,6 +8,7 @@ backend/data/
 
 # ---- Go 后端 ----
 backend/litepanel-linux
+backend/internal/web/dist/
 backend/litepanel
 *.exe
 *.test
