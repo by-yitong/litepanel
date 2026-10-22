@@ -1,0 +1,34 @@
+# ---- 本地工具 / 会话 ----
+.zcode/
+.hallmark/
+
+# ---- 运行时数据(含 SQLite 库与用户站点数据,勿入库)----
+data/
+backend/data/
+
+# ---- Go 后端 ----
+backend/litepanel-linux
+backend/litepanel
+*.exe
+*.test
+*.out
+
+# ---- Web 前端 ----
+node_modules/
+frontend/dist/
+*.local
+
+# ---- Flutter 移动端 ----
+mobile/build/
+mobile/.dart_tool/
+mobile/android/.gradle/
+mobile/.flutter-plugins*
+mobile/android/local.properties
+*.apk
+*.ipa
+
+# ---- IDE / 系统 ----
+.idea/
+*.iml
+.vscode/
+.DS_Store

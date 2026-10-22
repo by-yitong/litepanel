@@ -1,0 +1,521 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Cable, Database, Plus, ServerCog } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+
+import { useMe } from '../../../hooks/useMe'
+import { useDetectLocal } from '../../../hooks/useDetectLocal'
+import { pgApi, pgQk, type PgServer } from '../../../api/database-pg'
+import { sysstoreApi, sysstoreQk } from '../../../api/sysstore'
+import { ConnInfoDrawer } from '../ConnInfoDrawer'
+import type { DatabaseRow } from '../DatabaseTable'
+import { GUIDE_APP_IDS, InstallGuideCard, InstallGuideSkeleton } from '../InstallGuideCard'
+import { LocalConnectCard } from '../LocalConnectCard'
+import { serverKindMeta } from '../meta'
+import { ServerInfoDialog } from '../ServerInfoDialog'
+import { StatusChip } from '../StatusChip'
+import { TableManager, type DbTableAdapter } from '../tables/TableManager'
+import { SysInstallDrawer } from '../../sysstore/SysInstallDrawer'
+import { Badge } from '../../ui/Badge'
+import { Button } from '../../ui/Button'
+import { Card } from '../../ui/Card'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { EmptyState } from '../../ui/EmptyState'
+import { ErrorState } from '../../ui/ErrorState'
+import { Select } from '../../ui/Select'
+import { Skeleton } from '../../ui/Skeleton'
+import { useToast } from '../../ui/Toast'
+import { PgDatabasesCard } from './DatabasesCard'
+import { PgServerCard, pgServerTarget } from './ServerCard'
+import { PgServerDialog, type PgServerDialogMode } from './ServerDialog'
+
+/** 服务器网格骨架 */
+function PgGridSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: 3 }, (_, i) => (
+        <Card key={i} className="p-5">
+          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="mt-3 h-4 w-1/2" />
+          <Skeleton className="mt-8 h-8 w-full" />
+        </Card>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * PostgreSQL tab:与 MySQL tab 同构的默认直达结构。
+ * 有本机(local)服务器时默认直达库管理视图:头部「PostgreSQL 数据库」
+ * + 服务器切换器,工具栏右侧「PostgreSQL 状态 chip(admin,含版本号,点击开服务详情弹窗)/
+ * 添加数据库 / 连接信息(仅本机)/ 管理服务器(admin)」,库表格置顶。
+ * 无本机服务器时保持原流程(引导卡 / 未接入提示卡 / 服务器网格);
+ * 服务器列表全员可见,库按归属隔离。
+ */
+export function PgTab() {
+  const queryClient = useQueryClient()
+  const { toast } = useToast()
+  const { isAdmin } = useMe()
+
+  const serversQuery = useQuery({ queryKey: pgQk.servers, queryFn: pgApi.listServers })
+
+  /** 默认视图当前服务器 id;null = 未手动选择(自动落到本机) */
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  /** 服务器网格层(admin 经「管理服务器」进入;无本机时为默认层) */
+  const [gridOpen, setGridOpen] = useState(false)
+  /** 新建库弹窗(工具栏「添加数据库」驱动,DatabaseTable 内受控挂载) */
+  const [createDbOpen, setCreateDbOpen] = useState(false)
+  const [serverDialogOpen, setServerDialogOpen] = useState(false)
+  /** 弹窗形态:remote = 添加/编辑远程服务器;local = 接入本机(编辑 local 记录时自动切换) */
+  const [dialogMode, setDialogMode] = useState<PgServerDialogMode>('remote')
+  const [editTarget, setEditTarget] = useState<PgServer | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<PgServer | null>(null)
+  /** 服务详情弹窗(header 右侧 PostgreSQL 状态 chip 驱动) */
+  const [infoOpen, setInfoOpen] = useState(false)
+  /** 连接信息抽屉目标(kind=local;null = 关闭) */
+  const [connTarget, setConnTarget] = useState<PgServer | null>(null)
+  const [installOpen, setInstallOpen] = useState(false)
+  /** 表级管理层目标库(v0.8;设置时整层渲染 TableManager) */
+  const [manageTarget, setManageTarget] = useState<DatabaseRow | null>(null)
+
+  const servers = useMemo(() => serversQuery.data ?? [], [serversQuery.data])
+  const localServer = useMemo(() => servers.find((s) => s.kind === 'local') ?? null, [servers])
+  const hasLocalServer = localServer !== null
+  /** 默认视图当前服务器:未手动选择时为本机;无本机且未选择时为 null(走网格流程) */
+  const activeServer = useMemo(
+    () => (selectedId === null ? localServer : servers.find((s) => s.id === selectedId) ?? null),
+    [servers, selectedId, localServer],
+  )
+  /** 切换器选项:本机置顶,其余按列表顺序 */
+  const switcherServers = useMemo(
+    () => [...servers.filter((s) => s.kind === 'local'), ...servers.filter((s) => s.kind !== 'local')],
+    [servers],
+  )
+
+  // 本机探测:admin、列表已加载且尚无 local 记录时才发(三 tab 共用一次查询)
+  const detectQuery = useDetectLocal(isAdmin === true && serversQuery.isSuccess && !hasLocalServer)
+  /** 提示卡:无 local 记录且探测到本机 5432 端口开放(探测失败静默不展示) */
+  const showLocalConnect =
+    isAdmin === true && serversQuery.isSuccess && !hasLocalServer && detectQuery.data?.postgres === true
+
+  // 首次使用引导判定:admin + 无任何接入记录 + 本机端口未开放 + 商店未安装该软件
+  const guideCandidate = isAdmin === true && serversQuery.isSuccess && servers.length === 0
+  const portClosed = detectQuery.data?.postgres === false
+  // 商店目录与软件商店页共用同一查询键(同 key 复用);仅引导候选且端口未开放时订阅,
+  // 存在「安装中」记录时 3s 轮询直到翻到已安装 / 失败
+  const storeQuery = useQuery({
+    queryKey: sysstoreQk.apps,
+    queryFn: sysstoreApi.list,
+    enabled: guideCandidate && portClosed,
+    refetchInterval: (query) =>
+      query.state.data?.some((a) => a.installed?.status === 'installing') ? 3000 : false,
+  })
+  const guideApp = useMemo(
+    () => storeQuery.data?.find((a) => a.id === GUIDE_APP_IDS.pg) ?? null,
+    [storeQuery.data],
+  )
+  /** installed 才算已装;安装中 / 失败 / 未装 → 引导卡照常(可再次打开抽屉) */
+  const appInstalled = guideApp?.installed?.status === 'installed'
+  const showInstallGuide = guideCandidate && portClosed && storeQuery.isSuccess && !appInstalled
+  /** 判定进行中(探测或商店目录未返回):展示引导骨架,避免空态闪烁 */
+  const guideDeciding =
+    guideCandidate && (detectQuery.isPending || (portClosed && storeQuery.isPending))
+  const guideVisible = guideCandidate && (showInstallGuide || guideDeciding)
+
+  // 商店状态翻到已安装 → 失效 servers,后端在本次列表请求自动生成本机接入记录,
+  // servers 变化后引导条件不再成立,页面自动回到正常列表
+  const installedNow = guideApp?.installed?.status === 'installed'
+  useEffect(() => {
+    if (installedNow) void queryClient.invalidateQueries({ queryKey: pgQk.servers })
+  }, [installedNow, queryClient])
+
+  // 列表刷新后选中服务器已不存在(被删除)→ 回退到本机(无本机则回网格层)
+  useEffect(() => {
+    if (
+      selectedId !== null &&
+      !serversQuery.isPending &&
+      !serversQuery.isError &&
+      !servers.some((s) => s.id === selectedId)
+    ) {
+      setSelectedId(null)
+      setManageTarget(null)
+    }
+  }, [selectedId, serversQuery.isPending, serversQuery.isError, servers])
+
+  // 表级管理 adapter(依赖仅原始值,引用稳定)
+  const manageServerId = activeServer?.id ?? null
+  const manageDbName = manageTarget?.name ?? null
+  const manageAdapter = useMemo<DbTableAdapter | null>(() => {
+    if (manageServerId === null || manageDbName === null) return null
+    const serverId = manageServerId
+    const dbName = manageDbName
+    return {
+      engine: 'pg',
+      listTables: () => pgApi.listTables(serverId, dbName),
+      getStructure: (table) => pgApi.getTableStructure(serverId, dbName, table),
+      getRows: (table, page, pageSize, sort) =>
+        pgApi.getTableRows(serverId, dbName, table, {
+          page,
+          pageSize,
+          sort: sort?.column,
+          order: sort?.order,
+        }),
+      insertRow: (table, values) => pgApi.insertRow(serverId, dbName, { table, values }),
+      updateRow: (table, pk, values) => pgApi.updateRow(serverId, dbName, { table, pk, values }),
+      deleteRow: (table, pk) => pgApi.deleteRow(serverId, dbName, { table, pk }),
+      exportDb: (table) => pgApi.exportDatabase(serverId, dbName, table),
+      importDb: async (file) => {
+        const result = await pgApi.importDatabase(serverId, dbName, file)
+        // 失效 qk 契约键(tables 前缀级联 structure / rows);TableManager 内部另失效自身作用域
+        void queryClient.invalidateQueries({ queryKey: pgQk.tables(serverId, dbName) })
+        return result
+      },
+      createTable: async (payload) => {
+        const result = await pgApi.createTable(serverId, dbName, payload)
+        void queryClient.invalidateQueries({ queryKey: pgQk.tables(serverId, dbName) })
+        return result
+      },
+      dropTable: async (table) => {
+        const result = await pgApi.dropTable(serverId, dbName, table)
+        void queryClient.invalidateQueries({ queryKey: pgQk.tables(serverId, dbName) })
+        return result
+      },
+      truncateTable: async (table) => {
+        const result = await pgApi.truncateTable(serverId, dbName, table)
+        void queryClient.invalidateQueries({ queryKey: pgQk.tables(serverId, dbName) })
+        return result
+      },
+    }
+  }, [manageServerId, manageDbName, queryClient])
+
+  // 连接测试(admin-only):header 状态 chip 与服务详情弹窗共用同一查询;
+  // enabled 保证仅 admin + 默认视图有激活服务器时发请求(普通用户不发,避免 403 噪音)
+  const testQuery = useQuery({
+    queryKey: pgQk.test(manageServerId ?? 0),
+    queryFn: () => pgApi.testServer(manageServerId as number),
+    enabled: isAdmin === true && manageServerId !== null && !gridOpen,
+  })
+  /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(emerald + 版本) */
+  const chipState = testQuery.isPending
+    ? { tone: 'slate' as const, pulse: false, version: undefined }
+    : testQuery.isError
+      ? { tone: 'red' as const, pulse: false, version: '未连接' }
+      : { tone: 'emerald' as const, pulse: true, version: testQuery.data?.version || undefined }
+
+  const openInfo = useCallback(() => setInfoOpen(true), [])
+  const closeInfo = useCallback(() => setInfoOpen(false), [])
+
+  const openCreate = useCallback(() => {
+    setEditTarget(null)
+    setDialogMode('remote')
+    setServerDialogOpen(true)
+  }, [])
+  const openConnectLocal = useCallback(() => {
+    setEditTarget(null)
+    setDialogMode('local')
+    setServerDialogOpen(true)
+  }, [])
+  const openEdit = useCallback((server: PgServer) => {
+    setEditTarget(server)
+    setDialogMode(server.kind === 'local' ? 'local' : 'remote')
+    setServerDialogOpen(true)
+  }, [])
+  const closeServerDialog = useCallback(() => setServerDialogOpen(false), [])
+  const closeDelete = useCallback(() => setDeleteTarget(null), [])
+
+  const openDetail = useCallback((server: PgServer) => {
+    setSelectedId(server.id)
+    setCreateDbOpen(false)
+    setGridOpen(false)
+    setManageTarget(null)
+    setInfoOpen(false)
+  }, [])
+  /** 网格层「管理服务器」入口(admin);返回时回退到默认视图 */
+  const openGrid = useCallback(() => {
+    setGridOpen(true)
+    setCreateDbOpen(false)
+    setManageTarget(null)
+    setInfoOpen(false)
+  }, [])
+  const backToDefaultView = useCallback(() => setGridOpen(false), [])
+  /** 无本机时从默认视图返回服务器网格 */
+  const backToGrid = useCallback(() => {
+    setSelectedId(null)
+    setCreateDbOpen(false)
+    setManageTarget(null)
+    setInfoOpen(false)
+  }, [])
+  const openConnInfo = useCallback((server: PgServer) => setConnTarget(server), [])
+  const closeConnInfo = useCallback(() => setConnTarget(null), [])
+  const openInstall = useCallback(() => setInstallOpen(true), [])
+  const closeInstall = useCallback(() => setInstallOpen(false), [])
+  const openCreateDb = useCallback(() => setCreateDbOpen(true), [])
+  const closeCreateDb = useCallback(() => setCreateDbOpen(false), [])
+
+  /** 服务器切换器:切换数据源并复位联动状态 */
+  const switchServer = useCallback((id: number) => {
+    if (!Number.isFinite(id)) return
+    setSelectedId(id)
+    setCreateDbOpen(false)
+    setManageTarget(null)
+    setInfoOpen(false)
+  }, [])
+
+  /** 表级管理「返回」:回到默认库管理视图 */
+  const closeManage = useCallback(() => setManageTarget(null), [])
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => pgApi.deleteServer(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: pgQk.servers })
+      setDeleteTarget(null)
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : '删除失败', 'error'),
+  })
+
+  const confirmDelete = useCallback(() => {
+    if (deleteTarget) deleteMutation.mutate(deleteTarget.id)
+  }, [deleteMutation, deleteTarget])
+
+  // ---------- 第零层:首次使用引导(整体替换列表区域) ----------
+
+  if (guideVisible) {
+    return (
+      <div className="space-y-4">
+        {showInstallGuide ? (
+          <InstallGuideCard
+            engineLabel="PostgreSQL"
+            canInstall={guideApp !== null}
+            onInstall={openInstall}
+            onAddRemote={openCreate}
+          />
+        ) : (
+          <InstallGuideSkeleton />
+        )}
+        {installOpen && guideApp ? (
+          <SysInstallDrawer key={guideApp.id} app={guideApp} onClose={closeInstall} />
+        ) : null}
+        <PgServerDialog open={serverDialogOpen} server={editTarget} mode={dialogMode} onClose={closeServerDialog} />
+      </div>
+    )
+  }
+
+  // ---------- 服务器列表加载中(避免默认视图 / 网格层之间闪烁) ----------
+
+  if (serversQuery.isPending) {
+    return <PgGridSkeleton />
+  }
+
+  // ---------- 默认视图:库管理(有激活服务器且未打开网格层) ----------
+
+  if (activeServer && !gridOpen) {
+    // 表级管理层(v0.8):从库表格「管理」进入,整层替换默认视图
+    if (manageTarget && manageAdapter) {
+      return (
+        <TableManager
+          title={manageTarget.name}
+          description={`PostgreSQL · ${activeServer.username} @ ${pgServerTarget(activeServer)}`}
+          adapter={manageAdapter}
+          onBack={closeManage}
+        />
+      )
+    }
+
+    const kindMeta = serverKindMeta[activeServer.kind] ?? serverKindMeta.remote
+    return (
+      <div className="space-y-4">
+        {hasLocalServer ? null : (
+          <div>
+            <Button size="sm" variant="ghost" onClick={backToGrid}>
+              <ArrowLeft className="size-3.5" />
+              返回列表
+            </Button>
+          </div>
+        )}
+
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-semibold tracking-tight text-slate-900">PostgreSQL 数据库</h2>
+              <Badge tone={kindMeta.tone}>{kindMeta.label}</Badge>
+              {switcherServers.length > 1 ? (
+                <Select
+                  value={String(activeServer.id)}
+                  onChange={(v) => switchServer(Number(v))}
+                  ariaLabel="切换 PostgreSQL 服务器"
+                  className="w-44"
+                >
+                  {switcherServers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.kind === 'local' ? '本机' : s.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
+            </div>
+            <p className="mt-1 break-all font-mono text-xs text-slate-500" title={kindMeta.hint}>
+              {activeServer.username} @ {pgServerTarget(activeServer)}
+            </p>
+            {activeServer.remark ? <p className="mt-1 text-xs text-slate-400">{activeServer.remark}</p> : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {isAdmin ? (
+              <StatusChip
+                label="PostgreSQL"
+                title="PostgreSQL 状态与详情"
+                tone={chipState.tone}
+                pulse={chipState.pulse}
+                version={chipState.version}
+                onClick={openInfo}
+              />
+            ) : null}
+            <Button size="sm" variant="primary" onClick={openCreateDb}>
+              <Plus className="size-3.5" />
+              添加数据库
+            </Button>
+            {activeServer.kind === 'local' ? (
+              <Button size="sm" variant="secondary" onClick={() => openConnInfo(activeServer)}>
+                <Cable className="size-3.5" />
+                连接信息
+              </Button>
+            ) : null}
+            {isAdmin ? (
+              <Button size="sm" variant="secondary" onClick={openGrid}>
+                <ServerCog className="size-3.5" />
+                管理服务器
+              </Button>
+            ) : null}
+          </div>
+        </header>
+
+        <PgDatabasesCard
+          serverId={activeServer.id}
+          isAdmin={isAdmin}
+          createOpen={createDbOpen}
+          onCreateClose={closeCreateDb}
+          onManage={setManageTarget}
+        />
+
+        {/* PostgreSQL 服务详情弹窗(header 状态 chip 驱动;test 查询在 tab 层,结果下传) */}
+        <ServerInfoDialog
+          open={infoOpen && activeServer !== null}
+          title="PostgreSQL 服务"
+          description="PostgreSQL 服务器连接状态"
+          kindLabel={serverKindMeta[activeServer.kind]?.label ?? '—'}
+          target={pgServerTarget(activeServer)}
+          username={activeServer.username}
+          test={testQuery}
+          onClose={closeInfo}
+          onOpenConnInfo={activeServer.kind === 'local' ? () => openConnInfo(activeServer) : undefined}
+        />
+
+        {connTarget ? (
+          <ConnInfoDrawer
+            engine="postgres"
+            serverId={connTarget.id}
+            serverName={connTarget.name}
+            fetchInfo={pgApi.connInfo}
+            changePassword={pgApi.changePassword}
+            onClose={closeConnInfo}
+          />
+        ) : null}
+      </div>
+    )
+  }
+
+  // ---------- 服务器网格层(无本机时的默认层;有本机时经「管理服务器」进入) ----------
+
+  return (
+    <div className="space-y-4">
+      {hasLocalServer ? (
+        <div>
+          <Button size="sm" variant="ghost" onClick={backToDefaultView}>
+            <ArrowLeft className="size-3.5" />
+            返回数据库列表
+          </Button>
+        </div>
+      ) : null}
+
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-slate-500">
+          PostgreSQL 服务器管理{servers.length > 0 ? ` · 共 ${servers.length} 台服务器` : ''}
+        </p>
+        {isAdmin ? (
+          <Button variant="primary" onClick={openCreate}>
+            <Plus className="size-4" />
+            添加远程服务器
+          </Button>
+        ) : null}
+      </header>
+
+      {/* 本机服务未接入提示(仅 admin,无 local 记录且探测到端口) */}
+      {showLocalConnect ? <LocalConnectCard engineLabel="PostgreSQL" onConnect={openConnectLocal} /> : null}
+
+      {serversQuery.isError ? (
+        <Card>
+          <ErrorState
+            message={`服务器列表加载失败:${serversQuery.error instanceof Error ? serversQuery.error.message : '未知错误'}`}
+            onRetry={() => void serversQuery.refetch()}
+          />
+        </Card>
+      ) : servers.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={Database}
+            title="暂无 PostgreSQL 服务器"
+            description={
+              isAdmin
+                ? '点击「添加远程服务器」接入外部 PostgreSQL;本机已安装的服务会被自动检测,提示一键接入。'
+                : '管理员尚未接入 PostgreSQL 服务器。'
+            }
+            action={
+              isAdmin ? (
+                <Button variant="primary" onClick={openCreate}>
+                  <Plus className="size-4" />
+                  添加远程服务器
+                </Button>
+              ) : undefined
+            }
+          />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {servers.map((server) => (
+            <PgServerCard
+              key={server.id}
+              server={server}
+              onOpen={openDetail}
+              onEdit={openEdit}
+              onDelete={setDeleteTarget}
+              onConnInfo={openConnInfo}
+              isAdmin={isAdmin}
+            />
+          ))}
+        </div>
+      )}
+
+      <PgServerDialog open={serverDialogOpen} server={editTarget} mode={dialogMode} onClose={closeServerDialog} />
+
+      {connTarget ? (
+        <ConnInfoDrawer
+          engine="postgres"
+          serverId={connTarget.id}
+          serverName={connTarget.name}
+          fetchInfo={pgApi.connInfo}
+          changePassword={pgApi.changePassword}
+          onClose={closeConnInfo}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={`移除服务器「${deleteTarget?.name ?? ''}」`}
+        description="仅删除面板中的接入记录,不影响数据库本身与其中的数据。"
+        confirmText="确认移除"
+        danger
+        loading={deleteMutation.isPending}
+        onConfirm={confirmDelete}
+        onClose={closeDelete}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+/* Hallmark · genre: modern-minimal · macrostructure: Dashboard Workbench · design-system: design.md · designed-as-app
+ * theme: Obsidian(dark,默认)/ Paper(light)· html[data-theme] 切换,工具类全走 var() 引用
+ * 语义状态色:运行中 emerald / 错误 red / 停止 slate;主题色 blue-600 一族。
+ */
+
+@theme {
+  --color-canvas: oklch(0.152 0.012 262);
+  --color-surface: oklch(0.21 0.014 262);
+  --color-chrome: oklch(0.129 0.012 265.8);
+  /* 深色反转刻度(蓝灰调):50 最弱底色 → 950 最强文字 */
+  --color-slate-50: oklch(0.192 0.012 262);
+  --color-slate-100: oklch(0.233 0.013 262);
+  --color-slate-200: oklch(0.28 0.014 262);
+  --color-slate-300: oklch(0.395 0.017 262);
+  --color-slate-400: oklch(0.52 0.02 262);
+  --color-slate-500: oklch(0.6 0.02 262);
+  --color-slate-600: oklch(0.68 0.018 262);
+  --color-slate-700: oklch(0.76 0.015 262);
+  --color-slate-800: oklch(0.86 0.01 262);
+  --color-slate-900: oklch(0.93 0.006 262);
+  --color-slate-950: oklch(0.97 0.003 262);
+  /* 主题内语义:浮起面/发丝线/输入底/骨架(随主题翻转) */
+  --color-raised: oklch(1 0 0 / 0.05);
+  --color-raised-hover: oklch(1 0 0 / 0.1);
+  --color-raised-active: oklch(1 0 0 / 0.15);
+  --color-hairline: oklch(1 0 0 / 0.1);
+  --color-field: oklch(1 0 0 / 0.05);
+  --color-skeleton: oklch(1 0 0 / 0.1);
+  /* 深底上的强调墨色(随主题翻转:dark 亮档 / light 深档) */
+  --color-accent-ink: oklch(0.707 0.165 254.6);
+  --color-accent-ink-hi: oklch(0.809 0.131 255.1);
+  --color-ok-ink: oklch(0.845 0.143 164.9);
+  --color-danger-ink: oklch(0.704 0.191 22.2);
+  --color-info-ink: oklch(0.789 0.154 211.5);
+  /* 墨轨上的固定前景(chrome 两主题恒暗,不翻转) */
+  --color-on-chrome: oklch(0.93 0.006 262);
+  --color-on-chrome-muted: oklch(0.72 0.015 262);
+  --color-on-chrome-faint: oklch(0.56 0.018 262);
+  --color-on-chrome-accent: oklch(0.707 0.165 254.6);
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* 触控指针检测:粗指针(触屏)下提升图标按钮命中区,细指针(鼠标)不受影响 */
+@custom-variant pointer-coarse (@media (pointer: coarse));
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+/* Paper 浅色主题:slate 回到原刻度,语义墨色换深档;chrome 侧栏两主题恒暗 */
+html[data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: oklch(0.968 0.003 247.9);
+  --color-surface: oklch(1 0 0);
+  --color-slate-50: oklch(0.984 0.003 247.9);
+  --color-slate-100: oklch(0.968 0.003 247.9);
+  --color-slate-200: oklch(0.929 0.013 255.5);
+  --color-slate-300: oklch(0.869 0.022 252.9);
+  --color-slate-400: oklch(0.704 0.04 256.8);
+  --color-slate-500: oklch(0.554 0.046 257.4);
+  --color-slate-600: oklch(0.446 0.043 257.3);
+  --color-slate-700: oklch(0.372 0.044 257.3);
+  --color-slate-800: oklch(0.278 0.033 256.8);
+  --color-slate-900: oklch(0.208 0.042 265.8);
+  --color-slate-950: oklch(0.129 0.042 264.7);
+  --color-raised: oklch(1 0 0);
+  --color-raised-hover: oklch(0.984 0.003 247.9);
+  --color-raised-active: oklch(0.968 0.003 247.9);
+  --color-hairline: oklch(0.929 0.013 255.5);
+  --color-field: oklch(1 0 0);
+  --color-skeleton: oklch(0.929 0.013 255.5);
+  --color-accent-ink: oklch(0.546 0.245 262.9);
+  --color-accent-ink-hi: oklch(0.488 0.243 264.4);
+  --color-ok-ink: oklch(0.508 0.118 165.6);
+  --color-danger-ink: oklch(0.577 0.245 27.3);
+  --color-info-ink: oklch(0.528 0.105 222.5);
+}
+
+body {
+  @apply bg-canvas text-slate-900 antialiased;
+  overflow-x: clip;
+}
+
+@layer components {
+  /* 表单控件 */
+  .lp-input {
+    @apply w-full rounded-lg bg-field px-3 py-2 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400;
+  }
+
+  .lp-input[aria-invalid='true'] {
+    @apply ring-2 ring-red-500/40;
+  }
+
+  .lp-label {
+    @apply mb-1.5 block text-sm font-medium text-slate-700;
+  }
+
+  .lp-error-text {
+    @apply mt-1.5 text-xs text-red-400;
+  }
+
+  /* 表格:min-w-max 让窄屏表格可撑开超出容器(外层 overflow-x-auto 横滚),列宽不被压缩导致内容折行 */
+  .lp-table {
+    @apply w-full min-w-max text-left text-sm;
+  }
+
+  .lp-table th {
+    @apply whitespace-nowrap bg-slate-50 px-4 py-2.5 text-xs font-medium tracking-wide text-slate-500;
+  }
+
+  .lp-table td {
+    @apply px-4 py-2.5 align-middle text-slate-700;
+  }
+}
+
+/* 细滚动条(日志面板等) */
+.lp-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-slate-300) transparent;
+}
+
+.lp-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.lp-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: var(--color-slate-300);
+}
+
+.lp-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 触控目标:粗指针(触屏)下纯图标按钮命中区提到 ≥40×40;细指针零变化。
+ * min-width/height 天然压过工具类的固定 size-*,规则置于层外确保生效。 */
+.lp-icon-btn {
+  @variant pointer-coarse {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+}
+
+/* ---- 模态动效(Radix data-state 驱动;退出动画用 forwards 让 Radix 等动画结束再卸载) ---- */
+@keyframes lp-fade-in { from { opacity: 0 } }
+@keyframes lp-fade-out { to { opacity: 0 } }
+@keyframes lp-dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.97) } }
+@keyframes lp-dialog-out { to { opacity: 0; transform: translateY(4px) scale(0.98) } }
+@keyframes lp-drawer-in { from { transform: translateX(100%) } }
+@keyframes lp-drawer-out { to { transform: translateX(100%) } }
+/* 移动导航抽屉(左侧滑入,AppLayout) */
+@keyframes lp-nav-in { from { transform: translateX(-100%) } }
+@keyframes lp-nav-out { to { transform: translateX(-100%) } }
+
+@layer components {
+  .lp-overlay { animation: lp-fade-out 120ms ease-in forwards; }
+  .lp-overlay[data-state='open'] { animation: lp-fade-in 150ms ease-out; }
+  .lp-dialog-panel { animation: lp-dialog-out 130ms ease-in forwards; }
+  .lp-dialog-panel[data-state='open'] { animation: lp-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .lp-drawer-panel { animation: lp-drawer-out 200ms ease-in forwards; }
+  .lp-drawer-panel[data-state='open'] { animation: lp-drawer-in 240ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .lp-nav-panel { animation: lp-nav-out 200ms ease-in forwards; }
+  .lp-nav-panel[data-state='open'] { animation: lp-nav-in 240ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lp-dialog-panel,
+    .lp-drawer-panel,
+    .lp-nav-panel { animation: lp-fade-out 100ms ease-in forwards; }
+    .lp-dialog-panel[data-state='open'],
+    .lp-drawer-panel[data-state='open'],
+    .lp-nav-panel[data-state='open'] { animation: lp-fade-in 100ms ease-out; }
+  }
+}
+
+/* ---- 下拉浮层动效(Radix Select data-state 驱动) ---- */
+@keyframes lp-pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98) } }
+@keyframes lp-pop-out { to { opacity: 0; transform: translateY(-2px) scale(0.99) } }
+
+@layer components {
+  .lp-pop-panel { animation: lp-pop-out 100ms ease-in forwards; }
+  .lp-pop-panel[data-state='open'] { animation: lp-pop-in 140ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lp-pop-panel { animation: lp-fade-out 80ms ease-in forwards; }
+    .lp-pop-panel[data-state='open'] { animation: lp-fade-in 80ms ease-out; }
+  }
+}
+
+/* ---- 通知动效(Radix Toast data-state 驱动) ---- */
+@keyframes lp-toast-in { from { opacity: 0; transform: translateX(16px) } }
+@keyframes lp-toast-out { to { opacity: 0; transform: translateX(16px) } }
+/* ---- 气泡提示动效(Radix Tooltip data-state 驱动) ---- */
+@keyframes lp-tip-in { from { opacity: 0; transform: translateY(3px) } }
+
+@layer components {
+  .lp-toast-panel { animation: lp-toast-out 150ms ease-in forwards; }
+  .lp-toast-panel[data-state='open'] { animation: lp-toast-in 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .lp-tooltip { animation: lp-tip-in 120ms ease-out; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lp-toast-panel { animation: lp-fade-out 100ms ease-in forwards; }
+    .lp-toast-panel[data-state='open'] { animation: lp-fade-in 100ms ease-out; }
+    .lp-tooltip { animation-duration: 80ms; }
+  }
+}

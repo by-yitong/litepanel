@@ -1,0 +1,245 @@
+{
+  "apps": [
+    {
+      "id": "mysql",
+      "name": "MySQL",
+      "category": "数据库",
+      "description": "最流行的开源关系型数据库,系统级安装,全机共用",
+      "ports": [
+        {
+          "port": 3306,
+          "proto": "tcp",
+          "note": "MySQL 服务"
+        }
+      ],
+      "packages": {
+        "dnf": "mysql-server",
+        "apt": "mysql-server"
+      },
+      "service": {
+        "dnf": "mysqld",
+        "apt": "mysql"
+      },
+      "passwordLabel": "root 密码",
+      "note": "Debian 系官方源若不提供 mysql-server,将自动改用完全兼容的 MariaDB",
+      "preStart": {
+        "dnf": [],
+        "apt": []
+      },
+      "postInstall": {
+        "dnf": [
+          "mysql --protocol=socket -uroot -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY '{{password}}';\""
+        ],
+        "apt": [
+          "mysql --protocol=socket -uroot -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY '{{password}}';\""
+        ]
+      },
+      "aptFallback": {
+        "package": "mariadb-server",
+        "service": "mariadb",
+        "postInstall": [
+          "mariadb --protocol=socket -uroot -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY '{{password}}';\""
+        ],
+        "reason": "当前系统软件源未收录 mysql-server(Debian 系官方源不提供 Oracle MySQL),已自动改用完全兼容的 MariaDB"
+      },
+      "dataDirs": {
+        "dnf": [
+          "/var/lib/mysql"
+        ],
+        "apt": [
+          "/var/lib/mysql"
+        ]
+      }
+    },
+    {
+      "id": "mariadb",
+      "name": "MariaDB",
+      "category": "数据库",
+      "description": "MySQL 兼容的开源关系型数据库,系统级安装,全机共用",
+      "ports": [
+        {
+          "port": 3306,
+          "proto": "tcp",
+          "note": "MariaDB 服务"
+        }
+      ],
+      "packages": {
+        "dnf": "mariadb-server",
+        "apt": "mariadb-server"
+      },
+      "service": {
+        "dnf": "mariadb",
+        "apt": "mariadb"
+      },
+      "passwordLabel": "root 密码",
+      "note": "安装后可在「MySQL 管理」页连接 localhost:3306",
+      "preStart": {
+        "dnf": [],
+        "apt": []
+      },
+      "postInstall": {
+        "dnf": [
+          "mariadb --protocol=socket -uroot -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY '{{password}}';\""
+        ],
+        "apt": [
+          "mysql --protocol=socket -uroot -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY '{{password}}';\""
+        ]
+      },
+      "dataDirs": {
+        "dnf": [
+          "/var/lib/mysql"
+        ],
+        "apt": [
+          "/var/lib/mysql"
+        ]
+      }
+    },
+    {
+      "id": "postgresql",
+      "name": "PostgreSQL",
+      "category": "数据库",
+      "description": "功能强大的开源对象关系数据库,系统级安装,全机共用",
+      "ports": [
+        {
+          "port": 5432,
+          "proto": "tcp",
+          "note": "PostgreSQL 服务"
+        }
+      ],
+      "packages": {
+        "dnf": "postgresql-server",
+        "apt": "postgresql"
+      },
+      "service": {
+        "dnf": "postgresql",
+        "apt": "postgresql"
+      },
+      "passwordLabel": "postgres 密码",
+      "note": "安装后可连接 localhost:5432,用户 postgres",
+      "preStart": {
+        "dnf": [
+          "postgresql-setup --initdb"
+        ],
+        "apt": []
+      },
+      "postInstall": {
+        "dnf": [
+          "runuser -u postgres -- psql -c \"ALTER USER postgres PASSWORD '{{password}}';\""
+        ],
+        "apt": [
+          "runuser -u postgres -- psql -c \"ALTER USER postgres PASSWORD '{{password}}';\""
+        ]
+      },
+      "dataDirs": {
+        "dnf": [
+          "/var/lib/pgsql"
+        ],
+        "apt": [
+          "/var/lib/postgresql"
+        ]
+      }
+    },
+    {
+      "id": "redis",
+      "name": "Redis",
+      "category": "缓存",
+      "description": "高性能内存键值缓存,系统级安装,全机共用",
+      "ports": [
+        {
+          "port": 6379,
+          "proto": "tcp",
+          "note": "Redis 服务"
+        }
+      ],
+      "packages": {
+        "dnf": "redis",
+        "apt": "redis-server"
+      },
+      "service": {
+        "dnf": "redis",
+        "apt": "redis-server"
+      },
+      "passwordLabel": "",
+      "note": "默认无密码,仅监听本机(127.0.0.1);如需远程访问请自行修改配置并设置密码",
+      "preStart": {
+        "dnf": [],
+        "apt": []
+      },
+      "postInstall": {
+        "dnf": [],
+        "apt": []
+      },
+      "dataDirs": {
+        "dnf": [
+          "/var/lib/redis"
+        ],
+        "apt": [
+          "/var/lib/redis"
+        ]
+      }
+    },
+    {
+      "id": "memcached",
+      "name": "Memcached",
+      "category": "缓存",
+      "description": "高性能分布式内存缓存,系统级安装,全机共用",
+      "ports": [
+        {
+          "port": 11211,
+          "proto": "tcp",
+          "note": "Memcached 服务"
+        }
+      ],
+      "packages": {
+        "dnf": "memcached",
+        "apt": "memcached"
+      },
+      "service": {
+        "dnf": "memcached",
+        "apt": "memcached"
+      },
+      "passwordLabel": "",
+      "note": "默认仅监听本机,无认证;如需远程访问请自行修改配置并限制来源",
+      "preStart": {
+        "dnf": [],
+        "apt": []
+      },
+      "postInstall": {
+        "dnf": [],
+        "apt": []
+      },
+      "dataDirs": {
+        "dnf": [],
+        "apt": []
+      }
+    },
+    {
+      "id": "sqlite3",
+      "name": "SQLite3",
+      "category": "数据库",
+      "description": "轻量单文件数据库引擎(命令行工具),供「数据库 → SQLite」管理本地 .db 文件",
+      "ports": [],
+      "packages": {
+        "dnf": "sqlite",
+        "apt": "sqlite3"
+      },
+      "service": {
+        "dnf": "",
+        "apt": ""
+      },
+      "note": "CLI 工具型软件,无后台服务",
+      "preStart": {
+        "dnf": [],
+        "apt": []
+      },
+      "postInstall": {
+        "dnf": [],
+        "apt": []
+      },
+      "dataDirs": {
+        "dnf": [],
+        "apt": []
+      }
+    }
+  ]
+}

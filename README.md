@@ -1,0 +1,83 @@
+# LitePanel 轻量面板
+
+参考 [1Panel](https://github.com/1Panel-dev/1Panel) 的轻量服务器管理面板:Go + Gin + GORM 后端,React + Tailwind 前端,单二进制部署。
+
+## 功能(v0.1)
+
+- **应用管理**:两种运行模式统一管理——Docker(镜像/端口/卷/环境变量,后台拉取并创建容器)与本地运行(面板托管子进程,指定命令/工作目录/运行环境);启动/停止/重启/卸载,SSE 实时日志
+- **站点管理**(v0.3):基于 Caddy——未安装时站点页门控引导(安装弹窗实时日志,装完按钮变版本号);站点页顶部类型 tab(全部 / 静态 / PHP / Node / Go / Python / Java / Docker / 反向代理)兼做列表筛选与建站默认类型;静态站自动创建 `wwwroot/<域名>` 根目录与占位 index.html;自动生成 Caddyfile 并热加载;HTTPS 三模式(自动证书 / 仅 HTTP / 手动导入证书);创建时域名解析检测
+- **运行环境**:Node.js / Python / Java / Go / PHP 官方包**原生安装到系统**(非 Docker),版本管理、默认版本切换、依赖命令执行(npm/pip/go 或自定义命令)
+- **文件管理**(v0.2 六模块):目录浏览/上传下载/编辑/复制移动/压缩解压/搜索;普通用户锁定在自己 `wwwroot/<用户名>/` 目录内(v0.6)
+- **计划任务、MySQL 管理、Web 终端、防火墙、软件商店**(v0.2 六模块):计划任务/软件商店按用户隔离;MySQL 普通用户可管自己的库(库名自动加用户名前缀),服务器与 SQL 控制台 admin;终端普通用户落在自己目录;防火墙普通用户只读(v0.6)
+- **多用户**(v0.5):admin/user 两级角色;应用/站点/任务按用户隔离(跨用户访问 404),静态站根目录按用户分 `wwwroot/<用户名>/`;docker 容器打归属标签;用户管理(创建/重置密码/禁用/删除保护)+ 操作日志审计(按人区分)
+- **资源共享**(v0.7):站点与 Docker 容器可共享给指定用户或所有人,权限分查看/修改/卸载三档;被共享站点出现在列表/详情(带 shared 标记)并可按权限改配置、启停、删除;被共享容器可按权限启停/移除;被共享 static 站点的根目录挂进文件管理器 `/@shared/<归属人>/<目录名>`(仅查看权限时只读);`GET /shares/mine` 查我收到的共享,`GET /users/options` 供共享弹窗选人
+- **站点配置面板**(v0.8):站点列表「配置」打开大弹窗,左侧 11 项功能导航、右侧内容区,每页独立保存即时生效——域名/网站目录(运行目录+防跨站)/伪静态(6 内置模板+自定义)/默认文档/重定向(host+path 两型)/路径反向代理/防盗链/访问限制(白名单/黑名单)/SSL/配置文件手改(RawMode 标记 + `caddy validate` 校验,失败不落盘)/网站日志;Caddy 配置迁移为「主文件 import + 每站独立 .conf」,存量单文件布局启动时自动迁移
+- **概览**:CPU/内存/磁盘/负载/网络/运行时间,历史折线,5s 自动刷新(admin);普通用户显示个人统计
+- **容器**:Docker 容器列表与基础操作、日志(未安装 Docker 自动降级);普通用户仅见/操作自己名下容器(v0.6)
+- **进程**(v0.15):系统进程实时列表(CPU/内存/状态/线程/命令行,约 200ms 采样)、搜索/筛选/排序、5s 自动刷新;结束进程(SIGTERM/SIGKILL,拒绝 init 与面板自身);整页 admin-only,结束操作记审计日志
+- **任务中心**:安装/卸载/依赖任务,实时日志,可取消
+- **认证**:首次 setup 创建管理员,JWT 24h;账号禁用令牌立即失效
+
+详细设计见 [docs/design.md](docs/design.md),API 契约见 [docs/api.md](docs/api.md)。
+
+## 快速开始
+
+### 开发模式
+
+```bash
+# 终端 1:后端(默认端口 8899,数据目录 ./backend/data)
+cd backend && go run ./cmd/server
+
+# 终端 2:前端(Vite 5173,已代理 /api → 8899)
+cd frontend && npm install && npm run dev
+```
+
+打开 http://localhost:5173,首次访问进入 /setup 创建管理员。
+
+### 生产模式(单进程托管前端)
+
+```bash
+cd frontend && npm run build          # 产出 frontend/dist
+cd ../backend && go build -o litepanel ./cmd/server
+./litepanel                           # 自动托管 ../frontend/dist
+```
+
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| LITEPANEL_PORT | 8899 | 监听端口 |
+| LITEPANEL_DATA_DIR | /opt/litepanel(不可写则 ./data) | 数据目录(数据库/日志/运行环境) |
+| LITEPANEL_DIST | ../frontend/dist | 前端产物目录(存在才托管) |
+| LITEPANEL_CADDY_HTTP_PORT | 80 | Caddy HTTP 端口(非 root 环境可改高位端口) |
+| LITEPANEL_CADDY_HTTPS_PORT | 443 | Caddy HTTPS 端口 |
+| LITEPANEL_WWWROOT | <数据目录>/wwwroot | 站点根目录基路径(root 运行时可设 /www/wwwroot) |
+
+数据目录布局:`litepanel.db`、`apps/<id>/app.log`、`tasks/<id>.log`、`runtimes/<name>/<version>/`、`bin/`(默认环境 symlink)、`caddy/`(二进制、Caddyfile、日志)、`wwwroot/<域名>/`(静态站根目录,含占位 index.html)。
+
+## 运行环境安装源
+
+| 环境 | 版本源 | 安装包 |
+|---|---|---|
+| Node.js | nodejs.org/dist/index.json | nodejs.org 官方 tar.gz |
+| Python | astral-sh/python-build-standalone releases | install_only tar.gz |
+| Java | Adoptium API | Temurin JDK tar.gz |
+| Go | go.dev/dl | 官方 tar.gz |
+| PHP | dl.static-php.dev(common 频道) | cli + fpm 双静态包(解出 `bin/php`、`bin/php-fpm`) |
+
+## 技术要点
+
+- Docker 集成走 CLI + JSON 输出(不引 SDK),无 docker 时全部功能优雅降级
+- SQLite 使用纯 Go 驱动(glebarez/sqlite),免 cgo,交叉编译友好
+- 本地应用独立进程组托管,SIGTERM→10s→SIGKILL;面板重启自动拉起 autostart 应用并清理孤儿进程
+- 异步任务:DB 记录 + 文件日志 + SSE 实时流 + 取消(杀进程组);面板重启中断的任务自动标记失败
+
+## 已知限制(v0.7)
+
+- Caddy 自动 HTTPS 需真实域名与 80/443 可达,本地仅验证了 HTTP 模式与配置生成;非 root 绑定 80/443 需 setcap 或改高位端口
+- 面板以普通用户运行,Caddy 与 php-fpm 由面板作为子进程托管(随面板退出而停止,重启自动拉起)
+- Python 版本列表来自 python-build-standalone最新 release 的资产解析,较脆弱
+- PHP 为单实例 php-fpm(默认版本运行时,listen 127.0.0.1:9000,`LITEPANEL_PHP_FPM_ADDR` 可改),服务全部 PHP 站点;多 PHP 版本并存按站点选择属后续需求;PHP 版本列表不区分大版本分支(7.x/8.x 混排降序)
+- Composer、站点建站弹窗内数据库/FTP 创建选项仍为预留位(MySQL 管理在独立「数据库」页)
+- 多用户:Web 终端与计划任务命令以面板的单一系统用户执行(无 chroot/命令白名单,非安全隔离边界);MySQL SQL 控制台/服务器管理、防火墙写操作、运行环境安装为 admin-only;细粒度 RBAC/配额未做
+- 共享(v0.7):容器在面板外删除后其共享授权成孤儿(需手动撤销);文件管理器共享挂载仅覆盖 Root 在面板 wwwroot 内的 static 站点(root 指向 wwwroot 之外时不建立挂载,站点配置不受影响);共享粒度为整站点/整容器,无子目录级授权

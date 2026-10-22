@@ -1,0 +1,309 @@
+{
+  "apps": [
+    {
+      "id": "gitea",
+      "name": "Gitea",
+      "category": "开发工具",
+      "description": "轻量自托管 Git 服务",
+      "versions": {
+        "1": {
+          "image": "gitea/gitea:1",
+          "ports": [
+            {"host": 3080, "container": 3000, "protocol": "tcp"},
+            {"host": 2222, "container": 2222, "protocol": "tcp"}
+          ],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/gitea", "container": "/data"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "rabbitmq",
+      "name": "RabbitMQ",
+      "category": "开发工具",
+      "description": "可靠的消息队列服务(含管理界面)",
+      "versions": {
+        "3-management": {
+          "image": "rabbitmq:3-management",
+          "ports": [
+            {"host": 5672, "container": 5672, "protocol": "tcp"},
+            {"host": 15672, "container": 15672, "protocol": "tcp"}
+          ],
+          "env": [
+            {"name": "RABBITMQ_DEFAULT_USER", "label": "用户名", "required": true, "generate": false},
+            {"name": "RABBITMQ_DEFAULT_PASS", "label": "密码", "required": true, "generate": true}
+          ],
+          "volumes": [{"host": "{{dataDir}}/apps/data/rabbitmq", "container": "/var/lib/rabbitmq"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "minio",
+      "name": "MinIO",
+      "category": "开发工具",
+      "description": "高性能自托管对象存储(S3 兼容)",
+      "versions": {
+        "latest": {
+          "image": "minio/minio:latest",
+          "ports": [
+            {"host": 9000, "container": 9000, "protocol": "tcp"},
+            {"host": 9001, "container": 9001, "protocol": "tcp"}
+          ],
+          "env": [
+            {"name": "MINIO_ROOT_USER", "label": "管理员用户名", "required": true, "generate": false},
+            {"name": "MINIO_ROOT_PASSWORD", "label": "管理员密码", "required": true, "generate": true}
+          ],
+          "volumes": [{"host": "{{dataDir}}/apps/data/minio", "container": "/data"}],
+          "command": "server /data --console-address \":9001\""
+        }
+      }
+    },
+    {
+      "id": "uptime-kuma",
+      "name": "Uptime Kuma",
+      "category": "运维监控",
+      "description": "轻量自托管网站监控工具",
+      "versions": {
+        "1": {
+          "image": "louislam/uptime-kuma:1",
+          "ports": [{"host": 3001, "container": 3001, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/uptime-kuma", "container": "/app/data"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "grafana",
+      "name": "Grafana",
+      "category": "运维监控",
+      "description": "可视化监控仪表盘",
+      "versions": {
+        "11.1.0": {
+          "image": "grafana/grafana:11.1.0",
+          "ports": [{"host": 3000, "container": 3000, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/grafana", "container": "/var/lib/grafana"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "prometheus",
+      "name": "Prometheus",
+      "category": "运维监控",
+      "description": "时序数据库与监控系统",
+      "versions": {
+        "v2.53.0": {
+          "image": "prom/prometheus:v2.53.0",
+          "ports": [{"host": 9090, "container": 9090, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/prometheus", "container": "/prometheus"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "netdata",
+      "name": "Netdata",
+      "category": "运维监控",
+      "description": "实时系统性能监控",
+      "versions": {
+        "latest": {
+          "image": "netdata/netdata:latest",
+          "ports": [{"host": 19999, "container": 19999, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "dozzle",
+      "name": "Dozzle",
+      "category": "运维监控",
+      "description": "轻量 Docker 容器日志查看器",
+      "versions": {
+        "latest": {
+          "image": "amir20/dozzle:latest",
+          "ports": [{"host": 9999, "container": 9999, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "/var/run/docker.sock", "container": "/var/run/docker.sock"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "portainer-ce",
+      "name": "Portainer CE",
+      "category": "运维监控",
+      "description": "Docker 图形化管理面板",
+      "versions": {
+        "2.21.4": {
+          "image": "portainer/portainer-ce:2.21.4",
+          "ports": [{"host": 9443, "container": 9443, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [
+            {"host": "{{dataDir}}/apps/data/portainer", "container": "/data"},
+            {"host": "/var/run/docker.sock", "container": "/var/run/docker.sock"}
+          ],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "nextcloud",
+      "name": "Nextcloud",
+      "category": "文件共享",
+      "description": "自托管网盘与协作平台",
+      "versions": {
+        "29": {
+          "image": "nextcloud:29",
+          "ports": [{"host": 8080, "container": 80, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/nextcloud", "container": "/var/www/html"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "syncthing",
+      "name": "Syncthing",
+      "category": "文件共享",
+      "description": "多设备文件同步工具",
+      "versions": {
+        "1": {
+          "image": "syncthing/syncthing:1",
+          "ports": [{"host": 8384, "container": 8384, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/syncthing", "container": "/var/syncthing"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "alist",
+      "name": "AList",
+      "category": "文件共享",
+      "description": "多存储聚合的文件列表程序",
+      "versions": {
+        "latest": {
+          "image": "xhofe/alist:latest",
+          "ports": [{"host": 5244, "container": 5244, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/alist", "container": "/opt/alist/data"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "transmission",
+      "name": "Transmission",
+      "category": "文件共享",
+      "description": "轻量 BitTorrent 下载客户端",
+      "versions": {
+        "latest": {
+          "image": "linuxserver/transmission:latest",
+          "ports": [{"host": 9091, "container": 9091, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/transmission", "container": "/config"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "vaultwarden",
+      "name": "Vaultwarden",
+      "category": "安全",
+      "description": "自托管密码管理器(Bitwarden 兼容)",
+      "versions": {
+        "1.33.0": {
+          "image": "vaultwarden/server:1.33.0",
+          "ports": [{"host": 8222, "container": 80, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/vaultwarden", "container": "/data"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "it-tools",
+      "name": "IT-Tools",
+      "category": "效率",
+      "description": "开发者常用小工具集",
+      "versions": {
+        "latest": {
+          "image": "corentinth/it-tools:latest",
+          "ports": [{"host": 8282, "container": 80, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "n8n",
+      "name": "n8n",
+      "category": "效率",
+      "description": "可自托管的工作流自动化平台",
+      "versions": {
+        "latest": {
+          "image": "n8nio/n8n:latest",
+          "ports": [{"host": 5678, "container": 5678, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/n8n", "container": "/home/node/.n8n"}],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "adminer",
+      "name": "Adminer",
+      "category": "效率",
+      "description": "单文件多数据库管理工具",
+      "versions": {
+        "4": {
+          "image": "adminer:4",
+          "ports": [{"host": 8181, "container": 8080, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "phpmyadmin",
+      "name": "phpMyAdmin",
+      "category": "效率",
+      "description": "Web 端 MySQL 管理工具",
+      "versions": {
+        "5": {
+          "image": "phpmyadmin:5",
+          "ports": [{"host": 8182, "container": 80, "protocol": "tcp"}],
+          "env": [
+            {"name": "PMA_ARBITRARY", "label": "任意服务器模式", "required": false, "generate": false, "default": "1"}
+          ],
+          "volumes": [],
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "jellyfin",
+      "name": "Jellyfin",
+      "category": "效率",
+      "description": "开源媒体服务器",
+      "versions": {
+        "latest": {
+          "image": "jellyfin/jellyfin:latest",
+          "ports": [{"host": 8096, "container": 8096, "protocol": "tcp"}],
+          "env": [],
+          "volumes": [{"host": "{{dataDir}}/apps/data/jellyfin", "container": "/config"}],
+          "command": ""
+        }
+      }
+    }
+  ]
+}
