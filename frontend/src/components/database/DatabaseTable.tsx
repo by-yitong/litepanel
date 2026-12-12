@@ -7,7 +7,7 @@ import { copyText } from '../../lib/clipboard'
 import { Badge } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DeleteToTrashDialog } from '../ui/DeleteToTrashDialog'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
@@ -284,7 +284,8 @@ export interface DatabaseTableProps {
   listDatabases: (serverId: number) => Promise<DatabaseRow[]>
   createDatabase: (serverId: number, payload: DatabaseCreatePayload) => Promise<DatabaseCreateResult>
   changeDatabasePassword: (serverId: number, name: string, password: string) => Promise<unknown>
-  dropDatabase: (serverId: number, name: string) => Promise<unknown>
+  /** 删除库:permanent=false 移入回收站,true 彻底删除 */
+  dropDatabase: (serverId: number, name: string, permanent: boolean) => Promise<unknown>
   /** 新建弹窗由页级工具栏「添加数据库」驱动(受控) */
   createOpen: boolean
   onCreateClose: () => void
@@ -352,7 +353,8 @@ export function DatabaseTable({
   })
 
   const dropMutation = useMutation({
-    mutationFn: (name: string) => dropDatabase(serverId, name),
+    mutationFn: (input: { name: string; permanent: boolean }) =>
+      dropDatabase(serverId, input.name, input.permanent),
     onSuccess: () => {
       invalidate()
       setDropTarget(null)
@@ -369,9 +371,12 @@ export function DatabaseTable({
     [changePasswordMutation, passwordTarget],
   )
   const closeDrop = useCallback(() => setDropTarget(null), [])
-  const confirmDrop = useCallback(() => {
-    if (dropTarget) dropMutation.mutate(dropTarget.name)
-  }, [dropMutation, dropTarget])
+  const confirmDrop = useCallback(
+    (permanent: boolean) => {
+      if (dropTarget) dropMutation.mutate({ name: dropTarget.name, permanent })
+    },
+    [dropMutation, dropTarget],
+  )
   const submitCreate = useCallback(
     (payload: DatabaseCreatePayload) => createMutation.mutate(payload),
     [createMutation],
@@ -451,12 +456,12 @@ export function DatabaseTable({
         onClose={closePassword}
       />
 
-      <ConfirmDialog
+      <DeleteToTrashDialog
         open={dropTarget !== null}
         title={`删除数据库「${dropTarget?.name ?? ''}」`}
-        description="将执行 DROP DATABASE 并连带删除该库的专属账号:库内全部表与数据立即销毁,不可恢复。"
-        confirmText="确认删除库"
-        danger
+        description="数据库将移入回收站,删除后可在回收站恢复。"
+        permanentWarning="将立即执行 DROP DATABASE 并连带删除该库的专属账号:库内全部表与数据立即销毁,不可恢复。"
+        confirmText="移入回收站"
         loading={dropMutation.isPending}
         onConfirm={confirmDrop}
         onClose={closeDrop}

@@ -6,10 +6,11 @@ import type {
   App,
   CreateSitePayload,
   DnsCheck,
+  Runtime,
   SiteHttpsMode,
   SiteType,
 } from '../../api/types'
-import { cn } from '../../lib/format'
+import { cn, phpMinorVersion } from '../../lib/format'
 import { EnvRows } from '../apps/EnvRows'
 import { useTaskLog } from '../tasks/TaskLogContext'
 import { Badge } from '../ui/Badge'
@@ -253,6 +254,16 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
     () => phpRuntimes.filter((r) => r.status === 'ready'),
     [phpRuntimes],
   )
+  // 下拉选项按 minor 去重(同 minor 多个环境提交结果一致);is_default 项优先保留
+  const readyPhpOptions = useMemo<Runtime[]>(() => {
+    const byMinor = new Map<string, Runtime>()
+    for (const r of readyPhpRuntimes) {
+      const minor = phpMinorVersion(r.version)
+      const prev = byMinor.get(minor)
+      if (!prev || (!prev.isDefault && r.isDefault)) byMinor.set(minor, r)
+    }
+    return [...byMinor.values()]
+  }, [readyPhpRuntimes])
   // v0.11 项目式:该类型 ready 的运行环境(r.name 与站点类型同名匹配)
   const readyProjectRuntimes = useMemo(
     () => (runtimesQuery.data ?? []).filter((r) => r.name === form.type && r.status === 'ready'),
@@ -274,6 +285,20 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
     setDnsResult(null)
     setDnsError(null)
   }, [firstDomain])
+
+  // php 多实例:默认选中 is_default 的 ready 环境(无默认标记时取第一个);用户手动选择后不再覆盖
+  const defaultPhpRuntimeId = useMemo(
+    () => readyPhpOptions.find((r) => r.isDefault)?.id ?? readyPhpOptions[0]?.id ?? null,
+    [readyPhpOptions],
+  )
+  useEffect(() => {
+    if (form.type !== 'php' || form.phpRuntimeId || defaultPhpRuntimeId == null) return
+    setForm((prev) =>
+      prev.phpRuntimeId === String(defaultPhpRuntimeId)
+        ? prev
+        : { ...prev, phpRuntimeId: String(defaultPhpRuntimeId) },
+    )
+  }, [form.type, form.phpRuntimeId, defaultPhpRuntimeId])
 
   // 根目录后缀默认跟随主域名,用户改过后不覆盖
   useEffect(() => {
@@ -394,6 +419,11 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
     } else {
       const root = buildRoot()
       if (root) payload.root = root
+      // php 站点携带所选版本(minor);由所选 runtime 的 version 前两段得出
+      if (form.type === 'php' && form.phpRuntimeId) {
+        const runtime = readyPhpOptions.find((r) => String(r.id) === form.phpRuntimeId)
+        if (runtime) payload.phpVersion = phpMinorVersion(runtime.version)
+      }
     }
     if (form.httpsMode === 'manual') {
       payload.certPath = form.certPath.trim()
@@ -436,14 +466,19 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
   }
 
   const submitting = createMutation.isPending
-  const submitDisabled = phpNotReady || rootPending
+  // php 有可用环境但未选版本(默认选中后仍可被手动清空)时同样禁用提交
+  const phpVersionMissing =
+    form.type === 'php' && !runtimesQuery.isPending && readyPhpOptions.length > 0 && !form.phpRuntimeId
+  const submitDisabled = phpNotReady || phpVersionMissing || rootPending
   const submitTitle = phpNotReady
     ? phpBlocked
       ? '未安装 PHP 运行环境,请先到「运行环境」页安装'
       : 'PHP 运行环境尚未就绪,请等待安装完成'
-    : rootPending
-      ? '正在加载站点选项…'
-      : undefined
+    : phpVersionMissing
+      ? '请选择 PHP 版本'
+      : rootPending
+        ? '正在加载站点选项…'
+        : undefined
 
   const effectiveSuffix = form.rootSuffix.trim().replace(/^\/+/, '') || firstDomain
   const effectiveRoot = effectiveSuffix
@@ -533,14 +568,15 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
                 }
                 onChange={(e) => setForm((prev) => ({ ...prev, phpRuntimeId: e.target.value }))}
               >
-                {readyPhpRuntimes.length === 0 ? (
+                {readyPhpOptions.length === 0 ? (
                   <option value="">暂无可用 PHP 运行环境</option>
                 ) : (
                   <option value="">请选择版本</option>
                 )}
-                {readyPhpRuntimes.map((r) => (
+                {readyPhpOptions.map((r) => (
                   <option key={r.id} value={r.id}>
-                    PHP {r.version}
+                    PHP {phpMinorVersion(r.version)}
+                    {r.isDefault ? '(默认)' : ''}
                   </option>
                 ))}
               </SelectField>

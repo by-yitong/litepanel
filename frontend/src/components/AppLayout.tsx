@@ -1,11 +1,12 @@
 import { Dialog as DialogPrimitive, DropdownMenu } from 'radix-ui'
-import { ChevronDown, LogOut, Menu, Moon, Server, Sun } from 'lucide-react'
+import { ChevronDown, LogOut, Menu, Moon, Sun } from 'lucide-react'
 import { Suspense, useCallback, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { api, clearToken } from '../api/client'
 import { useMe } from '../hooks/useMe'
 import { cn } from '../lib/format'
 import { mergeNav, type NavItem } from '../lib/nav'
+import { BrandLogo } from './BrandLogo'
 import { TasksBadge } from './tasks/TasksBadge'
 import { Badge } from './ui/Badge'
 import { Button } from './ui/Button'
@@ -88,9 +89,7 @@ export function AppLayout() {
       {/* 桌面侧栏(墨色,≥lg 展开单态);<lg 隐藏,导航由顶栏汉堡 + 抽屉接管 */}
       <aside className="hidden w-60 shrink-0 flex-col bg-chrome lg:flex">
         <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <Server className="size-4" aria-hidden />
-          </span>
+          <BrandLogo size={32} />
           <span className="text-sm font-semibold tracking-wide text-white">LitePanel</span>
           {/* 任务徽标:点击弹任务列表 */}
           <TasksBadge />
@@ -118,9 +117,7 @@ export function AppLayout() {
           >
             <DialogPrimitive.Title className="sr-only">主导航</DialogPrimitive.Title>
             <div className="flex h-14 shrink-0 items-center gap-2.5 pr-4">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
-                <Server className="size-4" aria-hidden />
-              </span>
+              <BrandLogo size={32} />
               <span className="text-sm font-semibold tracking-wide text-white">LitePanel</span>
               <TasksBadge />
             </div>

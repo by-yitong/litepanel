@@ -69,7 +69,8 @@ export const filesApi = {
   rename: (path: string, newPath: string) => post<FilesOkResult>('/files/rename', { path, newPath }),
   copy: (src: string, dst: string) => post<FilesOkResult>('/files/copy', { src, dst }),
   move: (src: string, dst: string) => post<FilesOkResult>('/files/move', { src, dst }),
-  remove: (paths: string[]) => post<FilesOkResult>('/files/delete', { paths }),
+  /** 删除:默认移入回收站可在回收站恢复;permanent=true 跳过回收站彻底删除 */
+  remove: (paths: string[], permanent = false) => post<FilesOkResult>('/files/delete', { paths, permanent }),
   chmod: (paths: string[], mode: string) => post<FilesOkResult>('/files/chmod', { paths, mode }),
   compress: (paths: string[], dest: string) => post<FilesOkResult>('/files/compress', { paths, dest }),
   extract: (src: string, dest: string) => post<FilesOkResult>('/files/extract', { src, dest }),

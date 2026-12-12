@@ -121,31 +121,36 @@ func (s *Server) updateRuntimePHPIniRaw(c *gin.Context) {
 	ok(c, gin.H{"restarted": restarted, "iniPath": s.Panel.Runtimes.PHPIniPath(rt)})
 }
 
-// runtimePHPFPMConfig GET /runtimes/:id/php/fpm-config:php-fpm.conf 路径与原文(缺失先按引导模板落盘)。
+// runtimePHPFPMConfig GET /runtimes/:id/php/fpm-config:该 runtime major.minor 实例的
+// php-fpm.conf 路径与原文(缺失先按引导模板落盘;path 为实例 conf 路径)。
 func (s *Server) runtimePHPFPMConfig(c *gin.Context) {
 	id, valid := paramID(c)
 	if !valid {
 		return
 	}
-	if _, err := s.Panel.Runtimes.PHPRuntime(id); err != nil {
-		respondErr(c, err)
-		return
-	}
-	raw, err := s.Panel.PHPFPM.FPMConfigRaw()
+	rt, err := s.Panel.Runtimes.PHPRuntime(id)
 	if err != nil {
 		respondErr(c, err)
 		return
 	}
-	ok(c, gin.H{"path": s.Panel.PHPFPM.ConfigPath(), "raw": raw})
+	minor := service.MajorMinor(rt.Version)
+	raw, err := s.Panel.PHPFPM.FPMConfigRaw(minor)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	ok(c, gin.H{"path": s.Panel.PHPFPM.ConfigPath(minor), "raw": raw})
 }
 
-// updateRuntimePHPFPMConfig PUT /runtimes/:id/php/fpm-config:--test 通过后写入,运行中自动重启。
+// updateRuntimePHPFPMConfig PUT /runtimes/:id/php/fpm-config:该 runtime major.minor
+// 实例的 conf --test 通过后写入,该实例运行中只重启它。
 func (s *Server) updateRuntimePHPFPMConfig(c *gin.Context) {
 	id, valid := paramID(c)
 	if !valid {
 		return
 	}
-	if _, err := s.Panel.Runtimes.PHPRuntime(id); err != nil {
+	rt, err := s.Panel.Runtimes.PHPRuntime(id)
+	if err != nil {
 		respondErr(c, err)
 		return
 	}
@@ -157,11 +162,12 @@ func (s *Server) updateRuntimePHPFPMConfig(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "raw 超过 512KB 限制")
 		return
 	}
-	restarted, err := s.Panel.PHPFPM.UpdateFPMConfig(req.Raw)
+	minor := service.MajorMinor(rt.Version)
+	restarted, err := s.Panel.PHPFPM.UpdateFPMConfig(minor, req.Raw)
 	if err != nil {
 		respondErr(c, err)
 		return
 	}
 	s.audit(c, "runtime.phpFpmConfig", "runtime", &id, "php-fpm", fmt.Sprintf("%d bytes", len(req.Raw)))
-	ok(c, gin.H{"path": s.Panel.PHPFPM.ConfigPath(), "restarted": restarted})
+	ok(c, gin.H{"path": s.Panel.PHPFPM.ConfigPath(minor), "restarted": restarted})
 }

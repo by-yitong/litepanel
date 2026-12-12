@@ -14,6 +14,8 @@ import type {
   DbRowsPage,
   DbRowsQueryParams,
   DbTableInfo,
+  DbTableQueryPayload,
+  DbTableQueryResult,
   DbTableStructure,
   DbTruncateResult,
   DbWriteResult,
@@ -141,11 +143,12 @@ export const pgApi = {
       method: 'PUT',
       body: JSON.stringify({ password }),
     }),
-  /** 删除库(连带删除其专属账号;失败文案由后端返回) */
-  dropDatabase: (serverId: number, name: string) =>
-    apiRequest<unknown>(`/db/pg/servers/${serverId}/databases/${encodeURIComponent(name)}`, {
-      method: 'DELETE',
-    }),
+  /** 删除库(默认移入回收站;permanent=true 彻底删除。连带删除其专属账号;失败文案由后端返回) */
+  dropDatabase: (serverId: number, name: string, permanent = false) =>
+    apiRequest<unknown>(
+      `/db/pg/servers/${serverId}/databases/${encodeURIComponent(name)}${permanent ? '?permanent=1' : ''}`,
+      { method: 'DELETE' },
+    ),
 
   // 表级管理(v0.8;契约冻结,路径 /db/pg/servers/:id/databases/:name/...)
   listTables: (serverId: number, dbName: string) =>
@@ -166,6 +169,13 @@ export const pgApi = {
       `/db/pg/servers/${serverId}/databases/${encodeURIComponent(dbName)}/tables/${encodeURIComponent(table)}/rows?${search.toString()}`,
     )
   },
+  // 条件查询(v0.9.x;契约冻结)。不设 qk:结果由查询弹窗生命周期持有
+  // (useState + 直调),不入全局缓存,避免翻页/重开弹窗读到过期快照。
+  queryTable: (serverId: number, dbName: string, table: string, payload: DbTableQueryPayload) =>
+    apiRequest<DbTableQueryResult>(
+      `/db/pg/servers/${serverId}/databases/${encodeURIComponent(dbName)}/tables/${encodeURIComponent(table)}/query`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
   insertRow: (serverId: number, dbName: string, payload: DbRowInsertPayload) =>
     apiRequest<DbWriteResult>(`/db/pg/servers/${serverId}/databases/${encodeURIComponent(dbName)}/rows`, {
       method: 'POST',

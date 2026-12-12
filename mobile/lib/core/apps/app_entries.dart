@@ -25,7 +25,7 @@ class AppEntry {
 }
 
 const kAppEntries = <AppEntry>[
-  AppEntry('containers', Icons.view_in_ar_outlined, '容器', Color(0xFF14B8A6),
+  AppEntry('containers', Icons.view_in_ar_outlined, 'Docker', Color(0xFF14B8A6),
       route: '/containers'),
   AppEntry('resources', Icons.monitor_heart_outlined, '资源', Color(0xFF06B6D4),
       route: '/resources', adminOnly: true),
@@ -40,6 +40,7 @@ const kAppEntries = <AppEntry>[
   AppEntry('sysstore', Icons.settings_applications_outlined, '系统商店', Color(0xFF2563EB), route: '/sysstore'),
   AppEntry('terminal', Icons.terminal_outlined, '终端', Color(0xFF64748B), route: '/terminal'),
   AppEntry('logs', Icons.article_outlined, '操作日志', Color(0xFF7DA2FF), route: '/logs'),
+  AppEntry('trash', Icons.auto_delete_outlined, '回收站', Color(0xFF64748B), route: '/trash'),
 ];
 
 AppEntry? entryById(String id) {

@@ -16,6 +16,7 @@ import { ErrorState } from '../../components/ui/ErrorState'
 import { Spinner } from '../../components/ui/Spinner'
 import { useTheme } from '../../components/ui/ThemeProvider'
 import { useToast } from '../../components/ui/Toast'
+import { phpMinorVersion } from '../../lib/format'
 import { buildSaveToastMessage } from './shared'
 
 /** CodeMirror 编辑块:等宽字体、固定高度、跟随主题 */
@@ -66,10 +67,12 @@ export function IniFileTab({ runtimeId, runtimeVersion }: RawTabBaseProps) {
     staleTime: 30_000,
   })
 
+  // v2 多实例:按 runtime 版本前两段筛出本版本实例(仅供保存提示判断)
   const fpmStatusQuery = useQuery({
     queryKey: qk.phpFpmStatus,
     queryFn: api.phpFpmStatus,
     enabled: runtimeId > 0,
+    select: (instances) => instances.find((inst) => inst.version === phpMinorVersion(runtimeVersion)),
   })
 
   useEffect(() => {
@@ -79,10 +82,7 @@ export function IniFileTab({ runtimeId, runtimeVersion }: RawTabBaseProps) {
   const saveMutation = useMutation({
     mutationFn: () => api.putPhpIniRaw(runtimeId, text),
     onSuccess: (result) => {
-      toast(
-        buildSaveToastMessage(result.restarted, fpmStatusQuery.data, runtimeVersion),
-        'success',
-      )
+      toast(buildSaveToastMessage(result.restarted, fpmStatusQuery.data), 'success')
       void queryClient.invalidateQueries({ queryKey: qk.phpIni(runtimeId) })
     },
     onError: (err) => {
@@ -146,7 +146,7 @@ export function IniFileTab({ runtimeId, runtimeVersion }: RawTabBaseProps) {
 
 // ---------- FPM 配置(php-fpm.conf 全文) ----------
 
-export function FpmConfigTab({ runtimeId, runtimeVersion }: RawTabBaseProps) {
+export function FpmConfigTab({ runtimeId }: RawTabBaseProps) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const [text, setText] = useState('')
@@ -164,7 +164,7 @@ export function FpmConfigTab({ runtimeId, runtimeVersion }: RawTabBaseProps) {
   const saveMutation = useMutation({
     mutationFn: () => api.putPhpFpmConfig(runtimeId, text),
     onSuccess: (result) => {
-      toast(buildSaveToastMessage(result.restarted, undefined, runtimeVersion), 'success')
+      toast(buildSaveToastMessage(result.restarted, undefined), 'success')
       void queryClient.invalidateQueries({ queryKey: qk.phpFpmConfig(runtimeId) })
     },
     // 校验失败(400):php-fpm --test 输出显示在表单错误区,不弹 toast

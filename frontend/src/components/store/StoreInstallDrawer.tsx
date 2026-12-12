@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Dices, HardDriveDownload } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, BookOpen, Cpu, Dices, Globe, HardDriveDownload } from 'lucide-react'
+import { type ComponentType, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { qk } from '../../api/client'
 import { storeApi, storeQk } from '../../api/store'
@@ -14,6 +14,7 @@ import { ErrorState } from '../ui/ErrorState'
 import { FieldGroupTitle, SelectField, TextField } from '../ui/Field'
 import { Skeleton } from '../ui/Skeleton'
 import { useToast } from '../ui/Toast'
+import { GithubMarkIcon } from './GithubMarkIcon'
 
 const RANDOM_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 
@@ -31,6 +32,32 @@ function randomSecret(length = 16): string {
 /** 版本短号:"8.0"→"80"、"v2.53.0"→"v2530"、"3-management"→"3management" */
 function versionSlug(version: string): string {
   return version.replace(/[^0-9A-Za-z]/g, '')
+}
+
+/** 应用信息链接行:图标 + 文字链接,新窗口打开(模块级定义,避免随抽屉重渲染重建) */
+function MetaLinkRow({
+  icon: Icon,
+  label,
+  href,
+}: {
+  icon: ComponentType<{ className?: string }>
+  label: string
+  href: string
+}) {
+  return (
+    <p className="flex min-w-0 items-center gap-2">
+      <Icon className="size-3.5 shrink-0 text-slate-400" />
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        title={href}
+        className="min-w-0 truncate font-medium text-accent-ink transition-colors hover:text-accent-ink-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+      >
+        {label}
+      </a>
+    </p>
+  )
 }
 
 export interface StoreInstallDrawerProps {
@@ -186,6 +213,41 @@ export function StoreInstallDrawer({ app, onClose }: StoreInstallDrawerProps) {
               </div>
             ) : null}
           </div>
+
+          {/* 应用信息(元数据;字段全空则整块不渲染) */}
+          {detail.minConfig || detail.website || detail.document || detail.github ? (
+            <section>
+              <FieldGroupTitle>应用信息</FieldGroupTitle>
+              <div className="space-y-2 rounded-lg bg-slate-50/60 px-4 py-3 text-xs">
+                {detail.minConfig ? (
+                  <p className="flex min-w-0 items-center gap-2">
+                    <Cpu className="size-3.5 shrink-0 text-slate-400" aria-hidden />
+                    <span className="shrink-0 text-slate-500">最低运行配置</span>
+                    <span className="min-w-0 truncate rounded-full bg-slate-400/15 px-2 py-0.5 font-medium text-slate-600">
+                      {detail.minConfig}
+                    </span>
+                  </p>
+                ) : null}
+                {detail.website ? <MetaLinkRow icon={Globe} label="官网" href={detail.website} /> : null}
+                {detail.document ? (
+                  <MetaLinkRow icon={BookOpen} label="项目文档" href={detail.document} />
+                ) : null}
+                {detail.github ? (
+                  <MetaLinkRow icon={GithubMarkIcon} label="开源仓库" href={detail.github} />
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          {/* 应用说明(readme,纯文本 pre-wrap 渲染;可空) */}
+          {detail.readme ? (
+            <section>
+              <FieldGroupTitle>应用说明</FieldGroupTitle>
+              <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-50/60 px-4 py-3 text-xs leading-relaxed text-slate-600">
+                {detail.readme}
+              </p>
+            </section>
+          ) : null}
 
           {/* 版本 + 应用名 */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

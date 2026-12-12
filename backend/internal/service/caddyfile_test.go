@@ -113,7 +113,7 @@ func TestGenerateSiteConfGolden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := GenerateSiteConf(&tc.site, "127.0.0.1:9000", "")
+			got := GenerateSiteConf(&tc.site, "127.0.0.1:9000", "", nil)
 			if got != tc.want {
 				t.Fatalf("站点 conf 不符:\n--- got ---\n%s\n--- want ---\n%s", got, tc.want)
 			}
@@ -124,10 +124,10 @@ func TestGenerateSiteConfGolden(t *testing.T) {
 // TestGenerateMainCaddyfileGolden 主文件黄金测试:全局块(仅端口≠80/443 时输出)+ import 行。
 func TestGenerateMainCaddyfileGolden(t *testing.T) {
 	sites := []model.Site{site([]string{"example.com"}, model.SiteModeProxy, model.SiteHTTPSModeAuto, "127.0.0.1:8080", "", "", "", true)}
-	if got := GenerateMainCaddyfile(sites, 80, 443); got != "import sites/*.conf\n" {
+	if got := GenerateMainCaddyfile(sites, 80, 443, false); got != "import sites/*.conf\n" {
 		t.Fatalf("默认端口主文件不符:\n%s", got)
 	}
-	got := GenerateMainCaddyfile(sites, 8080, 8443)
+	got := GenerateMainCaddyfile(sites, 8080, 8443, false)
 	want := "{\n" +
 		"\thttp_port 8080\n" +
 		"\thttps_port 8443\n" +
@@ -146,7 +146,7 @@ func TestGenerateSiteConfBinary(t *testing.T) {
 	appID := uint(7)
 	s.UpstreamAppID = &appID
 
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want := "bin.example.com {\n" +
 		"\tencode gzip\n" +
 		"\treverse_proxy 127.0.0.1:8021\n" +
@@ -163,7 +163,7 @@ func TestGenerateSiteConfBinary(t *testing.T) {
 func TestGenerateSiteConfPHP(t *testing.T) {
 	phpSite := site([]string{"php.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeAuto, "", "/srv/php", "", "", true)
 	phpSite.Type = model.SiteTypePHP
-	got := GenerateSiteConf(&phpSite, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&phpSite, "127.0.0.1:9000", "", nil)
 	want := "php.example.com {\n" +
 		"\tencode gzip\n" +
 		"\troot * /srv/php\n" +
@@ -175,7 +175,7 @@ func TestGenerateSiteConfPHP(t *testing.T) {
 	}
 
 	// 自定义 php-fpm 地址透传
-	got = GenerateSiteConf(&phpSite, "127.0.0.1:9001", "")
+	got = GenerateSiteConf(&phpSite, "127.0.0.1:9001", "", nil)
 	if !strings.Contains(got, "php_fastcgi 127.0.0.1:9001") {
 		t.Fatalf("自定义地址未生效:\n%s", got)
 	}
@@ -183,7 +183,7 @@ func TestGenerateSiteConfPHP(t *testing.T) {
 	// 普通静态站点不含 php_fastcgi
 	staticSite := site([]string{"s.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeAuto, "", "/srv/s", "", "", true)
 	staticSite.Type = model.SiteTypeStatic
-	got = GenerateSiteConf(&staticSite, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&staticSite, "127.0.0.1:9000", "", nil)
 	if strings.Contains(got, "php_fastcgi") {
 		t.Fatalf("static 站点不应输出 php_fastcgi:\n%s", got)
 	}
@@ -194,7 +194,7 @@ func TestGenerateSiteConfPHP(t *testing.T) {
 	// proxy 模式的 php 类型(理论上不存在,防御性)不输出 php_fastcgi
 	proxyPHP := site([]string{"p.example.com"}, model.SiteModeProxy, model.SiteHTTPSModeAuto, "127.0.0.1:8080", "", "", "", true)
 	proxyPHP.Type = model.SiteTypePHP
-	got = GenerateSiteConf(&proxyPHP, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&proxyPHP, "127.0.0.1:9000", "", nil)
 	if strings.Contains(got, "php_fastcgi") || !strings.Contains(got, "reverse_proxy 127.0.0.1:8080") {
 		t.Fatalf("proxy 站点行为不符:\n%s", got)
 	}
@@ -207,7 +207,7 @@ func TestGenerateSiteConfPHPErrorLog(t *testing.T) {
 	phpSite.ID = 3
 	phpSite.Type = model.SiteTypePHP
 
-	got := GenerateSiteConf(&phpSite, "127.0.0.1:9000", "/data/logs/sites")
+	got := GenerateSiteConf(&phpSite, "127.0.0.1:9000", "/data/logs/sites", nil)
 	want := "php.example.com {\n" +
 		"\tencode gzip\n" +
 		"\tlog {\n" +
@@ -235,13 +235,13 @@ func TestGenerateSiteConfPHPErrorLog(t *testing.T) {
 	staticSite := site([]string{"s.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeAuto, "", "/srv/s", "", "", true)
 	staticSite.ID = 4
 	staticSite.Type = model.SiteTypeStatic
-	got = GenerateSiteConf(&staticSite, "127.0.0.1:9000", "/data/logs/sites")
+	got = GenerateSiteConf(&staticSite, "127.0.0.1:9000", "/data/logs/sites", nil)
 	if strings.Contains(got, "php_fastcgi") || strings.Contains(got, "env PHP_VALUE") || strings.Contains(got, "-php.log") {
 		t.Fatalf("static 站点不应输出 PHP 错误日志注入:\n%s", got)
 	}
 
 	// siteLogDir 为空:php_fastcgi 保持单行(不带 env PHP_VALUE 块)
-	got = GenerateSiteConf(&phpSite, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&phpSite, "127.0.0.1:9000", "", nil)
 	want = "php.example.com {\n" +
 		"\tencode gzip\n" +
 		"\troot * /srv/php\n" +
@@ -259,7 +259,7 @@ func TestGenerateSiteConfSiteLog(t *testing.T) {
 	proxySite := site([]string{"example.com"}, model.SiteModeProxy, model.SiteHTTPSModeAuto, "127.0.0.1:8080", "", "", "", true)
 	proxySite.ID = 5
 
-	got := GenerateSiteConf(&proxySite, "127.0.0.1:9000", "/data/logs/sites")
+	got := GenerateSiteConf(&proxySite, "127.0.0.1:9000", "/data/logs/sites", nil)
 	want := "example.com {\n" +
 		"\tencode gzip\n" +
 		"\tlog {\n" +
@@ -276,7 +276,7 @@ func TestGenerateSiteConfSiteLog(t *testing.T) {
 	}
 
 	// siteLogDir 为空:不输出任何 log 块
-	got = GenerateSiteConf(&proxySite, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&proxySite, "127.0.0.1:9000", "", nil)
 	if strings.Contains(got, "log {") {
 		t.Fatalf("siteLogDir 为空不应输出 log 块:\n%s", got)
 	}
@@ -373,7 +373,7 @@ func TestRewriteTemplatesFrozen(t *testing.T) {
 func TestGenerateSiteConfRewrite(t *testing.T) {
 	wp := site([]string{"rw.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeHTTP, "", "/srv/www", "", "", true)
 	wp.RewriteName = "wordpress"
-	got := GenerateSiteConf(&wp, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&wp, "127.0.0.1:9000", "", nil)
 	want := "http://rw.example.com {\n" +
 		"\tencode gzip\n" +
 		"\t# WordPress 固定链接\n" +
@@ -394,14 +394,14 @@ func TestGenerateSiteConfRewrite(t *testing.T) {
 	custom := site([]string{"c.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeHTTP, "", "/srv/c", "", "", true)
 	custom.RewriteName = model.RewriteCustom
 	custom.RewriteCustom = "# my rules\n@my path /x*\nrespond @my 204\n"
-	got = GenerateSiteConf(&custom, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&custom, "127.0.0.1:9000", "", nil)
 	if !strings.Contains(got, "\t# my rules\n\t@my path /x*\n\trespond @my 204\n") {
 		t.Fatalf("自定义伪静态应逐行缩进注入:\n%s", got)
 	}
 	unknown := site([]string{"u.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeHTTP, "", "/srv/u", "", "", true)
 	unknown.RewriteName = "nope"
-	if strings.Contains(GenerateSiteConf(&unknown, "127.0.0.1:9000", ""), "rewrite") {
-		t.Fatalf("未知模板不应输出任何行:\n%s", GenerateSiteConf(&unknown, "127.0.0.1:9000", ""))
+	if strings.Contains(GenerateSiteConf(&unknown, "127.0.0.1:9000", "", nil), "rewrite") {
+		t.Fatalf("未知模板不应输出任何行:\n%s", GenerateSiteConf(&unknown, "127.0.0.1:9000", "", nil))
 	}
 }
 
@@ -414,7 +414,7 @@ func TestGenerateSiteConfRedirects(t *testing.T) {
 		{ID: 2, Type: "host", From: "www.example.com", To: "https://example.com", Code: 301, Enabled: true},
 		{ID: 3, Type: "host", From: "off.example.com", To: "https://off.example.com", Code: 308, Enabled: false},
 	}
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want := "example.com {\n" +
 		"\tencode gzip\n" +
 		"\tredir /old* /new 302\n" +
@@ -432,7 +432,7 @@ func TestGenerateSiteConfRedirects(t *testing.T) {
 	// 前缀归一:/old/、/old/*、/old 都生成 <prefix>*(覆盖路径本身与全部子路径)
 	for _, from := range []string{"/old/", "/old/*", "/old"} {
 		s.Redirects[0].From = from
-		gotFrom := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+		gotFrom := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 		if !strings.Contains(gotFrom, "\tredir /old* /new 302\n") {
 			t.Fatalf("来源 %s 应归一为前缀匹配 /old*:\n%s", from, gotFrom)
 		}
@@ -446,7 +446,7 @@ func TestGenerateSiteConfProxyRules(t *testing.T) {
 		{ID: 1, Path: "/api/*", Target: "127.0.0.1:3000", Enabled: true},
 		{ID: 2, Path: "/ws/*", Target: "127.0.0.1:4000", Enabled: false},
 	}
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want := "example.com {\n" +
 		"\tencode gzip\n" +
 		"\thandle /api/* {\n" +
@@ -474,7 +474,7 @@ func TestGenerateSiteConfHotlink(t *testing.T) {
 	}
 
 	s := base()
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want := "http://hl.example.com {\n" +
 		"\tencode gzip\n" +
 		"\t@hotlink_ref {\n" +
@@ -502,7 +502,7 @@ func TestGenerateSiteConfHotlink(t *testing.T) {
 	// allowEmpty=true:仅第一组 matcher
 	s = base()
 	s.Hotlink.AllowEmpty = true
-	got = GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	if strings.Contains(got, "hotlink_absent") || strings.Contains(got, "hotlink_blank") {
 		t.Fatalf("allowEmpty=true 不应输出空 Referer 拦截组:\n%s", got)
 	}
@@ -513,11 +513,11 @@ func TestGenerateSiteConfHotlink(t *testing.T) {
 	// 未启用/未设置:不输出任何行
 	s = base()
 	s.Hotlink.Enabled = false
-	if got = GenerateSiteConf(&s, "127.0.0.1:9000", ""); strings.Contains(got, "hotlink") {
+	if got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil); strings.Contains(got, "hotlink") {
 		t.Fatalf("防盗链关闭不应输出:\n%s", got)
 	}
 	s.Hotlink = nil
-	if got = GenerateSiteConf(&s, "127.0.0.1:9000", ""); strings.Contains(got, "hotlink") {
+	if got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil); strings.Contains(got, "hotlink") {
 		t.Fatalf("未设置防盗链不应输出:\n%s", got)
 	}
 }
@@ -532,7 +532,7 @@ func TestGenerateSiteConfAccessCtl(t *testing.T) {
 	}
 
 	s := base("allow")
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want := "acl.example.com {\n" +
 		"\tencode gzip\n" +
 		"\t@acl_deny {\n" +
@@ -546,7 +546,7 @@ func TestGenerateSiteConfAccessCtl(t *testing.T) {
 	}
 
 	s = base("deny")
-	got = GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want = "acl.example.com {\n" +
 		"\tencode gzip\n" +
 		"\t@acl_deny {\n" +
@@ -560,11 +560,11 @@ func TestGenerateSiteConfAccessCtl(t *testing.T) {
 	}
 
 	s = base("off")
-	if got = GenerateSiteConf(&s, "127.0.0.1:9000", ""); strings.Contains(got, "@acl_deny") {
+	if got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil); strings.Contains(got, "@acl_deny") {
 		t.Fatalf("off 模式不应输出:\n%s", got)
 	}
 	s.AccessCtl = nil
-	if got = GenerateSiteConf(&s, "127.0.0.1:9000", ""); strings.Contains(got, "@acl_deny") {
+	if got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil); strings.Contains(got, "@acl_deny") {
 		t.Fatalf("未设置访问限制不应输出:\n%s", got)
 	}
 }
@@ -573,7 +573,7 @@ func TestGenerateSiteConfAccessCtl(t *testing.T) {
 func TestGenerateSiteConfRunDir(t *testing.T) {
 	s := site([]string{"rd.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeHTTP, "", "/srv/www", "", "", true)
 	s.RunDir = "public"
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want := "http://rd.example.com {\n" +
 		"\tencode gzip\n" +
 		"\troot * /srv/www/public\n" +
@@ -588,7 +588,7 @@ func TestGenerateSiteConfRunDir(t *testing.T) {
 func TestGenerateSiteConfIndexDocs(t *testing.T) {
 	s := site([]string{"idx.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeHTTP, "", "/srv/www", "", "", true)
 	s.IndexDocs = []string{"index.php", "index.html"}
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want := "http://idx.example.com {\n" +
 		"\tencode gzip\n" +
 		"\troot * /srv/www\n" +
@@ -615,7 +615,7 @@ func TestGenerateSiteConfOpenBasedir(t *testing.T) {
 
 	// siteLogDir 非空:PHP_VALUE heredoc + PHP_ADMIN_VALUE 并存
 	s := base()
-	got := GenerateSiteConf(&s, "127.0.0.1:9000", "/data/logs/sites")
+	got := GenerateSiteConf(&s, "127.0.0.1:9000", "/data/logs/sites", nil)
 	want := "http://php.example.com {\n" +
 		"\tencode gzip\n" +
 		"\tlog {\n" +
@@ -641,7 +641,7 @@ func TestGenerateSiteConfOpenBasedir(t *testing.T) {
 	}
 
 	// siteLogDir 为空:块形式仅含 PHP_ADMIN_VALUE
-	got = GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	want = "http://php.example.com {\n" +
 		"\tencode gzip\n" +
 		"\troot * /srv/php/public\n" +
@@ -657,14 +657,14 @@ func TestGenerateSiteConfOpenBasedir(t *testing.T) {
 	// 关闭:回到单行 php_fastcgi
 	s = base()
 	s.OpenBasedir = false
-	got = GenerateSiteConf(&s, "127.0.0.1:9000", "")
+	got = GenerateSiteConf(&s, "127.0.0.1:9000", "", nil)
 	if strings.Contains(got, "PHP_ADMIN_VALUE") {
 		t.Fatalf("防跨站关闭不应输出 PHP_ADMIN_VALUE:\n%s", got)
 	}
 	// 非 php 站点不输出
 	st := site([]string{"st.example.com"}, model.SiteModeStatic, model.SiteHTTPSModeHTTP, "", "/srv/st", "", "", true)
 	st.OpenBasedir = true
-	if got = GenerateSiteConf(&st, "127.0.0.1:9000", "/data/logs/sites"); strings.Contains(got, "PHP_ADMIN_VALUE") {
+	if got = GenerateSiteConf(&st, "127.0.0.1:9000", "/data/logs/sites", nil); strings.Contains(got, "PHP_ADMIN_VALUE") {
 		t.Fatalf("非 php 站点不应输出 PHP_ADMIN_VALUE:\n%s", got)
 	}
 }

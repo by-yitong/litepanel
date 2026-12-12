@@ -178,7 +178,11 @@ v0.8 起建库自动创建**每库专属角色**并落归属行记账凭据(admi
 
 ### DELETE /api/v1/db/pg/servers/:id/databases/:name
 
-归属人/admin(普通用户仅限自己名下的库,否则 404,不触达服务器)。v0.8 起连专属角色一并删除,按序执行:
+归属人/admin(普通用户仅限自己名下的库,否则 404,不触达服务器)。
+
+**回收站(默认)**:`permanent` query 参数缺省 `false`,先 `pg_dump` 整库导出到回收站存储(`<DataDir>/trash/db/<key>/dump.sql`,不受导出接口 64MB 限制),再执行删除,并写入数据库回收站条目(快照库名/专属角色凭据/归属);dump 失败 → 整个请求失败,**库不动**。`permanent=1`(或 `true`)跳过回收站维持直删。回收站条目的恢复/彻底删除/清空见 [trash.md](trash.md)。
+
+直删(v0.8 起连专属角色一并删除)按序执行:
 
 1. `DROP DATABASE "<name>"`(失败 → 400,含服务端 stderr);
 2. 归属行有专属角色 → `REVOKE ALL PRIVILEGES ON DATABASE "<name>" FROM "<角色>"`(尽力执行:库已删除时该语句必然报错,收权已由 DROP DATABASE 隐含完成,失败忽略)→ `DROP ROLE "<角色>"`;
@@ -186,7 +190,9 @@ v0.8 起建库自动创建**每库专属角色**并落归属行记账凭据(admi
 
 角色删除失败时**库已删除、归属行仍清理**,返回 400 `数据库已删除,但专属账号删除失败: <服务端 stderr>`,前端据此提示。历史库(归属行无角色)仅执行第 1、3 步。响应 `data`: `{ "ok": true }`。
 
-错误:404 `数据库不存在或无权访问`;400 库名不合法;400 库不存在或仍有活动连接(服务端 stderr,如 `ERROR:  database "mydb" is being accessed by other users`)。
+错误:404 `数据库不存在或无权访问`;400 库名不合法;400 库不存在或仍有活动连接(服务端 stderr,如 `ERROR:  database "mydb" is being accessed by other users`);400 dump 失败(入回收站模式,库不动,含服务端 stderr)。
+
+审计:`pg.database.drop`(permanent 时 detail 注明「永久删除」)。
 
 ## 9. 库账号改密
 
@@ -381,6 +387,7 @@ admin。修改该服务器管理角色(`username` 字段)的密码。请求体:
 | GET | `/db/pg/servers/:id/databases/:name/tables/:table` | 表结构 `DbTableStructure` |
 | DELETE | `/db/pg/servers/:id/databases/:name/tables/:table` | 删除表(DROP TABLE,v0.8.1) |
 | GET | `/db/pg/servers/:id/databases/:name/tables/:table/rows?page&pageSize&sort&order` | 分页数据 `DbRowsPage` |
+| POST | `/db/pg/servers/:id/databases/:name/tables/:table/query` | 可视化条件查询(见 20.10) |
 | POST | `/db/pg/servers/:id/databases/:name/tables/:table/truncate` | 清空表(v0.8.1) |
 | POST | `/db/pg/servers/:id/databases/:name/rows` | 插入行,body `{"table":str,"values":{col:any}}` |
 | PUT | `/db/pg/servers/:id/databases/:name/rows` | 更新行,body `{"table":str,"pk":{col:any},"values":{col:any}}` |
@@ -493,6 +500,45 @@ CREATE TABLE public."posts" ("id" SERIAL NOT NULL, "name" VARCHAR(10) NOT NULL D
 ```
 
 错误:400 标识符/PostgreSQL 执行失败(表不存在含 stderr);404 库不存在或无权访问。
+
+### 20.10 POST /db/pg/servers/:id/databases/:name/tables/:table/query(条件查询)
+
+可视化条件查询(phpMyAdmin 搜索式),语义与 MySQL 模块 21.10 / SQLite 模块 7.9 一致。执行两步:带同一 WHERE 的 `SELECT COUNT(*)` 单查 `total` + `SELECT to_json(x) FROM (SELECT * FROM public."t" [WHERE ...]) x [ORDER BY ...] LIMIT n OFFSET m` 分页数据查询,逐行 JSON 解析后按结构列序取值;`sql` 字段回显实际执行的**数据查询**语句(含 WHERE/ORDER BY/LIMIT/OFFSET,不含 COUNT 语句)。请求体字段、operator 白名单、空值跳过规则、分页归一(pageSize 负数 400 / 超限截 200)与 21.10 完全一致(标识符为 PG 双引号引用)。与 MySQL 的差异点:
+
+- **比较族(eq/ne/gt/ge/lt/le)与 in**:同样渲染文本字面量(`'` 加倍转义);PG 未知字面量自动按列类型解析,非法值由服务端报错 → 400 含 stderr(符合本模块惯例);
+- **like 族(like/contains/startsWith/endsWith)**:仅当列类型包含 `char` 或 `text` 子串(如 character varying / text)时直接 `LIKE`;否则(数值/布尔/日期列)渲染 `"c"::text LIKE '...'` 强转,避免 PG 报 operator 不存在;
+- **排序**:无用户排序参数;表有主键 → 默认 `ORDER BY <主键> ASC`,无主键 → 无 ORDER BY(不用 rowid)。
+
+请求示例:
+
+```json
+{
+  "conditions": [
+    { "column": "name", "operator": "contains", "value": "abc" },
+    { "column": "age", "operator": "gt", "value": "18" }
+  ],
+  "page": 1,
+  "pageSize": 20
+}
+```
+
+响应 `data`(`sql` 为实际执行的数据查询语句,值内联渲染,供前端复制):
+
+```json
+{
+  "code": 0, "message": "success",
+  "data": {
+    "sql": "SELECT to_json(x) FROM (SELECT * FROM public.\"users\" WHERE \"name\" LIKE '%abc%' AND \"age\" > '18') x ORDER BY \"id\" ASC LIMIT 20 OFFSET 0",
+    "columns": ["id", "name", "age"],
+    "total": 123,
+    "page": 1,
+    "pageSize": 20,
+    "rows": [[1, "alice", 30]]
+  }
+}
+```
+
+错误:400 表名标识符不合法 / `列不在表内: "x"` / `不支持的操作符: "x"` / `in 条件按逗号拆分后为空` / pageSize 负数 / `不支持的值类型` / PostgreSQL 执行失败(含服务端 stderr,如表不存在或比较值无法按列类型解析);404 库不存在或无权访问;500 面板机未安装 psql 客户端(remote/local 接入)。审计记 `pg.table.view`。
 
 审计:表/数据查看 `pg.table.view`;建表/删表/清空 `pg.table.create` / `pg.table.drop` / `pg.table.truncate`;行写 `pg.rows.insert` / `pg.rows.update` / `pg.rows.delete`;导出 `pg.export`;导入 `pg.import`(targetType=db)。
 

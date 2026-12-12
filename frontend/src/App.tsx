@@ -19,11 +19,15 @@ const CronsPage = lazy(() => import('./pages/CronsPage'))
 const DatabasesPage = lazy(() => import('./pages/DatabasesPage'))
 const TerminalPage = lazy(() => import('./pages/TerminalPage'))
 const FirewallPage = lazy(() => import('./pages/FirewallPage'))
+// WAF(Web 应用防火墙):概览 / 防护事件 / 全局设置
+const WafPage = lazy(() => import('./pages/WafPage'))
 const StorePage = lazy(() => import('./pages/StorePage'))
 // v0.10 Docker 中心(原 /containers 页面并入其「容器」tab)
 const DockerPage = lazy(() => import('./pages/DockerPage'))
 // 系统进程管理(admin-only)
 const ProcessesPage = lazy(() => import('./pages/ProcessesPage'))
+// 回收站(文件 / 数据库删除条目的恢复与彻底删除)
+const TrashPage = lazy(() => import('./pages/TrashPage'))
 
 function PageFallback() {
   return (
@@ -60,6 +64,10 @@ export default function App() {
             element={<FilesPage />}
           />
           <Route
+            path="/trash"
+            element={<TrashPage />}
+          />
+          <Route
             path="/databases"
             element={<DatabasesPage />}
           />
@@ -88,6 +96,10 @@ export default function App() {
           <Route
             path="/containers"
             element={<Navigate to="/docker?tab=containers" replace />}
+          />
+          <Route
+            path="/waf"
+            element={<WafPage />}
           />
           <Route
             path="/firewall"

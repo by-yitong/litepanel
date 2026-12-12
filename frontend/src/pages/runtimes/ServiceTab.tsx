@@ -1,6 +1,7 @@
 /**
- * PHP 管理弹窗 · 服务 tab:php-fpm 状态展示 + 启动/停止/重启。
- * 状态与操作复用站点模块的 phpFpmStatus / phpFpmOperate 契约与查询键(qk.phpFpmStatus),
+ * PHP 管理弹窗 · 服务 tab:该版本 php-fpm 实例的状态展示 + 启动/停止/重启。
+ * 状态与操作复用站点模块的 phpFpmStatus / phpFpmOperate 契约与查询键(qk.phpFpmStatus,
+ * v2 起返回实例数组,此处按 runtime version 的前两段筛出本版本实例),
  * 操作结果由状态徽章呈现(与 PhpFpmDialog 一致,不发成功 toast),无轮询、手动刷新。
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -14,6 +15,7 @@ import { Button } from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { Spinner } from '../../components/ui/Spinner'
 import { useToast } from '../../components/ui/Toast'
+import { phpMinorVersion } from '../../lib/format'
 
 export interface ServiceTabProps {
   runtimeId: number
@@ -25,15 +27,19 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const [pendingOp, setPendingOp] = useState<PHPFPMOperation | null>(null)
+  // 多实例按 minor 区分:runtime 8.2.31 → 实例 8.2
+  const minor = phpMinorVersion(version)
 
   const statusQuery = useQuery({
     queryKey: qk.phpFpmStatus,
     queryFn: api.phpFpmStatus,
     enabled: runtimeId > 0,
+    select: (instances) => instances.find((inst) => inst.version === minor),
   })
 
   const opMutation = useMutation({
-    mutationFn: (operation: PHPFPMOperation) => api.phpFpmOperate(operation),
+    mutationFn: (operation: PHPFPMOperation) =>
+      api.phpFpmOperate({ version: minor, operation }),
     onMutate: (operation) => setPendingOp(operation),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: qk.phpFpmStatus })
@@ -43,6 +49,7 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
   })
 
   const status = statusQuery.data
+  const installed = status?.installed === true
   const running = status?.running === true
   const state = phpFpmStateMeta(status)
 
@@ -88,7 +95,9 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
             </div>
             <div>
               <dt className="text-xs text-slate-500">fpm 版本</dt>
-              <dd className="mt-1 font-mono text-xs text-slate-700">{status?.version || '—'}</dd>
+              <dd className="mt-1 font-mono text-xs text-slate-700">
+                {status?.version || minor}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">监听地址</dt>
@@ -109,7 +118,7 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
             <Button
               size="sm"
               variant="secondary"
-              disabled={running}
+              disabled={!installed || running}
               loading={pendingOp === 'start'}
               onClick={() => opMutation.mutate('start')}
             >
@@ -119,7 +128,7 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
             <Button
               size="sm"
               variant="secondary"
-              disabled={!running}
+              disabled={!installed || !running}
               loading={pendingOp === 'stop'}
               onClick={() => opMutation.mutate('stop')}
             >
@@ -129,7 +138,7 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
             <Button
               size="sm"
               variant="secondary"
-              disabled={!running}
+              disabled={!installed || !running}
               loading={pendingOp === 'restart'}
               onClick={() => opMutation.mutate('restart')}
             >
@@ -138,8 +147,8 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
             </Button>
           </div>
           <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs leading-relaxed text-accent-ink-hi">
-            php-fpm 运行的是「默认版本」的 PHP({version});
-            多版本共存时,非默认版本的 ini 修改仅影响其命令行(CLI)。
+            每个 PHP 版本运行独立的 php-fpm 实例;本页状态与操作仅影响 PHP {minor}
+            的实例,ini / FPM 配置修改同样只作用于该版本。
           </p>
         </div>
       )}

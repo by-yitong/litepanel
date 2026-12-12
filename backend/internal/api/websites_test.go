@@ -12,6 +12,7 @@ import (
 
 	"litepanel/internal/api"
 	"litepanel/internal/config"
+	"litepanel/internal/model"
 	"litepanel/internal/service"
 )
 
@@ -72,6 +73,23 @@ func TestWebsitesStatusOperateConfig(t *testing.T) {
 	// dns-check 缺参数 → 400
 	resp = e.do(t, http.MethodGet, "/api/v1/sites/dns-check", nil, e.token)
 	expectEnvelope(t, resp, 400)
+}
+
+// TestWebsitesInstallVariantValidation install 的 variant 白名单校验:
+// 非法值 → 400(不创建任务,不发网络请求);字段缺省走 standard(不在此测,见 service 层)。
+func TestWebsitesInstallVariantValidation(t *testing.T) {
+	e := newEnv(t)
+	resp := e.do(t, http.MethodPost, "/api/v1/websites/install", map[string]string{"variant": "bogus"}, e.token)
+	out := expectEnvelope(t, resp, 400)
+	if msg, _ := out["message"].(string); !strings.Contains(msg, "bogus") {
+		t.Fatalf("错误信息应含非法 variant: %q", msg)
+	}
+	// 未创建任务
+	var count int64
+	e.panel.DB.Model(&model.Task{}).Count(&count)
+	if count != 0 {
+		t.Fatalf("非法 variant 不应创建任务,实际 %d 个", count)
+	}
 }
 
 // ---------- Sites ----------
@@ -328,42 +346,53 @@ func TestWebsitesLogsText(t *testing.T) {
 
 // ---------- PHP-FPM ----------
 
-// TestPHPFPMEndpoints php-fpm 状态/操作/日志端点(未安装场景,data 平铺)。
+// TestPHPFPMEndpoints php-fpm 状态/操作/日志端点(v0.16 多实例契约:
+// status data 为数组;operate/logs 必填 version)。
 func TestPHPFPMEndpoints(t *testing.T) {
 	e := newEnv(t)
 
-	// status:未装,data 平铺不嵌套
+	// status:无运行环境,data 为空数组(非 null)
 	resp := e.do(t, http.MethodGet, "/api/v1/websites/php-fpm/status", nil, e.token)
 	body := expectEnvelope(t, resp, 200)
-	data := body["data"].(map[string]any)
-	if data["installed"] != false || data["running"] != false || data["version"] != "" || data["binaryPath"] != "" {
-		t.Fatalf("未安装状态不符: %v", data)
-	}
-	if data["listenAddr"] != "127.0.0.1:9000" {
-		t.Fatalf("默认监听地址不符: %v", data)
-	}
-	if v, _ := data["configPath"].(string); v == "" {
-		t.Fatalf("应返回 configPath: %v", data)
+	if items, ok := body["data"].([]any); !ok || len(items) != 0 {
+		t.Fatalf("未安装时 data 应为空数组: %v", body["data"])
 	}
 
-	// 未装 start → 400
+	// operate 缺 version → 400(binding required)
 	resp = e.do(t, http.MethodPost, "/api/v1/websites/php-fpm/operations", map[string]string{"operation": "start"}, e.token)
+	expectEnvelope(t, resp, 400)
+	// operate version 非法格式 → 400
+	resp = e.do(t, http.MethodPost, "/api/v1/websites/php-fpm/operations", map[string]string{"operation": "start", "version": "../etc"}, e.token)
 	out := expectEnvelope(t, resp, 400)
-	if out["message"] != "PHP 运行环境未安装" {
+	if out["message"] != "PHP 版本不合法: ../etc" {
+		t.Fatalf("非法 version 错误信息不符: %v", out["message"])
+	}
+	// 未装版本 start → 400 固定文案
+	resp = e.do(t, http.MethodPost, "/api/v1/websites/php-fpm/operations", map[string]string{"operation": "start", "version": "8.2"}, e.token)
+	out = expectEnvelope(t, resp, 400)
+	if out["message"] != "PHP 8.2 未安装或未就绪" {
 		t.Fatalf("未装启动错误信息不符: %v", out["message"])
 	}
 	// 非法操作 → 400
-	resp = e.do(t, http.MethodPost, "/api/v1/websites/php-fpm/operations", map[string]string{"operation": "explode"}, e.token)
+	resp = e.do(t, http.MethodPost, "/api/v1/websites/php-fpm/operations", map[string]string{"operation": "explode", "version": "8.2"}, e.token)
 	expectEnvelope(t, resp, 400)
 	// stop 未运行 → 幂等 ok:true
-	resp = e.do(t, http.MethodPost, "/api/v1/websites/php-fpm/operations", map[string]string{"operation": "stop"}, e.token)
+	resp = e.do(t, http.MethodPost, "/api/v1/websites/php-fpm/operations", map[string]string{"operation": "stop", "version": "8.2"}, e.token)
 	body = expectEnvelope(t, resp, 200)
 	if body["data"].(map[string]any)["ok"] != true {
 		t.Fatalf("stop 应返回 ok:true: %v", body["data"])
 	}
 
-	// logs:text/plain,无日志文件返回空
+	// logs 缺 version → 400;非法格式 → 400
 	resp = e.do(t, http.MethodGet, "/api/v1/websites/php-fpm/logs?tail=5&follow=0", nil, e.token)
+	out = expectEnvelope(t, resp, 400)
+	if out["message"] != "必须指定 version" {
+		t.Fatalf("缺 version 错误信息不符: %v", out["message"])
+	}
+	resp = e.do(t, http.MethodGet, "/api/v1/websites/php-fpm/logs?version=8", nil, e.token)
+	expectEnvelope(t, resp, 400)
+	// 带合法 version:text/plain,无日志文件返回空
+	resp = e.do(t, http.MethodGet, "/api/v1/websites/php-fpm/logs?tail=5&follow=0&version=8.2", nil, e.token)
 	if resp.StatusCode != 200 {
 		t.Fatalf("HTTP %d", resp.StatusCode)
 	}
@@ -379,6 +408,143 @@ func TestPHPFPMEndpoints(t *testing.T) {
 	// 未认证 → 401
 	resp = e.do(t, http.MethodGet, "/api/v1/websites/php-fpm/status", nil, "")
 	expectEnvelope(t, resp, 401)
+}
+
+// TestPHPFPMStatusArrayWithRuntimes 注入两个 ready php 运行环境后:
+// status 数组按 minor 升序,元素含 version/listenAddr/configPath(binaryPath 指向解析出的二进制)。
+func TestPHPFPMStatusArrayWithRuntimes(t *testing.T) {
+	e := newEnv(t)
+	mk := func(version string, isDefault bool) {
+		t.Helper()
+		installPath := filepath.Join(e.panel.Cfg.DataDir, "runtimes", "php", version)
+		binDir := filepath.Join(installPath, "bin")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(binDir, "php-fpm"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.panel.DB.Create(&model.Runtime{
+			Name: "php", Version: version, Status: model.RuntimeStatusReady,
+			InstallPath: installPath, BinPath: filepath.Join(binDir, "php"), IsDefault: isDefault,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("8.4.8", true)
+	mk("8.2.29", false)
+
+	resp := e.do(t, http.MethodGet, "/api/v1/websites/php-fpm/status", nil, e.token)
+	body := expectEnvelope(t, resp, 200)
+	items, _ := body["data"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("应返回 2 个实例状态: %v", body["data"])
+	}
+	first, _ := items[0].(map[string]any)
+	second, _ := items[1].(map[string]any)
+	if first["version"] != "8.2" || second["version"] != "8.4" {
+		t.Fatalf("minor 升序不符: %v %v", first, second)
+	}
+	if first["installed"] != true || first["running"] != false {
+		t.Fatalf("已装未运行状态不符: %v", first)
+	}
+	if v, _ := first["listenAddr"].(string); !strings.HasPrefix(v, "unix/") || !strings.HasSuffix(v, filepath.Join("php-fpm", "8.2", "fpm.sock")) {
+		t.Fatalf("listenAddr 应为 8.2 实例 socket: %v", first["listenAddr"])
+	}
+	if v, _ := first["configPath"].(string); !strings.HasSuffix(v, filepath.Join("php-fpm", "8.2", "php-fpm.conf")) {
+		t.Fatalf("configPath 应为 8.2 实例 conf: %v", first["configPath"])
+	}
+	// 同 minor 双版本:is_default 优先(8.4 的 binaryPath 应指向 8.4.8)
+	if v, _ := second["binaryPath"].(string); !strings.Contains(v, filepath.Join("8.4.8", "bin", "php-fpm")) {
+		t.Fatalf("binaryPath 应指向默认版本二进制: %v", second["binaryPath"])
+	}
+}
+
+// TestSitePHPVersionAPI 站点 phpVersion 契约:创建回填/显式指定、非法 400、
+// PUT 修改、非 php 站点携带 400。
+func TestSitePHPVersionAPI(t *testing.T) {
+	e := newEnv(t)
+	mk := func(version string, isDefault bool) {
+		t.Helper()
+		installPath := filepath.Join(e.panel.Cfg.DataDir, "runtimes", "php", version)
+		binDir := filepath.Join(installPath, "bin")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(binDir, "php-fpm"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.panel.DB.Create(&model.Runtime{
+			Name: "php", Version: version, Status: model.RuntimeStatusReady,
+			InstallPath: installPath, BinPath: filepath.Join(binDir, "php"), IsDefault: isDefault,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("8.4.8", true)
+	mk("8.2.29", false)
+
+	// 创建:显式 8.2 → 落库
+	site := createSiteBody(t, e, map[string]any{
+		"domains": []string{"v1.example.com"}, "type": "php",
+		"httpsMode": "http", "phpVersion": "8.2",
+	})
+	if site["phpVersion"] != "8.2" {
+		t.Fatalf("显式版本应落库: %v", site["phpVersion"])
+	}
+	// 创建:缺省 → 回填默认 minor
+	site = createSiteBody(t, e, map[string]any{
+		"domains": []string{"v2.example.com"}, "type": "php", "httpsMode": "http",
+	})
+	if site["phpVersion"] != "8.4" {
+		t.Fatalf("缺省应回填默认 minor: %v", site["phpVersion"])
+	}
+	id := int(site["id"].(float64))
+	// 创建:非法版本 → 400 固定文案
+	resp := e.do(t, http.MethodPost, "/api/v1/sites", map[string]any{
+		"domains": []string{"v3.example.com"}, "type": "php", "httpsMode": "http", "phpVersion": "9.9",
+	}, e.token)
+	out := expectEnvelope(t, resp, 400)
+	if out["message"] != "PHP 版本未安装: 9.9" {
+		t.Fatalf("非法版本错误信息不符: %v", out["message"])
+	}
+	// 创建:非 php 类型携带 phpVersion → 400
+	resp = e.do(t, http.MethodPost, "/api/v1/sites", map[string]any{
+		"domains": []string{"v4.example.com"}, "type": "static", "httpsMode": "http", "phpVersion": "8.2",
+	}, e.token)
+	out = expectEnvelope(t, resp, 400)
+	if out["message"] != "仅 PHP 站点支持版本" {
+		t.Fatalf("非 php 携带版本错误信息不符: %v", out["message"])
+	}
+
+	// PUT:切换版本
+	resp = e.do(t, http.MethodPut, fmt.Sprintf("/api/v1/sites/%d", id), map[string]any{"phpVersion": "8.2"}, e.token)
+	body := expectEnvelope(t, resp, 200)
+	if body["data"].(map[string]any)["phpVersion"] != "8.2" {
+		t.Fatalf("PUT 切换版本未生效: %v", body["data"])
+	}
+	// PUT:非法版本 → 400;未传不修改
+	resp = e.do(t, http.MethodPut, fmt.Sprintf("/api/v1/sites/%d", id), map[string]any{"phpVersion": "9.9"}, e.token)
+	expectEnvelope(t, resp, 400)
+	resp = e.do(t, http.MethodPut, fmt.Sprintf("/api/v1/sites/%d", id), map[string]any{"remark": "keep"}, e.token)
+	body = expectEnvelope(t, resp, 200)
+	if body["data"].(map[string]any)["phpVersion"] != "8.2" {
+		t.Fatalf("未传 phpVersion 不应被修改: %v", body["data"])
+	}
+
+	// PUT:非 php 站点携带 → 400
+	static := createSiteBody(t, e, map[string]any{
+		"domains": []string{"v5.example.com"}, "type": "static", "httpsMode": "http",
+	})
+	resp = e.do(t, http.MethodPut, fmt.Sprintf("/api/v1/sites/%d", int(static["id"].(float64))), map[string]any{"phpVersion": "8.2"}, e.token)
+	out = expectEnvelope(t, resp, 400)
+	if out["message"] != "仅 PHP 站点支持版本" {
+		t.Fatalf("非 php PUT 版本错误信息不符: %v", out["message"])
+	}
+
+	// 等待异步拉起 goroutine 收尾(避免泄漏与 TempDir 清理竞态)
+	e.panel.Websites.WaitPHPFPMEnsure()
+	e.panel.PHPFPM.StopAll()
 }
 
 // TestSitesTypeAndRemark type/remark 契约:创建落库与响应、PUT type 不可变、php 拒绝、static 自动 root。

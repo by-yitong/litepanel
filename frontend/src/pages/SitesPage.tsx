@@ -3,6 +3,7 @@ import {
   Boxes,
   Copy,
   Check,
+  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -35,7 +36,9 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/Toast'
 import { CreateAppDialog } from '../components/apps/CreateAppDialog'
 import { useTaskLog } from '../components/tasks/TaskLogContext'
-import { CaddyInstallDialog } from '../components/sites/CaddyInstallDialog'
+import { wafApi, wafQk } from '../api/waf'
+import { CaddyInstallDialog, type CaddyInstallDialogMode } from '../components/sites/CaddyInstallDialog'
+import { PhpFpmDialog } from '../components/sites/PhpFpmDialog'
 import { SiteConfigDialog } from '../components/sites/SiteConfigDialog'
 import { SiteDialog } from '../components/sites/SiteDialog'
 import { SITE_TYPE_TABS, effectiveSiteType, httpsModeMeta, siteCanManage, siteTypeBadge, siteTypeUsesUpstream } from '../components/sites/site-meta'
@@ -142,7 +145,10 @@ const SiteRow = memo(function SiteRow({ site, appName, showOwner, busy, onConfig
   const navigate = useNavigate()
   const typeMeta = siteTypeBadge(site)
   const httpsMeta = httpsModeMeta[site.httpsMode] ?? { label: site.httpsMode, tone: 'slate' as const }
-  const usesUpstream = siteTypeUsesUpstream(effectiveSiteType(site))
+  const effectiveType = effectiveSiteType(site)
+  const usesUpstream = siteTypeUsesUpstream(effectiveType)
+  // php 站点在类型徽章旁展示所选 PHP 版本(旧数据 phpVersion 为空串时不显示)
+  const usesPhp = effectiveType === 'php' && !!site.phpVersion
   // v0.7:被共享行按 sharedPerms 门槛显示操作;非共享行(null)全量操作
   const sharedPerms = site.shared ? (site.sharedPerms ?? VIEW_ONLY_PERMS) : null
   const canManage = siteCanManage(site)
@@ -194,7 +200,10 @@ const SiteRow = memo(function SiteRow({ site, appName, showOwner, busy, onConfig
         </td>
       ) : null}
       <td>
-        <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
+          {usesPhp ? <Badge tone="cyan">PHP {site.phpVersion}</Badge> : null}
+        </div>
       </td>
       <td>
         {usesUpstream ? (
@@ -263,6 +272,8 @@ const SiteRow = memo(function SiteRow({ site, appName, showOwner, busy, onConfig
 
 interface InstallDialogState {
   open: boolean
+  /** select=选择版本发起安装;log=查看/回放安装日志 */
+  mode: CaddyInstallDialogMode
   taskId: number | null
   replay: boolean
 }
@@ -467,10 +478,12 @@ export default function SitesPage() {
   const [logsOpen, setLogsOpen] = useState(false)
   const [configOpen, setConfigOpen] = useState(false)
   const [caddyOpen, setCaddyOpen] = useState(false)
+  const [phpFpmOpen, setPhpFpmOpen] = useState(false)
   const [caddyPendingOp, setCaddyPendingOp] = useState<CaddyOperation | null>(null)
   const [pendingSiteId, setPendingSiteId] = useState<number | null>(null)
   const [installDialog, setInstallDialog] = useState<InstallDialogState>({
     open: false,
+    mode: 'log',
     taskId: null,
     replay: false,
   })
@@ -483,10 +496,26 @@ export default function SitesPage() {
     refetchInterval: 5000,
   })
 
+  // WAF 引擎状态:仅 WAF 版 Caddy 且服务弹窗打开时拉取(可用=绿点;异常=红点,建议重装)
+  const wafStatusQuery = useQuery({
+    queryKey: wafQk.status,
+    queryFn: wafApi.status,
+    enabled: caddyOpen && statusQuery.data?.variant === 'waf',
+    refetchInterval: 5000,
+  })
+
   const sitesQuery = useQuery({
     queryKey: qk.sites,
     queryFn: api.listSites,
   })
+
+  // PHP-FPM 入口仅在装过 PHP 运行环境时出现(弹窗内含各版本实例状态)
+  const hasPhpRuntime = useQuery({
+    queryKey: qk.runtimes,
+    queryFn: api.listRuntimes,
+    staleTime: 60_000,
+    select: (runtimes) => runtimes.some((r) => r.name === 'php'),
+  }).data === true
 
   // 上游应用名展示 + 新建下拉共用
   const appsQuery = useQuery({ queryKey: qk.apps, queryFn: api.listApps, staleTime: 60_000 })
@@ -504,18 +533,6 @@ export default function SitesPage() {
     refetchInterval: 5000,
   })
   const caddyInstalling = installingQuery.data === true
-
-  const installMutation = useMutation({
-    mutationFn: () => api.installCaddy(),
-    onSuccess: (result) => {
-      toast('Caddy 安装任务已创建', 'success')
-      // 直接打开安装日志弹窗,实时跟随任务进度
-      setInstallDialog({ open: true, taskId: result.taskId, replay: false })
-      void queryClient.invalidateQueries({ queryKey: qk.caddyStatus })
-      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
-    },
-    onError: (err) => toast(err instanceof Error ? err.message : '安装任务创建失败', 'error'),
-  })
 
   const caddyOpMutation = useMutation({
     mutationFn: (operation: CaddyOperation) => api.caddyOperation(operation),
@@ -559,6 +576,8 @@ export default function SitesPage() {
   const installed = status?.installed === true
   const running = status?.running === true
   const state = caddyStateMeta(status)
+  // 安装来源:standard=原版 / waf=WAF 版 / 空串不显示
+  const caddyVariant = status?.variant ?? ''
   const sites = sitesQuery.data ?? []
   const filteredSites = useMemo(
     () => (activeType === 'all' ? sites : sites.filter((s) => effectiveSiteType(s) === activeType)),
@@ -571,6 +590,10 @@ export default function SitesPage() {
   const closeConfigDialog = useCallback(() => setConfigTarget(null), [])
   const closeInstallDialog = useCallback(() => {
     setInstallDialog((prev) => ({ ...prev, open: false }))
+  }, [])
+  // 安装任务创建成功:切到 log 模式实时跟随进度(既有任务跟随逻辑不变)
+  const handleInstalled = useCallback((taskId: number) => {
+    setInstallDialog({ open: true, mode: 'log', taskId, replay: false })
   }, [])
 
   return (
@@ -590,6 +613,16 @@ export default function SitesPage() {
               <StatusDot tone={state.tone} pulse={running} />
               Caddy
               {status?.version ? <span className="font-mono text-xs text-slate-500">{status.version}</span> : null}
+            </Button>
+          ) : null}
+          {installed && hasPhpRuntime ? (
+            <Button
+              variant="secondary"
+              title="PHP-FPM 各版本实例状态与操作"
+              onClick={() => setPhpFpmOpen(true)}
+            >
+              <Cpu className="size-4" />
+              PHP-FPM
             </Button>
           ) : null}
         </div>
@@ -624,8 +657,8 @@ export default function SitesPage() {
                   <Button
                     variant="primary"
                     disabled={caddyInstalling}
-                    loading={installMutation.isPending || caddyInstalling}
-                    onClick={() => installMutation.mutate()}
+                    loading={caddyInstalling}
+                    onClick={() => setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })}
                   >
                     <Download className="size-4" />
                     {caddyInstalling ? '正在安装…' : '安装 Caddy'}
@@ -633,7 +666,7 @@ export default function SitesPage() {
                   {caddyInstalling ? (
                     <Button
                       variant="secondary"
-                      onClick={() => setInstallDialog({ open: true, taskId: null, replay: false })}
+                      onClick={() => setInstallDialog({ open: true, mode: 'log', taskId: null, replay: false })}
                     >
                       <ScrollText className="size-4" />
                       查看安装日志
@@ -756,13 +789,18 @@ export default function SitesPage() {
       {/* 站点配置面板:按需挂载,关闭即卸载(共享管理/网站日志在面板内) */}
       {configTarget ? <SiteConfigDialog site={configTarget} onClose={closeConfigDialog} /> : null}
 
-      {/* Caddy 安装日志弹窗(实时/回放) */}
+      {/* Caddy 安装弹窗(select=版本二选一安装;log=实时/回放安装日志) */}
       <CaddyInstallDialog
         open={installDialog.open}
+        mode={installDialog.mode}
         taskId={installDialog.taskId}
         replay={installDialog.replay}
+        onInstalled={handleInstalled}
         onClose={closeInstallDialog}
       />
+
+      {/* PHP-FPM 实例弹窗:各版本启停与日志 */}
+      <PhpFpmDialog open={phpFpmOpen} onClose={() => setPhpFpmOpen(false)} />
 
       {/* Caddy 服务弹窗:右上角入口的状态与全部操作(原页面大卡片) */}
       <Dialog
@@ -785,7 +823,15 @@ export default function SitesPage() {
             </div>
             <div>
               <dt className="text-xs text-slate-500">版本</dt>
-              <dd className="mt-1 font-mono text-xs text-slate-700">{status?.version || '—'}</dd>
+              <dd className="mt-1 flex items-center gap-1.5">
+                <span className="font-mono text-xs text-slate-700">{status?.version || '—'}</span>
+                {/* 来源:waf=蓝调「WAF 版」;standard=中性「原版」;空串不显示 */}
+                {caddyVariant ? (
+                  <Badge tone={caddyVariant === 'waf' ? 'blue' : 'slate'}>
+                    {caddyVariant === 'waf' ? 'WAF 版' : '原版'}
+                  </Badge>
+                ) : null}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">HTTP / HTTPS 端口</dt>
@@ -793,6 +839,27 @@ export default function SitesPage() {
                 {status?.httpPort ?? '—'} / {status?.httpsPort ?? '—'}
               </dd>
             </div>
+            {/* WAF 版专属:引擎运行时真伪看 /waf/status 的 available(红点=异常,建议重装) */}
+            {caddyVariant === 'waf' ? (
+              <div>
+                <dt className="text-xs text-slate-500">WAF 引擎</dt>
+                <dd className="mt-1">
+                  {wafStatusQuery.isPending ? (
+                    <span className="text-xs text-slate-400">查询中…</span>
+                  ) : wafStatusQuery.data?.available ? (
+                    <Badge tone="emerald">
+                      <StatusDot tone="emerald" />
+                      可用
+                    </Badge>
+                  ) : (
+                    <Badge tone="red">
+                      <StatusDot tone="red" />
+                      异常,建议重装
+                    </Badge>
+                  )}
+                </dd>
+              </div>
+            ) : null}
           </dl>
           <div className="space-y-1.5 pt-3">
             <p className="truncate font-mono text-xs text-slate-500" title={status?.binaryPath}>
@@ -840,7 +907,7 @@ export default function SitesPage() {
               variant="secondary"
               onClick={() => {
                 setCaddyOpen(false)
-                setInstallDialog({ open: true, taskId: null, replay: true })
+                setInstallDialog({ open: true, mode: 'log', taskId: null, replay: true })
               }}
             >
               <Download className="size-3.5" />

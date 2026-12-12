@@ -58,6 +58,7 @@ const (
 	TaskTypeProjectInit      = "project_init"      // v0.11 项目环境初始化(venv 创建/依赖安装)
 	TaskTypePhpExtInstall    = "php_ext_install"   // PHP 扩展在线安装(phpize,仅 source flavor)
 	TaskTypePhpExtUninstall  = "php_ext_uninstall" // PHP 扩展卸载
+	TaskTypeStoreSync        = "store_sync"        // 应用源同步(拉取 1Panel 格式仓库并导入目录)
 )
 
 // 计划任务类型
@@ -146,11 +147,76 @@ type EnvVar struct {
 	Value string `json:"value"`
 }
 
+// 目录条目来源(StoreApp.Source)
+const (
+	StoreSourceBuiltin = "builtin" // 内嵌 catalog.json 启动 seed
+	StoreSourceManual  = "manual"  // 管理员经 admin API 手工创建
+	StoreSourceImport  = "import"  // 外部仓库导入(1Panel 格式应用源)
+)
+
+// 应用源同步状态(StoreSource.Status)
+const (
+	StoreSourceStatusSyncing = "syncing" // 同步任务进行中
+	StoreSourceStatusOK      = "ok"      // 最近一次同步成功
+	StoreSourceStatusError   = "error"   // 最近一次同步失败(git 失败/导入异常)
+)
+
+// StoreApp 应用商店目录条目(动态目录)。
+type StoreApp struct {
+	ID          uint              `json:"id" gorm:"primaryKey"`
+	AppKey      string            `json:"appKey" gorm:"size:64;uniqueIndex"`
+	Name        string            `json:"name" gorm:"size:191"`
+	Category    string            `json:"category" gorm:"size:64;index"`
+	Description string            `json:"description"`
+	Logo        string            `json:"logo" gorm:"size:255"`        // 展示用 URL 或 /api/v1/store/assets/<appKey>.png,可空
+	Website     string            `json:"website" gorm:"size:255"`     // 官网地址,可空
+	Github      string            `json:"github" gorm:"size:255"`      // 开源仓库地址,可空
+	Document    string            `json:"document" gorm:"size:255"`    // 项目文档地址,可空
+	MinConfig   string            `json:"minConfig" gorm:"size:191"`   // 最低运行配置描述,可空
+	Readme      string            `json:"readme"`                      // 说明文本,可空
+	Source      string            `json:"source" gorm:"size:32;index"` // builtin|manual|import
+	Versions    []StoreAppVersion `json:"versions" gorm:"foreignKey:StoreAppID"`
+}
+
+// StoreAppVersion 目录条目的单版本安装定义。
+type StoreAppVersion struct {
+	ID         uint            `json:"id" gorm:"primaryKey"`
+	StoreAppID uint            `json:"appId" gorm:"index"`
+	Version    string          `json:"version" gorm:"size:64"`
+	Image      string          `json:"image" gorm:"size:255"`
+	Ports      []PortMapping   `json:"ports" gorm:"serializer:json"`
+	Env        []StoreEnvDef   `json:"env" gorm:"serializer:json"`
+	Volumes    []VolumeMapping `json:"volumes" gorm:"serializer:json"`
+	Command    string          `json:"command"`
+}
+
+// StoreEnvDef 目录中的环境变量定义(从 service 包挪过来,service 包保留别名引用)。
+type StoreEnvDef struct {
+	Name     string `json:"name"`
+	Label    string `json:"label"`
+	Required bool   `json:"required"`
+	Generate bool   `json:"generate"`
+	Default  string `json:"default,omitempty"` // 固定值环境变量(如 PMA_ARBITRARY=1),用户未提供时使用
+}
+
+// StoreSource 外部应用源(1Panel 格式 git 仓库,管理员配置后由面板拉取并转换入库)。
+type StoreSource struct {
+	ID         uint       `json:"id" gorm:"primaryKey"`
+	Name       string     `json:"name" gorm:"size:191"`
+	GitURL     string     `json:"gitUrl" gorm:"size:255"`
+	Branch     string     `json:"branch" gorm:"size:64"` // 默认 main
+	Status     string     `json:"status" gorm:"size:16"` // syncing|ok|error
+	Message    string     `json:"message"`               // 最近一次同步结果/错误
+	Imported   int        `json:"imported"`              // 最近一次成功导入数
+	Skipped    int        `json:"skipped"`               // 最近一次跳过数
+	LastSyncAt *time.Time `json:"lastSyncAt"`            // 最近一次同步完成时间
+}
+
 // NavMenuIDs 菜单 id 白名单(顺序即默认序;按用户菜单偏好 GET/PUT /me/preferences 使用)。
 // v0.10.1:/apps 菜单移除(docker 应用并入 Docker 页,本地进程应用由站点「二进制」类型承载)。
 var NavMenuIDs = []string{
-	"/", "/sites", "/databases", "/store", "/docker", "/files",
-	"/runtimes", "/terminal", "/crons", "/logs", "/firewall", "/settings",
+	"/", "/sites", "/databases", "/store", "/docker", "/files", "/trash",
+	"/runtimes", "/terminal", "/crons", "/logs", "/waf", "/firewall", "/settings",
 }
 
 // IsFixedNavMenu 固定显示、不可隐藏的菜单 id("/")。
@@ -329,6 +395,42 @@ type SiteAccessCtl struct {
 	IPs  []string `json:"ips"`  // 合法 IPv4/IPv6 或 CIDR,1..50
 }
 
+// WAF 模式
+const (
+	WafModeDetection = "detection" // 仅记录
+	WafModeBlocking  = "blocking"  // 拦截
+)
+
+// SiteWaf 站点级 WAF 配置(Site.Waf 指针,nil=未设置=关闭)。
+type SiteWaf struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"` // detection | blocking
+}
+
+// WafConfig 全局 WAF 配置(单行表,ID=1,启动时 ensure)。
+type WafConfig struct {
+	ID          uint      `json:"id" gorm:"primaryKey"`
+	Enabled     bool      `json:"enabled"`
+	DefaultMode string    `json:"defaultMode" gorm:"size:16;default:detection"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// WafEvent WAF 攻击事件(采集器从 Coraza 审计日志解析入库)。
+type WafEvent struct {
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	TxID      string    `json:"txId" gorm:"size:32;uniqueIndex"` // Coraza transaction id,防重复入库
+	SiteID    uint      `json:"siteId" gorm:"index"`
+	SiteName  string    `json:"siteName" gorm:"size:255"` // 主域名快照
+	ClientIP  string    `json:"clientIp" gorm:"size:64;index"`
+	Method    string    `json:"method" gorm:"size:8"`
+	URI       string    `json:"uri" gorm:"size:512"`
+	RuleIDs   []int     `json:"ruleIds" gorm:"serializer:json"`
+	Category  string    `json:"category" gorm:"size:32;index"` // sqli|xss|rce|lfi|rfi|protocol|scanner|other
+	Action    string    `json:"action" gorm:"size:16;index"`   // blocked | detected
+	Detail    string    `json:"detail" gorm:"size:1024"`
+	CreatedAt time.Time `json:"createdAt" gorm:"index"`
+}
+
 // Site 网站站点(Caddy 反向代理/静态站点)。
 type Site struct {
 	ID            uint            `json:"id" gorm:"primaryKey"`
@@ -350,6 +452,7 @@ type Site struct {
 	Remark        string          `json:"remark"`
 	RunDir        string          `json:"runDir"`                            // v0.8 运行目录(root 下相对子目录,清洗后不含 ".."、不以 / 开头)
 	OpenBasedir   bool            `json:"openBasedir"`                       // v0.8 防跨站(仅 php 站点生效)
+	PHPVersion    string          `json:"phpVersion" gorm:"size:16"`         // v0.16 PHP 站点版本(major.minor,如 8.2;仅 type=php 有意义;空=遗留站点,启动时回填默认 minor)
 	IndexDocs     []string        `json:"indexDocs" gorm:"serializer:json"`  // v0.8 默认文档(有序)
 	RewriteName   string          `json:"rewriteName" gorm:"size:32"`        // v0.8 ""|generic|wordpress|thinkphp|laravel|typecho|discuz_x3|custom
 	RewriteCustom string          `json:"rewriteCustom"`                     // v0.8 rewriteName=custom 时的自定义 Caddy 指令(≤2000 字符)
@@ -357,6 +460,7 @@ type Site struct {
 	ProxyRules    []SiteProxyRule `json:"proxyRules" gorm:"serializer:json"` // v0.8 路径反代规则,≤20 条
 	Hotlink       *SiteHotlink    `json:"hotlink" gorm:"serializer:json"`    // v0.8 防盗链(nil=未设置)
 	AccessCtl     *SiteAccessCtl  `json:"accessCtl" gorm:"serializer:json"`  // v0.8 访问限制(nil=未设置)
+	Waf           *SiteWaf        `json:"waf" gorm:"serializer:json"`        // WAF 站点级开关(nil=未设置=关闭)
 	RawMode       bool            `json:"rawMode"`                           // v0.8 配置文件手改标记
 	OpenPort      bool            `json:"openPort"`                          // v0.12 项目站点建站时已在防火墙放行端口(删除站点时据此回收规则)
 	CreatedAt     time.Time       `json:"createdAt"`
@@ -462,7 +566,7 @@ type AuditLog struct {
 	UserID     uint      `json:"userId" gorm:"index"`
 	Username   string    `json:"username" gorm:"size:64"`     // 快照
 	Action     string    `json:"action" gorm:"size:64;index"` // 如 site.enable
-	TargetType string    `json:"targetType" gorm:"size:16"`   // app|site|runtime|container|component|user
+	TargetType string    `json:"targetType" gorm:"size:16"`   // app|site|runtime|container|component|user|image|store
 	TargetID   *uint     `json:"targetId"`
 	TargetName string    `json:"targetName" gorm:"size:255"`
 	Detail     string    `json:"detail" gorm:"size:255"`
@@ -508,7 +612,41 @@ type DockerRegistry struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// FileTrashItem 文件回收站条目:文件管理器删除默认入站,移入 <DataDir>/trash/files/<key>/
+// (目录内保 basename 与原名一致,便于人工找回);过期或彻底删除时清理存储与行。
+type FileTrashItem struct {
+	ID            uint      `json:"id" gorm:"primaryKey"`
+	Name          string    `json:"name" gorm:"size:255"`         // 原文件/目录名(basename)
+	OrigPath      string    `json:"-" gorm:"size:512"`            // 删除时的服务器绝对路径(恢复目标)
+	OrigPathView  string    `json:"origPathView" gorm:"size:512"` // 删除时的用户视角路径(展示用;admin=绝对路径)
+	StorePath     string    `json:"-" gorm:"size:512"`            // 回收站存储目录(服务器绝对路径)
+	IsDir         bool      `json:"isDir"`
+	Size          int64     `json:"size"`                         // 文件字节;目录=递归字节总数
+	UserID        uint      `json:"ownerId" gorm:"index"`         // 归属用户(入站人)
+	OwnerUsername string    `json:"ownerUsername" gorm:"size:64"` // 归属用户名快照
+	DeletedAt     time.Time `json:"deletedAt" gorm:"index"`
+	ExpiresAt     time.Time `json:"expiresAt" gorm:"index"` // 入站时按当时保留天数固化
+}
+
+// DbTrashItem 数据库回收站条目:删库默认入站。mysql/postgres 存整库 dump(dump.sql),
+// sqlite 存 <name>.db 及伴生 -wal/-shm;恢复时重建库/账号/归属行并重放。
+type DbTrashItem struct {
+	ID            uint      `json:"id" gorm:"primaryKey"`
+	ServerID      uint      `json:"serverId" gorm:"index"`        // 所属 DbServer;sqlite 恒 0
+	ServerName    string    `json:"serverName" gorm:"size:64"`    // 服务器名快照;sqlite 恒空串
+	DbType        string    `json:"dbType" gorm:"size:16"`        // mysql | postgres | sqlite
+	Name          string    `json:"name" gorm:"size:64"`          // 库/文件库名
+	Account       string    `json:"account" gorm:"size:80"`       // 库专属账号名快照(空=无账号)
+	Password      string    `json:"-" gorm:"size:128"`            // 账号密码快照(不下发)
+	StorePath     string    `json:"-" gorm:"size:512"`            // 回收站存储目录(服务器绝对路径)
+	Size          int64     `json:"size"`                         // dump/库文件字节
+	UserID        uint      `json:"ownerId" gorm:"index"`         // 原归属用户(恢复时归属行 ownerId)
+	OwnerUsername string    `json:"ownerUsername" gorm:"size:64"` // 归属用户名快照
+	DeletedAt     time.Time `json:"deletedAt" gorm:"index"`
+	ExpiresAt     time.Time `json:"expiresAt" gorm:"index"` // 入站时按当时保留天数固化
+}
+
 // AllModels 返回需要迁移的全部模型。
 func AllModels() []any {
-	return []any{&User{}, &App{}, &Runtime{}, &Task{}, &Setting{}, &Site{}, &CronJob{}, &DbServer{}, &DbDatabase{}, &DbSqlite{}, &AuditLog{}, &SysApp{}, &ShareGrant{}, &DockerRegistry{}, &AuthSession{}}
+	return []any{&User{}, &App{}, &Runtime{}, &Task{}, &Setting{}, &Site{}, &CronJob{}, &DbServer{}, &DbDatabase{}, &DbSqlite{}, &AuditLog{}, &SysApp{}, &ShareGrant{}, &DockerRegistry{}, &AuthSession{}, &FileTrashItem{}, &DbTrashItem{}, &WafConfig{}, &WafEvent{}, &StoreApp{}, &StoreAppVersion{}, &StoreSource{}}
 }

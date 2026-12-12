@@ -57,6 +57,12 @@ export function clockLabel(): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
+/** 运行环境完整版本号 → 主次版本(minor):"8.2.29"/"7.4" → "8.2"/"7.4"(php 多实例按 minor 区分) */
+export function phpMinorVersion(version: string): string {
+  const parts = version.split('.')
+  return parts.length >= 2 ? `${parts[0]}.${parts[1]}` : version
+}
+
 /** 极简 class 拼接 */
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')

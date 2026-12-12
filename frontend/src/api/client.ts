@@ -10,6 +10,7 @@ import type {
   AppTicketData,
   AuthStatus,
   CaddyConfig,
+  CaddyInstallVariant,
   CaddyOpResult,
   CaddyOperation,
   CaddyStatus,
@@ -48,8 +49,8 @@ import type {
   Overview,
   PasswordPayload,
   PHPFPMOpResult,
-  PHPFPMOperation,
-  PHPFPMStatus,
+  PHPFPMOperatePayload,
+  PHPFPMStatusList,
   PhpExtensionsData,
   PhpFpmConfigData,
   PhpFpmConfigSaveResult,
@@ -524,20 +525,23 @@ export const api = {
   // Websites (Caddy)
   // 契约(api.md):data 外层包一层 { caddy: CaddyStatus },此处解包
   caddyStatus: async (): Promise<CaddyStatus> => (await request<{ caddy: CaddyStatus }>('/websites/status')).caddy,
-  installCaddy: () => post('/websites/install') as Promise<TaskRef>,
+  /** variant 省略时后端按 standard 处理(契约:body 可省略 = standard) */
+  installCaddy: (variant?: CaddyInstallVariant) =>
+    post('/websites/install', variant === undefined ? undefined : { variant }) as Promise<TaskRef>,
   caddyOperation: (operation: CaddyOperation) =>
     post('/websites/operations', { operation }) as Promise<CaddyOpResult>,
   caddyLogsUrl: (tail = 200) => `/websites/logs?tail=${tail}&follow=1`,
   caddyConfig: () => request<CaddyConfig>('/websites/config'),
 
-  // Websites (PHP-FPM)
-  // 契约:v0.4 起 data 直接为 PHPFPMStatus(无 caddy 那层 { caddy: ... } 包裹)
-  phpFpmStatus: () => request<PHPFPMStatus>('/websites/php-fpm/status'),
-  phpFpmOperate: (operation: PHPFPMOperation) =>
-    post('/websites/php-fpm/operations', { operation }) as Promise<PHPFPMOpResult>,
-  /** type:main = error_log(默认,保持既有调用点行为),slow = 慢日志 */
-  phpFpmLogsUrl: (tail = 200, follow: 0 | 1 = 1, type: PhpFpmLogType = 'main') =>
-    `/websites/php-fpm/logs?tail=${tail}&follow=${follow}&type=${type}`,
+  // Websites (PHP-FPM,多实例)
+  // 契约:v2 起 data 为实例数组(每版本一项,version 为 minor 如 "8.2")
+  phpFpmStatus: () => request<PHPFPMStatusList>('/websites/php-fpm/status'),
+  /** 启停/重启指定版本实例(version 必填,minor 如 "8.2") */
+  phpFpmOperate: (payload: PHPFPMOperatePayload) =>
+    post('/websites/php-fpm/operations', payload) as Promise<PHPFPMOpResult>,
+  /** version 必填(minor);type:main = error_log,slow = 慢日志 */
+  phpFpmLogsUrl: (version: string, tail = 200, follow: 0 | 1 = 1, type: PhpFpmLogType = 'main') =>
+    `/websites/php-fpm/logs?tail=${tail}&follow=${follow}&type=${type}&version=${encodeURIComponent(version)}`,
 
   // Sites
   listSites: () => request<Site[]>('/sites'),

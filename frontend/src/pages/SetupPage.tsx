@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Server } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { api, qk, setToken } from '../api/client'
 import { describeDevice } from '../lib/device'
+import { BrandLogo } from '../components/BrandLogo'
 import { Button } from '../components/ui/Button'
 import { FormError, TextField } from '../components/ui/Field'
 import { Spinner } from '../components/ui/Spinner'
@@ -70,9 +70,7 @@ export default function SetupPage() {
     <div className="flex min-h-full items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <Server className="size-5" aria-hidden />
-          </span>
+          <BrandLogo size={40} />
           <div>
             <h1 className="text-lg font-semibold text-slate-900">初始化 LitePanel</h1>
             <p className="text-sm text-slate-500">创建管理员账号,开始使用面板</p>

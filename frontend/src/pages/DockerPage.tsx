@@ -11,6 +11,7 @@ import { NetworksTab } from '../components/docker/NetworksTab'
 import { RegistriesTab } from '../components/docker/RegistriesTab'
 import { VolumesTab } from '../components/docker/VolumesTab'
 import { DockerStoreSection } from '../components/store/DockerStoreSection'
+import { StoreAdminSection } from '../components/store/StoreAdminSection'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
@@ -21,12 +22,13 @@ import { useMe } from '../hooks/useMe'
 /**
  * /docker:Docker 中心(v0.10)。tab 互斥挂载(切走即卸载,查询与本地状态互不残留),
  * tab 状态同步到 URL ?tab=,非法值回落默认。
- * 权限:镜像/编排/网络/卷/仓库/设置接口均 admin-only,普通用户只开放 应用商店+容器
+ * 权限:镜像/编排/网络/卷/仓库/设置/应用管理接口均 admin-only,普通用户只开放 应用商店+容器
  * (两者接口登录即可);/system/info 也是 admin-only,普通用户不发起,避免整页 403。
  */
 
 const DOCKER_TABS = [
   { key: 'store', label: '应用商店', adminOnly: false },
+  { key: 'storeadmin', label: '应用管理', adminOnly: true },
   { key: 'containers', label: '容器', adminOnly: false },
   { key: 'images', label: '本地镜像', adminOnly: true },
   { key: 'compose', label: '容器编排', adminOnly: true },
@@ -126,6 +128,7 @@ export default function DockerPage() {
 
       {/* tab 内容互斥挂载:切走即卸载,查询与本地状态互不残留 */}
       {activeTab === 'store' ? <DockerStoreSection /> : null}
+      {activeTab === 'storeadmin' ? <StoreAdminSection /> : null}
       {activeTab === 'containers' ? <ContainersTab /> : null}
       {activeTab === 'images' ? <ImagesTab /> : null}
       {activeTab === 'compose' ? <ComposeTab /> : null}

@@ -4,9 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'features/admin/admin_page.dart';
 import 'features/auth/boot_page.dart';
 import 'features/auth/login_page.dart';
-import 'features/containers/containers_page.dart';
 import 'features/crons/crons_page.dart';
 import 'features/database/database_page.dart';
+import 'features/docker/docker_hub_page.dart';
 import 'features/files/files_page.dart';
 import 'features/firewall/firewall_page.dart';
 import 'features/home/all_apps_page.dart';
@@ -26,6 +26,7 @@ import 'features/sysstore/sysstore_page.dart';
 import 'features/system/system_info_page.dart';
 import 'features/tasks/tasks_page.dart';
 import 'features/terminal/terminal_page.dart';
+import 'features/trash/trash_page.dart';
 import 'features/users/users_page.dart';
 
 final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -63,7 +64,7 @@ CustomTransitionPage<void> _slidePage(GoRouterState state, Widget child) {
 }
 
 /// 导航架构(路由规则):
-/// - StatefulShellRoute 14 个分支(home + 全部 13 个功能入口,路径 `/t/<id>`,
+/// - StatefulShellRoute 15 个分支(home + 全部 14 个功能入口,路径 `/t/<id>`,
 ///   顺序与 kAppEntries 严格一致,branch 索引 = 列表序 + 1)
 ///   → 分支导航器,底部栏仅在此层;显示哪些 destination 由 bottomTabsProvider 决定;
 /// - 已固定入口:context.go 切分支(如 `/t/containers`,底部栏保持);未固定入口:
@@ -90,7 +91,7 @@ GoRouter createRouter({required String initialLocation}) {
         builder: (context, state, shell) => MainShell(shell: shell),
         branches: [
           _branch('/home', const HomePage()),
-          _branch('/t/containers', const ContainersPage()),
+          _branch('/t/containers', const DockerHubPage()),
           _branch('/t/resources', const ResourcesPage()),
           _branch('/t/tasks', const TasksPage()),
           _branch('/t/sites', const SitesPage()),
@@ -103,11 +104,12 @@ GoRouter createRouter({required String initialLocation}) {
           _branch('/t/sysstore', const SysstorePage()),
           _branch('/t/terminal', const TerminalPage()),
           _branch('/t/logs', const LogsPage()),
+          _branch('/t/trash', const TrashPage()),
         ],
       ),
       // 未固定入口的全屏版(与 /t/<id> 分支同一页面 widget)。
       GoRoute(
-          path: '/containers', pageBuilder: (_, s) => _slidePage(s, const ContainersPage())),
+          path: '/containers', pageBuilder: (_, s) => _slidePage(s, const DockerHubPage())),
       GoRoute(
           path: '/resources', pageBuilder: (_, s) => _slidePage(s, const ResourcesPage())),
       GoRoute(path: '/tasks', pageBuilder: (_, s) => _slidePage(s, const TasksPage())),
@@ -126,6 +128,7 @@ GoRouter createRouter({required String initialLocation}) {
       GoRoute(
           path: '/terminal', pageBuilder: (_, s) => _slidePage(s, const TerminalPage())),
       GoRoute(path: '/logs', pageBuilder: (_, s) => _slidePage(s, const LogsPage())),
+      GoRoute(path: '/trash', pageBuilder: (_, s) => _slidePage(s, const TrashPage())),
       GoRoute(path: '/servers', pageBuilder: (_, s) => _slidePage(s, const ServersPage())),
       GoRoute(path: '/users', pageBuilder: (_, s) => _slidePage(s, const UsersPage())),
       GoRoute(

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/api/api_client.dart';
@@ -82,6 +83,45 @@ class _ScanPageState extends ConsumerState<ScanPage> {
       case PanelLoginQr(:final url, :final qrId):
         _handleLoginQr(url: url, qrId: qrId);
     }
+  }
+
+  /// 从相册选图识别二维码:命中走 [_onDetect] 同一条解析/分发链。
+  /// 取消选图静默返回;未识别到给出提示(相机全程未停,无需恢复)。
+  Future<void> _pickFromGallery() async {
+    if (_handled || _busy) return;
+    final XFile? img;
+    try {
+      img = await ImagePicker().pickImage(source: ImageSource.gallery);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessageSheet(
+        icon: Icons.error_outline,
+        title: '打开相册失败',
+        subtitle: '请检查相册权限后重试',
+      );
+      return;
+    }
+    if (img == null || !mounted) return; // 用户取消
+    final BarcodeCapture? capture;
+    try {
+      capture = await _controller.analyzeImage(img.path);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessageSheet(
+        icon: Icons.error_outline,
+        title: '图片识别失败',
+        subtitle: '请换一张清晰的二维码截图重试',
+      );
+      return;
+    }
+    if (!mounted) return;
+    if (capture == null || capture.barcodes.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('未识别到二维码')));
+      return;
+    }
+    _onDetect(capture);
   }
 
   // ---- bind:接入新服务器(扫码直接发起,网页端授权后才生效) ----
@@ -419,7 +459,17 @@ class _ScanPageState extends ConsumerState<ScanPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('扫码接入')),
+      appBar: AppBar(
+        title: const Text('扫码接入'),
+        actions: [
+          IconButton(
+            tooltip: '从相册识别',
+            icon: const Icon(Icons.photo_outlined, size: 22),
+            onPressed: _pickFromGallery,
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: LayoutBuilder(builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;

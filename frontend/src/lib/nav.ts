@@ -14,9 +14,11 @@ import {
   LayoutDashboard,
   ScrollText,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Store,
   Terminal,
+  Trash2,
 } from 'lucide-react'
 
 export interface NavItem {
@@ -31,7 +33,7 @@ export interface NavItem {
   adminOnly?: boolean
 }
 
-/** 13 项白名单,顺序即默认菜单序(存量 order/hidden 偏好按 id 兼容:未知 id 忽略、新增项追加默认序;v0.10.1 移除 /apps,v0.15 新增 /processes) */
+/** 15 项白名单,顺序即默认菜单序(存量 order/hidden 偏好按 id 兼容:未知 id 忽略、新增项追加默认序;v0.10.1 移除 /apps,v0.15 新增 /processes,新增 /trash 回收站;新增 /waf WAF 防火墙) */
 export const NAV_ITEMS: readonly NavItem[] = [
   { id: '/', label: '概览', icon: LayoutDashboard, end: true, fixed: true },
   { id: '/sites', label: '站点', icon: Globe },
@@ -40,10 +42,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: '/docker', label: 'Docker', icon: Container },
   { id: '/processes', label: '进程', icon: Activity, adminOnly: true },
   { id: '/files', label: '文件', icon: FolderOpen },
+  { id: '/trash', label: '回收站', icon: Trash2 },
   { id: '/runtimes', label: '运行环境', icon: Layers },
   { id: '/terminal', label: '终端', icon: Terminal },
   { id: '/crons', label: '计划任务', icon: CalendarClock },
   { id: '/logs', label: '操作日志', icon: ScrollText },
+  { id: '/waf', label: 'WAF', icon: ShieldAlert },
   { id: '/firewall', label: '防火墙', icon: ShieldCheck },
   { id: '/settings', label: '设置', icon: Settings, fixed: true },
 ]

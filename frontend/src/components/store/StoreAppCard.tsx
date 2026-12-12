@@ -1,11 +1,19 @@
-import { memo } from 'react'
+import { BookOpen, Globe } from 'lucide-react'
+import { memo, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { StoreAppSummary } from '../../api/store'
 import { cn } from '../../lib/format'
 import { Badge } from '../ui/Badge'
-import { Button } from '../ui/Button'
+import { Button, IconLink } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { categoryMeta } from './category'
+import { GithubMarkIcon } from './GithubMarkIcon'
+import { StoreAppLogo } from './StoreAppLogo'
+
+/** 链接点击不冒泡:卡片后续若整体可点击,也不应被链接触发 */
+function stopPropagation(e: MouseEvent) {
+  e.stopPropagation()
+}
 
 export interface StoreAppCardProps {
   app: StoreAppSummary
@@ -21,19 +29,27 @@ function StoreAppCardImpl({ app, onInstall }: StoreAppCardProps) {
   return (
     <Card className="flex flex-col p-5">
       <div className="flex items-start gap-3">
-        <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg', meta.chip)}>
-          <Icon className="size-5" aria-hidden />
-        </span>
+        <StoreAppLogo
+          key={app.logo}
+          logo={app.logo}
+          className="size-10"
+          fallback={
+            <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg', meta.chip)}>
+              <Icon className="size-5" aria-hidden />
+            </span>
+          }
+        />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <h3 className="truncate text-sm font-semibold text-slate-900">{app.name}</h3>
             {installedCount > 0 ? <Badge tone="blue">已装 {installedCount}</Badge> : null}
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">{app.category}</p>
+          <p className="mt-0.5 truncate text-xs text-slate-500" title={app.description}>
+            {app.description}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-400">{app.category}</p>
         </div>
       </div>
-
-      <p className="mt-3 line-clamp-2 min-h-8 text-xs leading-relaxed text-slate-500">{app.description}</p>
 
       {installedCount > 0 ? (
         <ul className="mt-3 space-y-1">
@@ -59,9 +75,26 @@ function StoreAppCardImpl({ app, onInstall }: StoreAppCardProps) {
         >
           {app.versions.join(' / ')}
         </span>
-        <Button variant="primary" size="sm" className="shrink-0" onClick={() => onInstall(app)}>
-          安装
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {app.website ? (
+            <IconLink href={app.website} label="访问官网" className="size-7" onClick={stopPropagation}>
+              <Globe className="size-3.5" aria-hidden />
+            </IconLink>
+          ) : null}
+          {app.document ? (
+            <IconLink href={app.document} label="查看文档" className="size-7" onClick={stopPropagation}>
+              <BookOpen className="size-3.5" aria-hidden />
+            </IconLink>
+          ) : null}
+          {app.github ? (
+            <IconLink href={app.github} label="开源仓库" className="size-7" onClick={stopPropagation}>
+              <GithubMarkIcon className="size-3.5" />
+            </IconLink>
+          ) : null}
+          <Button variant="primary" size="sm" onClick={() => onInstall(app)}>
+            安装
+          </Button>
+        </div>
       </div>
     </Card>
   )

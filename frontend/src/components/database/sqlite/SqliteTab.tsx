@@ -9,6 +9,7 @@ import { Badge } from '../../ui/Badge'
 import { Button, IconButton } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { DeleteToTrashDialog } from '../../ui/DeleteToTrashDialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { ErrorState } from '../../ui/ErrorState'
 import { SkeletonRows } from '../../ui/Skeleton'
@@ -113,7 +114,7 @@ export function SqliteTab() {
           sort: sort?.column,
           order: sort?.order,
         }),
-      // 条件查询(v0.9.x;仅 SQLite 接入,TableManager 据此显隐「查询」入口)
+      // 条件查询(TableManager 据 adapter.queryTable 显隐「查询」入口)
       queryTable: (table, payload) => sqliteApi.queryTable(fileId, table, payload),
       insertRow: (table, values) => sqliteApi.insertRow(fileId, { table, values }),
       updateRow: (table, pk, values) => sqliteApi.updateRow(fileId, { table, pk, values }),
@@ -144,7 +145,7 @@ export function SqliteTab() {
   }, [manageFileId, queryClient])
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => sqliteApi.deleteFile(id),
+    mutationFn: (v: { id: number; permanent: boolean }) => sqliteApi.deleteFile(v.id, v.permanent),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: sqliteQk.files })
       setDeleteTarget(null)
@@ -174,9 +175,12 @@ export function SqliteTab() {
 
   const openDelete = useCallback((file: SqliteFileInfo) => setDeleteTarget(file), [])
   const closeDelete = useCallback(() => setDeleteTarget(null), [])
-  const confirmDelete = useCallback(() => {
-    if (deleteTarget) deleteMutation.mutate(deleteTarget.id)
-  }, [deleteMutation, deleteTarget])
+  const confirmDelete = useCallback(
+    (permanent: boolean) => {
+      if (deleteTarget) deleteMutation.mutate({ id: deleteTarget.id, permanent })
+    },
+    [deleteMutation, deleteTarget],
+  )
 
   /** 表级管理「返回」:回到文件库列表 */
   const closeManage = useCallback(() => setManageTarget(null), [])
@@ -275,12 +279,11 @@ export function SqliteTab() {
         onClose={closeVacuum}
       />
 
-      <ConfirmDialog
+      <DeleteToTrashDialog
         open={deleteTarget !== null}
         title={`删除数据库「${deleteTarget?.name ?? ''}」`}
-        description="将删除该 SQLite 数据库文件及其全部数据,不可恢复。"
-        confirmText="确认删除"
-        danger
+        description="该 SQLite 数据库文件将移入回收站,删除后可在回收站恢复。"
+        permanentWarning="将立即删除该数据库文件及其全部数据,不可恢复。"
         loading={deleteMutation.isPending}
         onConfirm={confirmDelete}
         onClose={closeDelete}

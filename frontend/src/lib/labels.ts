@@ -137,3 +137,49 @@ const auditActionMap: Record<string, string> = {
 export function auditActionLabel(action: string): string {
   return auditActionMap[action] ?? action
 }
+
+/** WAF 事件类别(冻结映射);未知类别回退原文 */
+const wafCategoryMap: Record<string, string> = {
+  sqli: 'SQL注入',
+  xss: 'XSS攻击',
+  rce: '远程代码执行',
+  lfi: '本地文件包含',
+  rfi: '远程文件包含',
+  protocol: '协议异常',
+  scanner: '恶意扫描',
+  other: '其他',
+}
+
+export function wafCategoryLabel(category: string): string {
+  return wafCategoryMap[category] ?? category
+}
+
+/** WAF 模式选项(全局设置与站点级面板共用;detection 推荐上线初期) */
+export interface WafModeOption {
+  key: 'detection' | 'blocking'
+  label: string
+  hint: string
+}
+
+export const WAF_MODE_OPTIONS: readonly WafModeOption[] = [
+  { key: 'detection', label: '仅检测', hint: '只记录事件不拦截请求,推荐上线初期使用' },
+  { key: 'blocking', label: '直接拦截', hint: '命中规则立即拦截请求并返回 403' },
+]
+
+export function wafModeLabel(mode: string): string {
+  return WAF_MODE_OPTIONS.find((option) => option.key === mode)?.label ?? mode
+}
+
+/** WAF 事件动作 → 徽章元数据 */
+export function wafActionMeta(action: string): StatusMeta {
+  if (action === 'blocked') return { label: '已拦截', tone: 'red' }
+  if (action === 'detected') return { label: '仅检测', tone: 'slate' }
+  return { label: action || '未知', tone: 'slate' }
+}
+
+/** 站点防护表模式徽章:开启时按模式着色(拦截红调/检测蓝调),未开启中性 */
+export function wafSiteModeMeta(waf: { enabled: boolean; mode: string } | null | undefined): StatusMeta {
+  if (!waf?.enabled) return { label: '未开启', tone: 'slate' }
+  if (waf.mode === 'blocking') return { label: '拦截中', tone: 'red' }
+  return { label: '检测中', tone: 'blue' }
+}

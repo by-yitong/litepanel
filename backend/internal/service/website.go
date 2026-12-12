@@ -66,6 +66,29 @@ var caddyResolveURLFunc = func(ctx context.Context, client *http.Client, arch st
 	return "", fmt.Errorf("未找到 Caddy linux/%s tar.gz 资产", arch)
 }
 
+// Caddy 安装变体(POST /websites/install 的 variant)。
+const (
+	CaddyVariantStandard = "standard" // 官方原版(GitHub 官方 release tar.gz)
+	CaddyVariantWaf      = "waf"      // WAF 增强版(dist 仓库托管裸二进制,内嵌 coraza WAF 引擎)
+)
+
+// caddyVariantSetting Setting 键:最近一次安装的 Caddy 变体(Status 展示用)。
+const caddyVariantSetting = "caddy_variant"
+
+// caddyWafDistURL WAF 增强版下载地址(冻结):GitHub latest/download 永久重定向到
+// by-yitong/litepanel-dist 仓库 Release caddy-waf-v2.11.7 的裸二进制资产(非 tar.gz,
+// 走 latest/download 无 API 无限流)。
+const caddyWafDistURL = "https://github.com/by-yitong/litepanel-dist/releases/latest/download/caddy-waf-linux-amd64"
+
+// caddyWafResolveURLFunc 解析 WAF 增强版下载地址(包级变量,测试可注入):
+// env LITEPANEL_CADDY_WAF_URL 可覆盖整串 URL,缺省用冻结 dist 地址。
+var caddyWafResolveURLFunc = func(ctx context.Context, client *http.Client, arch string) (string, error) {
+	if u := os.Getenv("LITEPANEL_CADDY_WAF_URL"); u != "" {
+		return u, nil
+	}
+	return caddyWafDistURL, nil
+}
+
 // publicIPClient 公网 IP 探测客户端(5s 超时)。
 var publicIPClient = &http.Client{Timeout: 5 * time.Second}
 
@@ -171,6 +194,7 @@ type CaddyStatus struct {
 	HTTPSPort  int    `json:"httpsPort"`
 	BinaryPath string `json:"binaryPath"`
 	ConfigPath string `json:"configPath"`
+	Variant    string `json:"variant"` // standard|waf;空串=未安装或存量安装未知
 }
 
 // DNSCheckResult /api/v1/sites/dns-check 载荷。
@@ -198,6 +222,7 @@ type WebsiteService struct {
 	Client     *http.Client
 	Shares     *ShareService // 共享授权查询(v0.7;nil 时按无授权处理)
 	Apps       *AppService   // 项目类型站点删除联动卸载应用(v0.10.1 binary,v0.11 推广;nil 时跳过联动)
+	Waf        *WafService   // WAF 模块(生成注入/审计日志清理;nil 时 WAF 相关逻辑全部跳过)
 	caddyDir   string
 	sitesDir   string // v0.8 每站 conf 目录 <DataDir>/caddy/sites
 	binaryPath string
@@ -209,6 +234,7 @@ type WebsiteService struct {
 	httpsPort  int
 	mu         sync.Mutex
 	proc       *caddyProc
+	ensureWG   sync.WaitGroup // php-fpm 异步拉起跟踪(测试/关停等待用,v0.16)
 }
 
 func newWebsiteService(db *gorm.DB, cfg *config.Config, tm *TaskManager, docker *DockerService, phpFPM *PHPFPMService) *WebsiteService {
@@ -298,7 +324,26 @@ func (s *WebsiteService) Status() CaddyStatus {
 		HTTPSPort:  s.httpsPort,
 		BinaryPath: s.binaryPath,
 		ConfigPath: s.configPath,
+		Variant:    s.caddyVariantOf(installed),
 	}
+}
+
+// caddyVariantOf 已安装时读取记录的安装变体(standard/waf);
+// 未安装或存量安装(无记录/值非法)返回空串。运行时真伪由 GET /waf/status 的
+// available(list-modules 探测)兜底,此处不做重复探测。
+func (s *WebsiteService) caddyVariantOf(installed bool) string {
+	if !installed {
+		return ""
+	}
+	var setting model.Setting
+	if err := s.DB.Where("key = ?", caddyVariantSetting).First(&setting).Error; err != nil {
+		return ""
+	}
+	switch setting.Value {
+	case CaddyVariantStandard, CaddyVariantWaf:
+		return setting.Value
+	}
+	return ""
 }
 
 // IsInstalled 二进制是否已落盘。
@@ -381,8 +426,15 @@ func (s *WebsiteService) removeSiteLogs(siteID uint, logPath, what string) {
 	}
 }
 
-// Install 异步安装 Caddy(viewer 为发起人,写入任务快照):下载官方二进制 → chmod 0755 → version 校验。
-func (s *WebsiteService) Install(viewer *Viewer) (*model.Task, error) {
+// Install 异步安装 Caddy(viewer 为发起人,写入任务快照):variant=standard(缺省)安装
+// 官方原版,waf 安装 WAF 增强版(内嵌 coraza WAF 引擎);非法 variant → 400。
+func (s *WebsiteService) Install(viewer *Viewer, variant string) (*model.Task, error) {
+	if variant == "" {
+		variant = CaddyVariantStandard
+	}
+	if variant != CaddyVariantStandard && variant != CaddyVariantWaf {
+		return nil, Errf(400, "不支持的 Caddy 安装变体: %s(仅支持 standard/waf)", variant)
+	}
 	if s.IsInstalled() {
 		return nil, Errf(400, "Caddy 已安装")
 	}
@@ -391,43 +443,32 @@ func (s *WebsiteService) Install(viewer *Viewer) (*model.Task, error) {
 		return nil, err
 	}
 	s.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
-		return s.install(ctx, log, task.ID)
+		return s.install(ctx, log, task.ID, variant)
 	})
 	return task, nil
 }
 
-// install 安装任务体:解析下载地址 → 流式下载(进度进日志)→ 解包 tar.gz 取 caddy 二进制
-// → 原子落位 → chmod 0755 → exec version 校验。
-func (s *WebsiteService) install(ctx context.Context, log *TaskLogger, taskID uint) error {
+// install 安装任务体,按 variant 分支:
+//   - standard(官方原版,行为与历史版本一致):解析下载地址 → 流式下载(进度进日志)
+//     → 解包 tar.gz 取 caddy 二进制 → 原子落位 → chmod 0755 → exec version 校验
+//   - waf(WAF 增强版):见 installWaf
+//
+// 安装成功后把变体写入 Setting caddy_variant(重复安装覆盖;失败仅记日志不阻断——
+// 二进制已可用,variant 显示为空串,重装可补记)。
+func (s *WebsiteService) install(ctx context.Context, log *TaskLogger, taskID uint, variant string) error {
+	if variant == CaddyVariantWaf {
+		return s.installWaf(ctx, log, taskID)
+	}
 	url, err := caddyResolveURLFunc(ctx, s.Client, runtime.GOARCH)
 	if err != nil {
 		return err
 	}
 	log.Logf("开始下载 %s", url)
-
-	if err := os.MkdirAll(s.caddyDir, 0o755); err != nil {
-		return fmt.Errorf("创建 Caddy 目录失败: %w", err)
-	}
-	tmp, err := os.CreateTemp(s.caddyDir, ".caddy-download-*")
+	tmpPath, err := s.downloadCaddyArtifact(ctx, log, url)
 	if err != nil {
-		return fmt.Errorf("创建临时文件失败: %w", err)
-	}
-	tmpPath := tmp.Name()
-	tmp.Close()
-	defer os.Remove(tmpPath)
-
-	var lastLoggedMB int64
-	if err := utils.Download(ctx, s.Client, url, tmpPath, func(total int64) {
-		mb := total / (5 * 1024 * 1024) // 每 5MB 输出一次
-		if mb > lastLoggedMB {
-			lastLoggedMB = mb
-			log.Logf("已下载 %d MB", mb*5)
-		}
-	}); err != nil {
 		return err
 	}
-	info, _ := os.Stat(tmpPath)
-	log.Logf("下载完成,共 %d MB", info.Size()/(1024*1024))
+	defer os.Remove(tmpPath)
 
 	// 官方包为 tar.gz 且包内平铺:解出 caddy 成员后落位
 	binTmp := tmpPath + ".bin"
@@ -446,8 +487,86 @@ func (s *WebsiteService) install(ctx context.Context, log *TaskLogger, taskID ui
 	if err := s.Tasks.Exec(ctx, taskID, log, "", nil, s.binaryPath, "version"); err != nil {
 		return fmt.Errorf("Caddy 版本校验失败: %w", err)
 	}
-	log.Logf("Caddy 安装完成: %s", s.binaryPath)
+	s.recordCaddyVariant(CaddyVariantStandard)
+	log.Logf("Caddy 安装完成(官方原版): %s", s.binaryPath)
 	return nil
+}
+
+// installWaf WAF 增强版安装(dist 仓库托管的裸二进制,非 tar.gz):
+// 下载 → chmod → **落位前在临时路径完成全部校验**(exec version 通过后再跑 list-modules,
+// 输出须含 http.handlers.waf)→ 全过才原子 rename 落位并记录 caddy_variant=waf;
+// 产物异常时不落位(已有二进制不被覆盖)、不写 Setting,任务失败并提示可改装官方原版。
+func (s *WebsiteService) installWaf(ctx context.Context, log *TaskLogger, taskID uint) error {
+	url, err := caddyWafResolveURLFunc(ctx, s.Client, runtime.GOARCH)
+	if err != nil {
+		return err
+	}
+	log.Logf("开始下载 WAF 增强版 %s", url)
+	tmpPath, err := s.downloadCaddyArtifact(ctx, log, url)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmpPath)
+
+	if err := os.Chmod(tmpPath, 0o755); err != nil {
+		return fmt.Errorf("设置可执行权限失败: %w", err)
+	}
+	// 校验在临时路径完成,失败不触碰正式二进制
+	log.Logf("校验二进制 ...")
+	if err := s.Tasks.Exec(ctx, taskID, log, "", nil, tmpPath, "version"); err != nil {
+		return fmt.Errorf("Caddy 版本校验失败: %w", err)
+	}
+	out, err := wafExecListModules(tmpPath)
+	if err != nil {
+		return fmt.Errorf("WAF 产物校验失败(list-modules 执行失败): %s", summarizeOutput(out, err))
+	}
+	if !strings.Contains(out, wafCaddyModuleID) {
+		return fmt.Errorf("WAF 产物校验失败: 未检测到 %s 模块,下载产物可能异常,请改装官方原版(variant=standard)", wafCaddyModuleID)
+	}
+	if err := os.Rename(tmpPath, s.binaryPath); err != nil {
+		return fmt.Errorf("落位 Caddy 二进制失败: %w", err)
+	}
+	s.recordCaddyVariant(CaddyVariantWaf)
+	log.Logf("Caddy 安装完成(WAF 增强版,含 OWASP CRS): %s", s.binaryPath)
+	return nil
+}
+
+// downloadCaddyArtifact 流式下载到 caddyDir 下的临时文件(进度每 5MB 进日志),返回临时文件路径;
+// 下载失败时清理临时文件。调用方负责后续清理(defer os.Remove)。
+func (s *WebsiteService) downloadCaddyArtifact(ctx context.Context, log *TaskLogger, url string) (string, error) {
+	if err := os.MkdirAll(s.caddyDir, 0o755); err != nil {
+		return "", fmt.Errorf("创建 Caddy 目录失败: %w", err)
+	}
+	tmp, err := os.CreateTemp(s.caddyDir, ".caddy-download-*")
+	if err != nil {
+		return "", fmt.Errorf("创建临时文件失败: %w", err)
+	}
+	tmpPath := tmp.Name()
+	tmp.Close()
+
+	var lastLoggedMB int64
+	if err := utils.Download(ctx, s.Client, url, tmpPath, func(total int64) {
+		mb := total / (5 * 1024 * 1024) // 每 5MB 输出一次
+		if mb > lastLoggedMB {
+			lastLoggedMB = mb
+			log.Logf("已下载 %d MB", mb*5)
+		}
+	}); err != nil {
+		os.Remove(tmpPath)
+		return "", err
+	}
+	info, _ := os.Stat(tmpPath)
+	log.Logf("下载完成,共 %d MB", info.Size()/(1024*1024))
+	return tmpPath, nil
+}
+
+// recordCaddyVariant 把安装变体写入 Setting caddy_variant(重复安装覆盖);
+// 失败仅记日志不阻断调用方(二进制已落位可用,variant 显示为空串,重装可覆盖)。
+func (s *WebsiteService) recordCaddyVariant(variant string) {
+	setting := model.Setting{Key: caddyVariantSetting, Value: variant}
+	if err := s.DB.Where("key = ?", caddyVariantSetting).Assign(setting).FirstOrCreate(&setting).Error; err != nil {
+		log.Printf("[litepanel] 记录 Caddy 变体(%s)失败: %v", variant, err)
+	}
 }
 
 // extractTarMember 从 tar.gz 包中解出指定名称的普通文件(忽略目录与其他成员)。
@@ -647,28 +766,54 @@ func (s *WebsiteService) loadResolvedSites() ([]model.Site, error) {
 	return sites, nil
 }
 
-// renderSiteConf 渲染单个站点的 .conf 内容(解析 upstream 后走纯函数)。
-func (s *WebsiteService) renderSiteConf(site *model.Site) string {
+// renderSiteConf 渲染单个站点的 .conf 内容(解析 upstream 后走纯函数);
+// php 站点的 php_fastcgi 地址按站点 PHPVersion 解析(v0.16 多实例,unix socket);
+// waf 为 WAF 注入上下文(nil=不注入),须与全量渲染使用同一上下文(prevalidateSite 保证)。
+func (s *WebsiteService) renderSiteConf(site *model.Site, waf *WafGenContext) string {
 	resolved := *site
 	resolved.Upstream = s.resolveUpstream(site)
-	return GenerateSiteConf(&resolved, s.PHPFPM.ListenAddr(), s.siteLogDir)
+	return GenerateSiteConf(&resolved, s.PHPFPM.AddrFor(&resolved), s.siteLogDir, waf)
 }
 
-// renderAllConfs 渲染全部站点 conf + 主文件,返回启用站点数。
-func (s *WebsiteService) renderAllConfs() ([]siteConf, string, int, error) {
+// wafGenContext 按已加载站点计算 WAF 注入上下文(Waf 未接线 → nil)。
+func (s *WebsiteService) wafGenContext(sites []model.Site) *WafGenContext {
+	if s.Waf == nil {
+		return nil
+	}
+	return s.Waf.GenContextFor(sites)
+}
+
+// wafGenContextCurrent 按当前库内站点数据计算 WAF 注入上下文(单站即时渲染路径用)。
+func (s *WebsiteService) wafGenContextCurrent() *WafGenContext {
 	sites, err := s.loadResolvedSites()
 	if err != nil {
-		return nil, "", 0, err
+		return nil
 	}
+	return s.wafGenContext(sites)
+}
+
+// renderAllWithWaf 渲染全部站点 conf + 主文件,附返 WAF 注入上下文(调用方渲染单站替换内容时复用)。
+func (s *WebsiteService) renderAllWithWaf() ([]siteConf, string, int, *WafGenContext, error) {
+	sites, err := s.loadResolvedSites()
+	if err != nil {
+		return nil, "", 0, nil, err
+	}
+	waf := s.wafGenContext(sites)
 	confs := make([]siteConf, 0, len(sites))
 	enabled := 0
 	for i := range sites {
 		if sites[i].Enabled {
 			enabled++
 		}
-		confs = append(confs, siteConf{id: sites[i].ID, content: s.renderSiteConf(&sites[i])})
+		confs = append(confs, siteConf{id: sites[i].ID, content: s.renderSiteConf(&sites[i], waf)})
 	}
-	return confs, GenerateMainCaddyfile(sites, s.httpPort, s.httpsPort), enabled, nil
+	return confs, GenerateMainCaddyfile(sites, s.httpPort, s.httpsPort, waf != nil), enabled, waf, nil
+}
+
+// renderAllConfs 渲染全部站点 conf + 主文件,返回启用站点数。
+func (s *WebsiteService) renderAllConfs() ([]siteConf, string, int, error) {
+	confs, mainContent, enabled, _, err := s.renderAllWithWaf()
+	return confs, mainContent, enabled, err
 }
 
 // renderMainContent 仅渲染主文件内容(全局块 + import 行)。
@@ -677,7 +822,7 @@ func (s *WebsiteService) renderMainContent() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return GenerateMainCaddyfile(sites, s.httpPort, s.httpsPort), nil
+	return GenerateMainCaddyfile(sites, s.httpPort, s.httpsPort, s.wafGenContext(sites) != nil), nil
 }
 
 // writeSiteConfContent 站点 conf 原子落盘(临时文件 + rename)。
@@ -761,11 +906,11 @@ func (s *WebsiteService) prevalidateSite(site *model.Site) error {
 	if !s.IsInstalled() {
 		return nil
 	}
-	confs, mainContent, _, err := s.renderAllConfs()
+	confs, mainContent, _, waf, err := s.renderAllWithWaf()
 	if err != nil {
 		return err
 	}
-	return s.validateConfs(mainContent, confs, site.ID, s.renderSiteConf(site))
+	return s.validateConfs(mainContent, confs, site.ID, s.renderSiteConf(site, waf))
 }
 
 // applyConfig 站点变更后统一管线:渲染全部站点 conf → caddy validate(二进制存在时)→
@@ -912,7 +1057,8 @@ func (n *NullableUint) UnmarshalJSON(data []byte) error {
 
 // SiteUpdate 更新站点的可选字段(nil / Set=false 表示不修改)。
 // Mode 不在其中:Mode 由 Type 推导,而 Type 不可变。
-// v0.8 新增配置面板字段(指针,nil=不修改;Hotlink/AccessCtl 整体替换,nil=不修改)。
+// v0.8 新增配置面板字段(指针,nil=不修改;Hotlink/AccessCtl 整体替换,nil=不修改);
+// v0.16 新增 PHPVersion(仅 php 站点;nil=不修改)。
 type SiteUpdate struct {
 	Domains       *[]string
 	Type          *string
@@ -926,6 +1072,7 @@ type SiteUpdate struct {
 	Enabled       *bool
 	RunDir        *string
 	OpenBasedir   *bool
+	PHPVersion    *string
 	IndexDocs     *[]string
 	RewriteName   *string
 	RewriteCustom *string
@@ -933,6 +1080,7 @@ type SiteUpdate struct {
 	ProxyRules    *[]model.SiteProxyRule
 	Hotlink       *model.SiteHotlink
 	AccessCtl     *model.SiteAccessCtl
+	Waf           *model.SiteWaf
 }
 
 // SitePerms 站点对 viewer 的有效权限(v0.7):admin 或归属人 → 全 true;
@@ -1062,10 +1210,14 @@ func (s *WebsiteService) GetSite(viewer *Viewer, id uint) (*model.Site, error) {
 // CreateSite 校验并创建站点(v0.5 归属当前 viewer)
 // (类型校验 → 域名校验 → Type 推导 Mode/root → 规则校验 → 创建根目录),
 // static/php 类型在全部校验通过后才创建根目录并写入占位首页(避免 400 请求留下半成品目录);
-// 成功后重生成 Caddyfile 并热加载,php 站点保存成功后若 php-fpm 未运行则异步拉起(失败仅记日志)。
+// php 站点 phpVersion 缺省回填默认运行环境 minor(v0.16);
+// 成功后重生成 Caddyfile 并热加载,php 站点保存成功后异步拉起对应版本实例(失败仅记日志)。
 func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Site, error) {
 	if err := s.validateSiteType(site); err != nil {
 		return nil, err
+	}
+	if site.Type == model.SiteTypePHP && site.PHPVersion == "" {
+		site.PHPVersion = s.PHPFPM.DefaultMinor()
 	}
 	if err := s.validateDomains(site, 0); err != nil {
 		return nil, err
@@ -1091,7 +1243,7 @@ func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Si
 	site.RootView = s.rootViewOf(viewer, site)
 	site.NormalizeConfigFields()
 	if site.Type == model.SiteTypePHP {
-		go s.ensurePHPFPMRunning()
+		s.ensurePHPFPMRunningAsync(site)
 	}
 	if err := s.applyConfig(); err != nil {
 		return site, err
@@ -1100,7 +1252,9 @@ func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Si
 }
 
 // UpdateSite 应用可选字段变更并校验(type 不可变),成功后重生成该站 .conf(validate+落盘)并热加载。
-// root 缺省回填按站点归属用户的 wwwroot 基址推导;RawMode 站点被重新生成覆盖后复位 false。
+// Waf 指针语义与 Hotlink/AccessCtl 一致:整体替换,nil=不修改。
+// root 缺省回填按站点归属用户的 wwwroot 基址推导;RawMode 站点被重新生成覆盖后复位 false;
+// phpVersion 变更后异步拉起对应版本实例(v0.16)。
 func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Site, error) {
 	if req.Type != nil && *req.Type != site.Type {
 		return nil, Errf(400, "站点类型不可修改")
@@ -1138,6 +1292,9 @@ func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Si
 	if req.OpenBasedir != nil {
 		site.OpenBasedir = *req.OpenBasedir
 	}
+	if req.PHPVersion != nil {
+		site.PHPVersion = *req.PHPVersion
+	}
 	if req.IndexDocs != nil {
 		site.IndexDocs = *req.IndexDocs
 	}
@@ -1158,6 +1315,9 @@ func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Si
 	}
 	if req.AccessCtl != nil {
 		site.AccessCtl = req.AccessCtl
+	}
+	if req.Waf != nil {
+		site.Waf = req.Waf
 	}
 	if err := s.validateSiteType(site); err != nil {
 		return nil, err
@@ -1180,6 +1340,9 @@ func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Si
 	if err := s.DB.Save(site).Error; err != nil {
 		return nil, Errf(500, "保存站点失败: %v", err)
 	}
+	if req.PHPVersion != nil && site.Type == model.SiteTypePHP {
+		s.ensurePHPFPMRunningAsync(site)
+	}
 	if err := s.applyConfig(); err != nil {
 		site.NormalizeConfigFields()
 		return site, err
@@ -1189,7 +1352,7 @@ func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Si
 }
 
 // OperateSite enable/disable(v0.5 归属校验),成功后重生成 Caddyfile 并热加载;
-// php 站点 enable 后若 php-fpm 未运行则异步拉起(失败仅记日志)。
+// php 站点 enable 后异步拉起对应版本实例(失败仅记日志)。
 func (s *WebsiteService) OperateSite(viewer *Viewer, id uint, operation string) (*model.Site, error) {
 	site, err := s.GetSite(viewer, id)
 	if err != nil {
@@ -1212,7 +1375,7 @@ func (s *WebsiteService) OperateSite(viewer *Viewer, id uint, operation string) 
 		return nil, Errf(500, "保存站点失败: %v", err)
 	}
 	if operation == "enable" && site.Type == model.SiteTypePHP {
-		go s.ensurePHPFPMRunning()
+		s.ensurePHPFPMRunningAsync(site)
 	}
 	if err := s.applyConfig(); err != nil {
 		site.NormalizeConfigFields()
@@ -1222,15 +1385,31 @@ func (s *WebsiteService) OperateSite(viewer *Viewer, id uint, operation string) 
 	return site, nil
 }
 
-// ensurePHPFPMRunning 拉起 php-fpm(未运行时);失败仅记日志,不阻断调用方。
-func (s *WebsiteService) ensurePHPFPMRunning() {
-	if s.PHPFPM.IsRunning() {
+// ensurePHPFPMRunning 拉起站点所用 minor 的 php-fpm 实例(未运行时;幂等);
+// 失败仅记日志,不阻断调用方。
+func (s *WebsiteService) ensurePHPFPMRunning(site *model.Site) {
+	minor := s.PHPFPM.MinorFor(site)
+	if minor == "" {
+		log.Printf("[litepanel] 拉起 php-fpm 失败: 无可用的 PHP 运行环境")
 		return
 	}
-	if err := s.PHPFPM.Start(); err != nil {
-		log.Printf("[litepanel] 拉起 php-fpm 失败: %v", err)
+	if err := s.PHPFPM.EnsureRunning(minor); err != nil {
+		log.Printf("[litepanel] 拉起 php-fpm(%s) 失败: %v", minor, err)
 	}
 }
+
+// ensurePHPFPMRunningAsync 异步拉起(Add 在同步路径完成,Wait 可靠);
+// 拉起 goroutine 经 WaitGroup 跟踪,WaitPHPFPMEnsure 可等待收尾(测试/关停用)。
+func (s *WebsiteService) ensurePHPFPMRunningAsync(site *model.Site) {
+	s.ensureWG.Add(1)
+	go func() {
+		defer s.ensureWG.Done()
+		s.ensurePHPFPMRunning(site)
+	}()
+}
+
+// WaitPHPFPMEnsure 等待全部在途的异步拉起 goroutine 结束。
+func (s *WebsiteService) WaitPHPFPMEnsure() { s.ensureWG.Wait() }
 
 // MarkSiteOpenPort v0.12:记录/清除站点的防火墙放行标记(建站放行成功后置 true,
 // 删除站点时 API 层据此回收规则)。
@@ -1256,6 +1435,10 @@ func (s *WebsiteService) DeleteSite(viewer *Viewer, id uint) error {
 	}
 	s.removeSiteLogs(site.ID, s.SiteLogPath(site.ID), "访问日志")
 	s.removeSiteLogs(site.ID, s.SitePHPLogPath(site.ID), "PHP 错误日志")
+	// WAF 审计日志一并清理(Waf 未接线时跳过)
+	if s.Waf != nil {
+		s.removeSiteLogs(site.ID, s.Waf.AuditLogPath(site.ID), "WAF 审计日志")
+	}
 	// 站点 conf 一并删除(残留会被主文件 import 继续加载;失败仅记日志,applyConfig 会重写主文件)
 	if err := os.Remove(s.siteConfPath(site.ID)); err != nil && !os.IsNotExist(err) {
 		log.Printf("[litepanel] 删除站点 %d 的配置文件失败: %v", site.ID, err)
@@ -1377,14 +1560,22 @@ func (s *WebsiteService) ShareMountPrefixFor(site *model.Site, ownerUsername str
 	return SharedMountPrefix(ownerUsername, root), true
 }
 
-// validateSiteType 站点类型与备注校验(创建与更新共用);php 需已安装运行环境。
+// validateSiteType 站点类型与备注校验(创建与更新共用);php 需已安装运行环境,
+// 且 phpVersion(若指定)须命中某 ready php 运行环境的 minor(v0.16);
+// 非 php 站点携带 phpVersion → 400。
 func (s *WebsiteService) validateSiteType(site *model.Site) error {
+	if site.Type != model.SiteTypePHP && site.PHPVersion != "" {
+		return Errf(400, "仅 PHP 站点支持版本")
+	}
 	switch site.Type {
 	case "":
 		return Errf(400, "必须指定站点类型")
 	case model.SiteTypePHP:
-		if !s.PHPFPM.IsInstalled() {
+		if !s.PHPFPM.HasReadyRuntime() {
 			return Errf(400, "PHP 运行环境未安装，请先在「运行环境」页安装 PHP")
+		}
+		if site.PHPVersion != "" && !s.PHPFPM.MinorReady(site.PHPVersion) {
+			return Errf(400, "PHP 版本未安装: %s", site.PHPVersion)
 		}
 	}
 	if !validSiteTypes[site.Type] {
@@ -1628,6 +1819,10 @@ func (s *WebsiteService) validateConfigPanelRules(site *model.Site) error {
 			return Errf(400, "不支持的访问限制模式: %s", acl.Mode)
 		}
 	}
+	// WAF:mode ∈ {detection,blocking}
+	if w := site.Waf; w != nil && w.Mode != model.WafModeDetection && w.Mode != model.WafModeBlocking {
+		return Errf(400, "不支持的 WAF 模式: %s", w.Mode)
+	}
 	return nil
 }
 
@@ -1699,7 +1894,7 @@ func (s *WebsiteService) GetSiteConfig(site *model.Site) (*SiteConfig, error) {
 	if !os.IsNotExist(err) {
 		return nil, Errf(500, "读取站点配置失败: %v", err)
 	}
-	return &SiteConfig{Content: s.renderSiteConf(site), RawMode: site.RawMode, Path: path}, nil
+	return &SiteConfig{Content: s.renderSiteConf(site, s.wafGenContextCurrent()), RawMode: site.RawMode, Path: path}, nil
 }
 
 // UpdateSiteConfigRequest PUT /sites/:id/config 请求(content 手改 与 reset 重生成 二选一)。
@@ -1717,21 +1912,21 @@ func (s *WebsiteService) UpdateSiteConfig(site *model.Site, req UpdateSiteConfig
 	if req.Reset && req.Content != nil {
 		return nil, Errf(400, "content 与 reset 只能提供其一")
 	}
+	confs, mainContent, _, waf, err := s.renderAllWithWaf()
+	if err != nil {
+		return nil, err
+	}
 	var finalContent string
 	newRawMode := false
 	switch {
 	case req.Reset:
-		finalContent = s.renderSiteConf(site)
+		finalContent = s.renderSiteConf(site, waf)
 		newRawMode = false
 	case req.Content != nil:
 		finalContent = *req.Content
 		newRawMode = true
 	default:
 		return nil, Errf(400, "content 与 reset 必须提供其一")
-	}
-	confs, mainContent, _, err := s.renderAllConfs()
-	if err != nil {
-		return nil, err
 	}
 	if err := s.validateConfs(mainContent, confs, site.ID, finalContent); err != nil {
 		return nil, err // 校验失败不落盘

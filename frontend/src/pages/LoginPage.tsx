@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
-import { Boxes, CheckCircle2, Container, Layers, RefreshCw, ScanLine, Server } from 'lucide-react'
+import { Boxes, CheckCircle2, Container, Layers, RefreshCw, ScanLine } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { api, getToken, qk, setToken } from '../api/client'
 import { describeDevice } from '../lib/device'
+import { BrandLogo } from '../components/BrandLogo'
 import { Button } from '../components/ui/Button'
 import { FormError, TextField } from '../components/ui/Field'
 import { Spinner } from '../components/ui/Spinner'
@@ -195,9 +196,7 @@ export default function LoginPage() {
       {/* 品牌栏(墨色,与面板侧栏同源):窄屏隐藏 */}
       <aside className="hidden w-[420px] shrink-0 flex-col justify-between bg-chrome p-10 text-white md:flex">
         <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-lg bg-blue-600">
-            <Server className="size-5" aria-hidden />
-          </span>
+          <BrandLogo size={40} />
           <div>
             <p className="text-lg font-semibold tracking-wide">LitePanel</p>
             <p className="text-sm text-on-chrome-muted">轻量服务器管理面板</p>
@@ -222,9 +221,7 @@ export default function LoginPage() {
         <div className="w-full max-w-sm rounded-xl bg-surface p-6 shadow-xs">
           <div className="mb-5">
             <div className="mb-4 flex items-center gap-3 md:hidden">
-              <span className="flex size-9 items-center justify-center rounded-lg bg-blue-600 text-white">
-                <Server className="size-4" aria-hidden />
-              </span>
+              <BrandLogo size={36} />
               <div>
                 <p className="text-sm font-semibold text-slate-900">LitePanel</p>
                 <p className="text-xs text-slate-500">轻量服务器管理面板</p>

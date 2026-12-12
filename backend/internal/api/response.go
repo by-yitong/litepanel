@@ -4,6 +4,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,6 +14,16 @@ import (
 // ok 成功 envelope:HTTP 200 {"code":0,"message":"success","data":...}
 func ok(c *gin.Context, data any) {
 	c.JSON(http.StatusOK, gin.H{"code": 0, "message": "success", "data": data})
+}
+
+// created 成功 envelope:HTTP 201(资源创建类接口)。
+func created(c *gin.Context, data any) {
+	c.JSON(http.StatusCreated, gin.H{"code": 0, "message": "success", "data": data})
+}
+
+// accepted 成功 envelope:HTTP 202(异步任务受理类接口)。
+func accepted(c *gin.Context, data any) {
+	c.JSON(http.StatusAccepted, gin.H{"code": 0, "message": "success", "data": data})
 }
 
 // fail 失败 envelope:HTTP 4xx/5xx,code 同 HTTP 状态码。
@@ -47,4 +58,13 @@ func paramID(c *gin.Context) (uint, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// queryFlag 解析布尔型 query 参数(接受 1/true,大小写不敏感;缺省 false)。
+func queryFlag(c *gin.Context, key string) bool {
+	switch strings.ToLower(c.Query(key)) {
+	case "1", "true":
+		return true
+	}
+	return false
 }

@@ -44,7 +44,24 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            // R8 混淆 + 去无用代码/资源(shrinkResources 需先开 minifyEnabled)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
+    }
+}
+
+// 单架构 arm64:--target-platform 只决定 Dart 产物(libapp/libflutter.so),
+// 插件 AAR 的原生库仍会按全 ABI 打进来,这里在打包层显式剔除其余架构
+androidComponents {
+    onVariants { variant ->
+        variant.packaging.jniLibs.excludes.addAll(
+            listOf("lib/armeabi-v7a/**", "lib/x86_64/**")
+        )
     }
 }
 

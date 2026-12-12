@@ -650,3 +650,201 @@ func TestDbImportSQLStdin(t *testing.T) {
 		}
 	})
 }
+
+// ---------- 条件查询(可视化搜索) ----------
+
+// dbMysqlQueryScript 以结构样本为底,覆盖 COUNT 结果与 JSON_ARRAY 行数据(条件查询脚本)。
+func dbMysqlQueryScript(count, rows string) map[string]string {
+	m := make(map[string]string, len(dbMysqlStructureSample)+2)
+	for k, v := range dbMysqlStructureSample {
+		m[k] = v
+	}
+	m["COUNT(*)"] = count
+	m["JSON_ARRAY"] = rows
+	return m
+}
+
+func TestDbQueryTableForContains(t *testing.T) {
+	svc, rec, _, admin, _, bob := dbTablesEnv(t, dbMysqlQueryScript("2\n",
+		"[1, \"hello\", 3.5]\n[3, null, null]\n"))
+	ctx := context.Background()
+
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "title", Operator: "contains", Value: "a'b"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL := "SELECT JSON_ARRAY(`id`, `title`, `views`) FROM `blog`.`posts` WHERE `title` LIKE '%a''b%' ORDER BY `id` ASC LIMIT 20 OFFSET 0"
+	if res.SQL != wantSQL {
+		t.Fatalf("SQL 不符:\n got %s\nwant %s", res.SQL, wantSQL)
+	}
+	// 调用序列:结构(列+索引)→ COUNT → 数据查询;sql 回显与 argv 逐字一致
+	if len(rec.calls) != 4 {
+		t.Fatalf("应共 4 次 CLI 调用,实际 %d: %v", len(rec.calls), dbAllSQL(rec))
+	}
+	rowCall := rec.calls[3]
+	want := []string{
+		"exec", "-i", "mysql8", "mysql",
+		"-uroot", "-psecret", "--default-character-set=utf8mb4",
+		"--batch", "-N", "-D", "blog", "-e",
+		wantSQL,
+	}
+	if rowCall.name != "docker" || !reflect.DeepEqual(rowCall.args, want) {
+		t.Fatalf("数据查询 argv 不符:\n got %v\nwant %v", rowCall.args, want)
+	}
+	wantRes := &DbTableQueryResult{
+		SQL: wantSQL, Columns: []string{"id", "title", "views"},
+		Total: 2, Page: 1, PageSize: 20,
+		Rows: [][]any{{float64(1), "hello", 3.5}, {float64(3), nil, nil}},
+	}
+	if !reflect.DeepEqual(res, wantRes) {
+		t.Fatalf("结果不符:\n got %#v\nwant %#v", res, wantRes)
+	}
+
+	// 归属隔离:bob 访问他人库 → 404 且零 CLI 调用
+	before := len(rec.calls)
+	var he *HTTPError
+	if _, err := svc.QueryTableFor(ctx, bob, 1, "blog", "posts", &DbQueryRequest{}); !errors.As(err, &he) || he.Code != 404 {
+		t.Fatalf("bob 查询应 404,实际 %v", err)
+	}
+	if len(rec.calls) != before {
+		t.Fatal("404 分支不应触达 CLI")
+	}
+}
+
+func TestDbQueryTableForInSplit(t *testing.T) {
+	svc, rec, _, admin, _, _ := dbTablesEnv(t, dbMysqlQueryScript("0\n", ""))
+	ctx := context.Background()
+
+	// in 按逗号拆分(trim、去空项);number 值先转文本;sql 回显与实际执行语句逐字一致
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{
+			{Column: "id", Operator: "in", Value: " 1 , 3 ,"},
+			{Column: "title", Operator: "startsWith", Value: "he"},
+			{Column: "views", Operator: "le", Value: float64(99)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL := "SELECT JSON_ARRAY(`id`, `title`, `views`) FROM `blog`.`posts` WHERE `id` IN ('1', '3') AND `title` LIKE 'he%' AND `views` <= '99' ORDER BY `id` ASC LIMIT 20 OFFSET 0"
+	if got := rec.lastSQL(); got != wantSQL || res.SQL != wantSQL {
+		t.Fatalf("in/startsWith/le SQL 不符:\n argv=%q\n ret =%q\nwant %s", got, res.SQL, wantSQL)
+	}
+
+	// 值非空但拆分后全为空项 → 400
+	var he *HTTPError
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "id", Operator: "in", Value: ",,,"}},
+	})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "拆分后为空") {
+		t.Fatalf("in 全空拆分应 400,实际 %v", err)
+	}
+}
+
+func TestDbQueryTableForNullAndSkip(t *testing.T) {
+	svc, rec, _, admin, _, _ := dbTablesEnv(t, dbMysqlQueryScript("3\n", ""))
+	ctx := context.Background()
+
+	// null/notNull 忽略 value;空值条件(仅空白)跳过,其余恒 AND
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{
+			{Column: "views", Operator: "null", Value: "ignored"},
+			{Column: "title", Operator: "notNull"},
+			{Column: "title", Operator: "contains", Value: "   "}, // 仅空白 → 跳过
+			{Column: "views", Operator: "gt", Value: ""},          // 空串 → 跳过
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL := "SELECT JSON_ARRAY(`id`, `title`, `views`) FROM `blog`.`posts` WHERE `views` IS NULL AND `title` IS NOT NULL ORDER BY `id` ASC LIMIT 20 OFFSET 0"
+	if res.SQL != wantSQL {
+		t.Fatalf("null/notNull SQL 不符:\n got %s\nwant %s", res.SQL, wantSQL)
+	}
+
+	// 全部条件被跳过 = 无 WHERE 全表查询
+	res, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "title", Operator: "contains", Value: " "}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL = "SELECT JSON_ARRAY(`id`, `title`, `views`) FROM `blog`.`posts` ORDER BY `id` ASC LIMIT 20 OFFSET 0"
+	if got := rec.lastSQL(); got != wantSQL || res.SQL != wantSQL {
+		t.Fatalf("无 WHERE SQL 不符:\n got %q\nwant %s", res.SQL, wantSQL)
+	}
+}
+
+func TestDbQueryTableForValidation(t *testing.T) {
+	svc, rec, _, admin, _, _ := dbTablesEnv(t, dbMysqlQueryScript("3\n", ""))
+	ctx := context.Background()
+	var he *HTTPError
+
+	// 非法 column(防注入)→ 400,不触发 COUNT/数据查询(仅结构 2 次调用)
+	before := len(rec.calls)
+	_, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "id; DROP TABLE posts--", Operator: "eq", Value: "1"}},
+	})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "列不在表内") {
+		t.Fatalf("非法 column 应 400,实际 %v", err)
+	}
+	if len(rec.calls) != before+2 {
+		t.Fatalf("非法 column 不应触发 COUNT/数据查询,新增调用 %d", len(rec.calls)-before)
+	}
+
+	// 非法 operator → 400(优先于空值跳过)
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "title", Operator: "regex", Value: ""}},
+	})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "不支持的操作符") {
+		t.Fatalf("非法 operator 应 400,实际 %v", err)
+	}
+
+	// 不支持的值类型 → 400
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "title", Operator: "eq", Value: map[string]any{"a": 1}}},
+	})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "不支持的值类型") {
+		t.Fatalf("map 值应 400,实际 %v", err)
+	}
+
+	// pageSize 负数 → 400
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{PageSize: -1})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "pageSize") {
+		t.Fatalf("pageSize=-1 应 400,实际 %v", err)
+	}
+
+	// pageSize 超限截断 200;page 归一为 1
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{Page: -3, PageSize: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Page != 1 || res.PageSize != 200 {
+		t.Fatalf("分页归一/截断不符: page=%d pageSize=%d", res.Page, res.PageSize)
+	}
+	if want := "ORDER BY `id` ASC LIMIT 200 OFFSET 0"; !strings.HasSuffix(rec.lastSQL(), want) {
+		t.Fatalf("截断后 SQL 不符: %q", rec.lastSQL())
+	}
+}
+
+func TestDbQueryTableForNoPKNoOrder(t *testing.T) {
+	svc, rec, _, admin, _, _ := dbTablesEnv(t, dbMysqlNoPKSample)
+	ctx := context.Background()
+
+	// 无主键 → 无 ORDER BY(不用 rowid,那是 SQLite 特有)
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "kv", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "v", Operator: "gt", Value: "5"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL := "SELECT JSON_ARRAY(`k`, `v`) FROM `blog`.`kv` WHERE `v` > '5' LIMIT 20 OFFSET 0"
+	if res.SQL != wantSQL || rec.lastSQL() != wantSQL {
+		t.Fatalf("无主键 SQL 不符:\n ret=%q\n argv=%q\nwant %s", res.SQL, rec.lastSQL(), wantSQL)
+	}
+	if strings.Contains(res.SQL, "ORDER BY") {
+		t.Fatalf("无主键不应有 ORDER BY: %q", res.SQL)
+	}
+}

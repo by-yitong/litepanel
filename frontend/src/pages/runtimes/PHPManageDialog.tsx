@@ -17,7 +17,7 @@ import { useState } from 'react'
 import type { Runtime } from '../../api/types'
 import { Dialog } from '../../components/ui/Dialog'
 import type { LucideIcon } from 'lucide-react'
-import { cn } from '../../lib/format'
+import { cn, phpMinorVersion } from '../../lib/format'
 import { FpmConfigTab, IniFileTab } from './RawEditorTabs'
 import { IniSettingsTab } from './IniSettingsTab'
 import { LogsTab } from './LogsTab'
@@ -93,7 +93,7 @@ export function PHPManageDialog({ runtime, onClose }: PHPManageDialogProps) {
             ) : tab === 'fpm' ? (
               <FpmConfigTab runtimeId={runtime.id} runtimeVersion={runtime.version} />
             ) : tab === 'logs' ? (
-              <LogsTab />
+              <LogsTab version={phpMinorVersion(runtime.version)} />
             ) : tab === 'modules' ? (
               <ModulesTab runtimeId={runtime.id} />
             ) : (

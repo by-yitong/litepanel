@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/navigation.dart';
@@ -281,21 +282,28 @@ class _FilesPageState extends ConsumerState<FilesPage> {
     }
   }
 
+  /// 删除:默认移入回收站(permanent=false),可选永久删除(不可恢复);
+  /// POST /files/delete {paths, permanent}。
   Future<void> _delete(List<String> paths) async {
     if (paths.isEmpty) return;
-    final ok = await ConfirmSheet.show(
+    final choice = await RecycleDeleteSheet.show(
       context,
       title: paths.length == 1
-          ? '删除 ${baseNameOf(paths.first)}?此操作不可恢复'
-          : '删除选中的 ${paths.length} 项?此操作不可恢复',
-      danger: true,
-      confirmLabel: '删除',
+          ? '删除 ${baseNameOf(paths.first)}?'
+          : '删除选中的 ${paths.length} 项?',
+      message: '移入回收站后可在回收站恢复;永久删除不可恢复。',
+      // 文件永久删除一键即发请求(无输名等更强确认),追加二次危险确认
+      confirmPermanent: true,
     );
-    if (!ok || !mounted) return;
+    if (choice == null || !mounted) return;
+    final permanent = choice == RecycleDeleteChoice.permanent;
     try {
-      await _api.post('/files/delete', body: {'paths': paths});
+      await _api.post('/files/delete', body: {
+        'paths': paths,
+        'permanent': permanent,
+      });
       if (!mounted) return;
-      _toast('已删除');
+      _toast(permanent ? '已永久删除' : '已移入回收站');
       if (_selectMode) _exitSelect();
       _load();
     } catch (e) {
@@ -447,6 +455,8 @@ class _FilesPageState extends ConsumerState<FilesPage> {
         _createEntry(isDir: false);
       case 'upload':
         _upload();
+      case 'trash':
+        context.push('/trash');
     }
   }
 
@@ -510,6 +520,7 @@ class _FilesPageState extends ConsumerState<FilesPage> {
               PopupMenuItem(value: 'mkdir', child: Text('新建文件夹')),
               PopupMenuItem(value: 'create', child: Text('新建文件')),
               PopupMenuItem(value: 'upload', child: Text('上传文件')),
+              PopupMenuItem(value: 'trash', child: Text('回收站')),
             ],
           ),
         ],

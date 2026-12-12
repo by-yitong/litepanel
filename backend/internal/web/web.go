@@ -22,6 +22,9 @@ func Available() bool {
 // 启动时 cfg.Dist 未命中磁盘目录且内嵌可用,则释放到 <DataDir>/web-dist 供静态托管复用。
 func Extract(dir string) (int, error) {
 	const prefix = "dist/"
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return 0, err
+	}
 	count := 0
 	err := fs.WalkDir(distFS, "dist", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

@@ -531,7 +531,7 @@ export function TableManager({ title, description, adapter, onBack }: TableManag
   const closeCreate = useCallback(() => setCreateOpen(false), [])
   const openQuery = useCallback(() => setQueryOpen(true), [])
   const closeQuery = useCallback(() => setQueryOpen(false), [])
-  /** 条件查询执行器:绑定当前打开的表(adapter.queryTable 目前仅 SQLite 实现) */
+  /** 条件查询执行器:绑定当前打开的表(adapter.queryTable 已接入 MySQL/PG/SQLite) */
   const executeTableQuery = useCallback(
     (payload: DbTableQueryPayload): Promise<DbTableQueryResult> => {
       const queryTable = adapter.queryTable

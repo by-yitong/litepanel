@@ -37,9 +37,12 @@ type Panel struct {
 	Pg          *PgService     // v0.8:PostgreSQL 管理
 	Redis       *RedisService  // v0.8:Redis 管理
 	Sqlite      *SqliteService // v0.8:SQLite 文件库管理
+	Trash       *TrashService  // 回收站(文件+数据库删除默认入站,可恢复/清空)
 	Terminal    *TerminalService
 	Firewall    *FirewallService
+	Waf         *WafService // WAF 模块(全局配置/事件采集/查询统计)
 	Store       *StoreService
+	StoreSrc    *StoreSourceService // 应用源(1Panel 格式仓库拉取并导入目录)
 	SysStore    *SysStoreService
 	Process     *ProcessService // 系统进程管理(实时采集,无持久化)
 	localMgr    *LocalManager
@@ -89,32 +92,44 @@ func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	p.Pg = NewPgService(db)
 	p.Redis = NewRedisService(db)
 	p.Sqlite = NewSqliteService(db, cfg)
+	// 回收站:依赖 MySQL/PG/SQLite 模块;构造后启动过期清理循环(启动即清一次,此后每 24 小时)
+	p.Trash = NewTrashService(db, cfg, p.Database, p.Pg, p.Sqlite)
+	p.Trash.StartCleanupLoop()
 	p.Terminal = NewTerminalService()
 	p.Firewall = NewFirewallService()
+	// WAF:与 Websites 互指(生成注入用 GenContext、配置更新走 applyConfig、删站清审计日志)
+	p.Waf = newWafService(db, cfg, p.Websites)
+	p.Websites.Waf = p.Waf
 	p.Store = NewStoreService(db, p.Apps, cfg)
+	p.StoreSrc = NewStoreSourceService(db, tm, cfg)
 	p.SysStore = NewSysStoreService(db, tm)
 	p.Process = NewProcessService()
 	syncLocalServers(db) // v0.9 软件商店安装的本机数据库自动接入(kind=local)
 
 	p.ensureDirs()
 	tm.RecoverInterrupted()
+	p.StoreSrc.RecoverInterrupted() // 中断的 store_sync 任务已被标 failed,同步中的源状态回正为 error
 	p.Runtimes.RecoverInterruptedInstalls()
 	local.Recover()
+	p.PHPFPM.BackfillSiteVersions() // v0.16 一次性回填存量 php 站点版本(先于 Caddy/fpm 拉起)
 	p.Websites.Recover()
 	p.PHPFPM.Recover()
 	p.Runtimes.RecoverShellCommands()
+	p.Waf.EnsureConfig()   // WAF 全局配置单行 + 审计目录 ensure(幂等)
+	p.Waf.StartCollector() // Caddy 已安装时拉起审计日志采集循环
 	return p
 }
 
-// Shutdown 面板退出前的清理(停止本地应用进程、php-fpm 与 Caddy,策略一致)。
+// Shutdown 面板退出前的清理(停止本地应用进程、php-fpm 全部实例与 Caddy,策略一致)。
 func (p *Panel) Shutdown() {
 	p.localMgr.StopAll()
-	_ = p.PHPFPM.Stop()
+	p.PHPFPM.StopAll()
+	p.Waf.StopCollector()
 	_ = p.Websites.Stop()
 }
 
 func (p *Panel) ensureDirs() {
-	for _, sub := range []string{"", "apps", "tasks", "runtimes", "bin", "caddy", "caddy/sites", "php-fpm", "sqlite", "compose"} {
+	for _, sub := range []string{"", "apps", "tasks", "runtimes", "bin", "caddy", "caddy/sites", "caddy/waf", "php-fpm", "sqlite", "compose", "trash", "trash/files", "trash/db", "store", "store/assets", "store/repos"} {
 		dir := filepath.Join(p.Cfg.DataDir, sub)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			log.Printf("[litepanel] 创建数据目录失败 %s: %v", dir, err)

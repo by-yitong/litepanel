@@ -11,8 +11,8 @@ import (
 
 // RegisterDatabaseRoutes 注册 /api/v1/db 路由(v0.6 读写分离):
 // 库的查看/建/删对所有登录用户开放(归属隔离在 service 层);服务器管理与用户/授权/控制台 admin-only。
-func RegisterDatabaseRoutes(authed, admin *gin.RouterGroup, svc *service.DatabaseService, audit *service.AuditService) {
-	h := &databaseHandler{svc: svc, audit: audit}
+func RegisterDatabaseRoutes(authed, admin *gin.RouterGroup, svc *service.DatabaseService, trash *service.TrashService, audit *service.AuditService) {
+	h := &databaseHandler{svc: svc, trash: trash, audit: audit}
 	s := authed.Group("/db/servers")
 	s.GET("", h.listServers)
 	s.GET("/:id/databases", h.listDatabases)
@@ -40,6 +40,7 @@ func RegisterDatabaseRoutes(authed, admin *gin.RouterGroup, svc *service.Databas
 // databaseHandler db 模块 handler(方法不与包级函数冲突)。
 type databaseHandler struct {
 	svc   *service.DatabaseService
+	trash *service.TrashService // 删库入回收站编排(permanent 缺省 false)
 	audit *service.AuditService
 }
 
@@ -245,16 +246,28 @@ func (h *databaseHandler) changeDatabasePassword(c *gin.Context) {
 	ok(c, gin.H{"ok": true, "message": "密码已更新"})
 }
 
+// dropDatabase 删库:permanent=1 维持直删;缺省入回收站(dump 整库落盘后再删,dump 失败则库不动)。
 func (h *databaseHandler) dropDatabase(c *gin.Context) {
 	id, valid := paramID(c)
 	if !valid {
 		return
 	}
-	if err := h.svc.DropDatabaseFor(c.Request.Context(), viewerFrom(c), id, c.Param("name")); err != nil {
+	name := c.Param("name")
+	viewer := viewerFrom(c)
+	if queryFlag(c, "permanent") {
+		if err := h.svc.DropDatabaseFor(c.Request.Context(), viewer, id, name); err != nil {
+			respondErr(c, err)
+			return
+		}
+		h.dbRecord(c, "db.database.drop", name, "永久删除")
+		ok(c, gin.H{"ok": true})
+		return
+	}
+	if err := h.trash.DropMysqlToTrash(c.Request.Context(), viewer, id, name); err != nil {
 		respondErr(c, err)
 		return
 	}
-	h.dbRecord(c, "db.database.drop", c.Param("name"), "")
+	h.dbRecord(c, "db.database.drop", name, "")
 	ok(c, gin.H{"ok": true})
 }
 

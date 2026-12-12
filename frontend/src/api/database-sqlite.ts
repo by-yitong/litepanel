@@ -58,7 +58,9 @@ export const sqliteApi = {
   listFiles: () => apiRequest<SqliteFileInfo[]>('/db/sqlite/files'),
   createFile: (payload: { name: string }) =>
     apiRequest<unknown>('/db/sqlite/files', { method: 'POST', body: JSON.stringify(payload) }),
-  deleteFile: (id: number) => apiRequest<unknown>(`/db/sqlite/files/${id}`, { method: 'DELETE' }),
+  /** 删除文件库(默认移入回收站;permanent=true 彻底删除) */
+  deleteFile: (id: number, permanent = false) =>
+    apiRequest<unknown>(`/db/sqlite/files/${id}${permanent ? '?permanent=1' : ''}`, { method: 'DELETE' }),
 
   // 表清单
   listTables: (fileId: number) => apiRequest<SqliteTableInfo[]>(`/db/sqlite/files/${fileId}/tables`),

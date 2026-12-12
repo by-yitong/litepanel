@@ -491,7 +491,7 @@ func (s *RuntimeService) UpdatePHPIniSections(rt *model.Runtime, upd *PHPIniSect
 			return false, err
 		}
 	}
-	return s.restartFPPIfCurrent(rt)
+	return s.restartFPMForRuntime(rt)
 }
 
 // UpdatePHPIniRaw 原样整文件写入 php.ini(≤512KB 由 API 层校验;文件缺失先建目录),
@@ -504,20 +504,21 @@ func (s *RuntimeService) UpdatePHPIniRaw(rt *model.Runtime, raw string) (bool, e
 	if err := os.WriteFile(iniPath, []byte(raw), 0o644); err != nil {
 		return false, Errf(500, "写入 %s 失败: %v", iniPath, err)
 	}
-	return s.restartFPPIfCurrent(rt)
+	return s.restartFPMForRuntime(rt)
 }
 
-// restartFPPIfCurrent php-fpm 运行中且当前生效运行环境为 rt 时重启;返回是否重启。
+// restartFPMForRuntime php.ini/扩展变更后的 fpm 联动(v0.16 多实例):该 runtime
+// 的 major.minor 对应实例运行中 → 只重启该实例;未运行 → 不动作。返回是否重启。
 // 重启失败向上报错(配置已落盘,但 fpm 未恢复运行的事实必须暴露)。
-func (s *RuntimeService) restartFPPIfCurrent(rt *model.Runtime) (bool, error) {
-	if s.PHPFPM == nil || !s.PHPFPM.IsRunning() {
+func (s *RuntimeService) restartFPMForRuntime(rt *model.Runtime) (bool, error) {
+	if s.PHPFPM == nil {
 		return false, nil
 	}
-	cur := s.PHPFPM.currentRuntime()
-	if cur == nil || cur.ID != rt.ID {
+	minor := MajorMinor(rt.Version)
+	if !s.PHPFPM.IsRunning(minor) {
 		return false, nil
 	}
-	if err := s.PHPFPM.Operate("restart"); err != nil {
+	if err := s.PHPFPM.Operate(minor, "restart"); err != nil {
 		return false, Errf(500, "配置已更新,但重启 php-fpm 失败: %v", err)
 	}
 	return true, nil

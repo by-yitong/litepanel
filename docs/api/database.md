@@ -176,7 +176,11 @@ v0.8 起建库自动创建**每库专属账号**并落归属行记账凭据(admi
 
 ### DELETE /api/v1/db/servers/:id/databases/:name
 
-归属人/admin(普通用户仅限自己名下的库,否则 404,不触达服务器)。v0.8 起连专属账号一并删除,按序执行:
+归属人/admin(普通用户仅限自己名下的库,否则 404,不触达服务器)。
+
+**回收站(默认)**:`permanent` query 参数缺省 `false`,先 `mysqldump` 整库导出到回收站存储(`<DataDir>/trash/db/<key>/dump.sql`,不受导出接口 64MB 限制),再执行删除,并写入数据库回收站条目(快照库名/专属账号凭据/归属);dump 失败 → 整个请求失败,**库不动**。`permanent=1`(或 `true`)跳过回收站维持直删。回收站条目的恢复/彻底删除/清空见 [trash.md](trash.md)。
+
+直删(v0.8 起连专属账号一并删除)按序执行:
 
 1. ``DROP DATABASE `<name>` ``(失败 → 400,含服务端 stderr);
 2. 归属行有专属账号 → ``DROP USER `<账号>`@`localhost` ``(DROP USER 隐含收回其全部授权);
@@ -184,7 +188,9 @@ v0.8 起建库自动创建**每库专属账号**并落归属行记账凭据(admi
 
 账号删除失败时**库已删除、归属行仍清理**,返回 400 `数据库已删除,但专属账号删除失败: <服务端 stderr>`,前端据此提示。历史库(归属行无账号)仅执行第 1、3 步。响应 `data`: `{ "ok": true }`。
 
-错误:404 `数据库不存在或无权访问`;400 库名不合法;400 库不存在(服务端 stderr)。
+错误:404 `数据库不存在或无权访问`;400 库名不合法;400 库不存在(服务端 stderr);400 dump 失败(入回收站模式,库不动,含服务端 stderr)。
+
+审计:`db.database.drop`(permanent 时 detail 注明「永久删除」)。
 
 ## 9. 库账号改密
 
@@ -395,6 +401,7 @@ admin。修改该服务器管理账号(`username` 字段)的密码。请求体:
 | GET | `/db/servers/:id/databases/:name/tables/:table` | 表结构 `DbTableStructure` |
 | DELETE | `/db/servers/:id/databases/:name/tables/:table` | 删除表(DROP TABLE,v0.8.1) |
 | GET | `/db/servers/:id/databases/:name/tables/:table/rows?page&pageSize&sort&order` | 分页数据 `DbRowsPage` |
+| POST | `/db/servers/:id/databases/:name/tables/:table/query` | 可视化条件查询(见 21.10) |
 | POST | `/db/servers/:id/databases/:name/tables/:table/truncate` | 清空表(v0.8.1) |
 | POST | `/db/servers/:id/databases/:name/rows` | 插入行,body `{"table":str,"values":{col:any}}` |
 | PUT | `/db/servers/:id/databases/:name/rows` | 更新行,body `{"table":str,"pk":{col:any},"values":{col:any}}` |
@@ -558,6 +565,66 @@ CREATE TABLE `blog`.`posts` (`id` BIGINT NOT NULL AUTO_INCREMENT, `title` VARCHA
 ```
 
 错误:400 标识符/MySQL 执行失败(表不存在含 stderr);404 库不存在或无权访问。
+
+### 21.10 POST /db/servers/:id/databases/:name/tables/:table/query(条件查询)
+
+可视化条件查询(phpMyAdmin 搜索式:按列选操作符填值 → 出结果 + 可复制 SQL),语义与 SQLite 模块 7.9 完全一致。执行两步:带同一 WHERE 的 `SELECT COUNT(*)` 单查 `total` + `SELECT JSON_ARRAY(\`c1\`,...) FROM \`db\`.\`t\` [WHERE ...] [ORDER BY ...] LIMIT n OFFSET m` 分页数据查询(要求 MySQL ≥ 5.7 / MariaDB ≥ 10.2,与 21.3 相同);`columns` 取表结构列序,`rows` 逐行 JSON 解析。**值全部渲染为文本字面量(单引号加倍),比较由 MySQL 隐式类型转换兜底**;`sql` 字段回显实际执行的**数据查询**语句(含 WHERE/ORDER BY/LIMIT/OFFSET,不含 COUNT 语句)。
+
+请求体:
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| conditions | array | 否 | 条件列表,条件间恒 AND;column 重复合法(各生成一段 AND) |
+| conditions[].column | string | 是 | 必须命中表结构列白名单(information_schema.COLUMNS),不在表内 → 400(防注入) |
+| conditions[].operator | string | 是 | 枚举见下表,白名单外 → 400 |
+| conditions[].value | any | 否 | 一律按文本字面量处理(数字/布尔先转文本);`'` 转义为 `''` 后内联 |
+| page | int | 否 | 从 1 起,缺省或小于 1 归一为 1 |
+| pageSize | int | 否 | 缺省 20;负数 → 400 `pageSize 须为正整数`;上限 200,超限截为 200(0 视为缺省) |
+
+operator 语义(value 均为转义后的文本;标识符反引号引用):
+
+| operator | WHERE 片段 | 说明 |
+|---|---|---|
+| eq / ne / gt / ge / lt / le | `` `c` = '<v>' `` / `<>` / `>` / `>=` / `<` / `<=` | 右侧为字符串字面量,MySQL 隐式类型转换兜底 |
+| like | `` `c` LIKE '<v>' `` | 用户自含 % 通配符,原样保留 |
+| contains / startsWith / endsWith | `` `c` LIKE '%<v>%' `` / `` `c` LIKE '<v>%' `` / `` `c` LIKE '%<v>' `` | |
+| in | `` `c` IN ('a', 'b') `` | value 按英文逗号拆分(trim、去空项);值非空但拆分后全为空项(如 `",,,"`)→ 400 |
+| null / notNull | `` `c` IS NULL `` / `` `c` IS NOT NULL `` | 忽略 value |
+
+- 空值规则:value 为空(仅空白也算空)且 operator 不是 `null`/`notNull` → 该条件跳过;全部被跳过 = 无 WHERE 全表查询。
+- 排序:无用户排序参数;表有主键 → 默认 `ORDER BY <主键> ASC`,无主键 → 无 ORDER BY(**不用 rowid**,那是 SQLite 特有)。
+- 安全:列名白名单 + 操作符白名单 + 值单引号加倍转义,用户输入不直接拼接。
+
+请求示例:
+
+```json
+{
+  "conditions": [
+    { "column": "name", "operator": "contains", "value": "abc" },
+    { "column": "age", "operator": "gt", "value": "18" }
+  ],
+  "page": 1,
+  "pageSize": 20
+}
+```
+
+响应 `data`(`sql` 为实际执行的数据查询语句,值内联渲染,供前端复制):
+
+```json
+{
+  "code": 0, "message": "success",
+  "data": {
+    "sql": "SELECT JSON_ARRAY(`id`, `name`, `age`) FROM `shop`.`users` WHERE `name` LIKE '%abc%' AND `age` > '18' ORDER BY `id` ASC LIMIT 20 OFFSET 0",
+    "columns": ["id", "name", "age"],
+    "total": 123,
+    "page": 1,
+    "pageSize": 20,
+    "rows": [[1, "alice", 30]]
+  }
+}
+```
+
+错误:400 表名标识符不合法 / `列不在表内: "x"` / `不支持的操作符: "x"` / `in 条件按逗号拆分后为空` / pageSize 负数 / `不支持的值类型` / MySQL 执行失败(含服务端 stderr,如表不存在);404 库不存在或无权访问;500 面板机未安装 mysql 客户端(remote/local 接入)。审计记 `db.table.view`。
 
 审计:表/数据查看 `db.table.view`;建表/删表/清空 `db.table.create` / `db.table.drop` / `db.table.truncate`;行写 `db.rows.insert` / `db.rows.update` / `db.rows.delete`;导出 `db.export`;导入 `db.import`(targetType=db,targetName 为 `<库>` 或 `<库>.<表>`)。
 

@@ -164,6 +164,8 @@ function MySqlTab() {
           sort: sort?.column,
           order: sort?.order,
         }),
+      // 条件查询(v0.9.x;TableManager 据此显隐「查询」入口)
+      queryTable: (table, payload) => dbApi.queryTable(serverId, dbName, table, payload),
       insertRow: (table, values) => dbApi.insertRow(serverId, dbName, { table, values }),
       updateRow: (table, pk, values) => dbApi.updateRow(serverId, dbName, { table, pk, values }),
       deleteRow: (table, pk) => dbApi.deleteRow(serverId, dbName, { table, pk }),

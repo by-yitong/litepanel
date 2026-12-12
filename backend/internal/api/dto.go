@@ -33,9 +33,9 @@ type createAppRequest struct {
 	RuntimeID   *uint                  `json:"runtimeId"`
 	UseVenv     *bool                  `json:"useVenv"` // v0.11 local 应用:使用 Python 虚拟环境 <workdir>/.venv
 	// v0.12 仅 mode=local 读取:
-	RunUser     *string                `json:"runUser"`     // 运行用户(≤64 字符,须系统用户存在)
-	EnvFile     *string                `json:"envFile"`     // 环境变量文件绝对路径(≤512 字符)
-	AutoRestart *bool                  `json:"autoRestart"` // 守护模式(缺省 false)
+	RunUser     *string `json:"runUser"`     // 运行用户(≤64 字符,须系统用户存在)
+	EnvFile     *string `json:"envFile"`     // 环境变量文件绝对路径(≤512 字符)
+	AutoRestart *bool   `json:"autoRestart"` // 守护模式(缺省 false)
 }
 
 type updateAppRequest struct {
@@ -48,9 +48,9 @@ type updateAppRequest struct {
 	Workdir     *string                `json:"workdir"`
 	Autostart   *bool                  `json:"autostart"`
 	// v0.12 仅 local 应用生效(nil=不修改;运行中修改下次启动生效):
-	RunUser     *string                `json:"runUser"`
-	EnvFile     *string                `json:"envFile"`
-	AutoRestart *bool                  `json:"autoRestart"`
+	RunUser     *string `json:"runUser"`
+	EnvFile     *string `json:"envFile"`
+	AutoRestart *bool   `json:"autoRestart"`
 }
 
 type appOperationRequest struct {
@@ -94,6 +94,18 @@ type websiteOperationRequest struct {
 	Operation string `json:"operation" binding:"required"`
 }
 
+// websiteInstallRequest POST /websites/install 请求体(可选,缺省 standard)。
+type websiteInstallRequest struct {
+	Variant string `json:"variant"` // standard(官方原版)| waf(WAF 增强版);其他值 400
+}
+
+// phpFPMOperateRequest POST /websites/php-fpm/operations 请求体:
+// v0.16 多实例起 version(minor)必填,操作只作用于该版本实例。
+type phpFPMOperateRequest struct {
+	Operation string `json:"operation" binding:"required"`
+	Version   string `json:"version" binding:"required"`
+}
+
 type createSiteRequest struct {
 	Domains       []string `json:"domains" binding:"required"`
 	Type          string   `json:"type" binding:"required"` // static|php|node|go|python|java|docker|proxy|binary
@@ -119,10 +131,14 @@ type createSiteRequest struct {
 	RunUser     *string `json:"runUser"`     // 运行用户(≤64 字符,须系统用户存在;启动需面板以 root 运行)
 	EnvFile     *string `json:"envFile"`     // 环境变量文件绝对路径(≤512 字符,KEY=VALUE 格式)
 	AutoRestart *bool   `json:"autoRestart"` // 守护模式:进程非人为退出时自动拉起(缺省 false)
+	// v0.16 仅 type=php:PHP 版本(major.minor,如 8.2;可空=默认运行环境 minor;
+	// 须命中某 ready php 运行环境的 minor,否则 400;非 php 类型携带 → 400)
+	PHPVersion *string `json:"phpVersion"`
 }
 
 // updateSiteRequest mode 不再可改:Mode 由 Type 推导,Type 不可变(携带不同 type → 400)。
-// v0.8 新增配置面板字段(全部可选指针,nil=不修改;hotlink/accessCtl 整体替换)。
+// v0.8 新增配置面板字段(全部可选指针,nil=不修改;hotlink/accessCtl 整体替换);
+// v0.16 新增 phpVersion(仅 php 站点;nil=不修改;非 php 站点携带 → 400)。
 type updateSiteRequest struct {
 	Domains       *[]string              `json:"domains"`
 	Type          *string                `json:"type"`
@@ -136,6 +152,7 @@ type updateSiteRequest struct {
 	Enabled       *bool                  `json:"enabled"`
 	RunDir        *string                `json:"runDir"`
 	OpenBasedir   *bool                  `json:"openBasedir"`
+	PHPVersion    *string                `json:"phpVersion"`
 	IndexDocs     *[]string              `json:"indexDocs"`
 	RewriteName   *string                `json:"rewriteName"`
 	RewriteCustom *string                `json:"rewriteCustom"`
@@ -143,6 +160,7 @@ type updateSiteRequest struct {
 	ProxyRules    *[]model.SiteProxyRule `json:"proxyRules"`
 	Hotlink       *model.SiteHotlink     `json:"hotlink"`
 	AccessCtl     *model.SiteAccessCtl   `json:"accessCtl"`
+	Waf           *model.SiteWaf         `json:"waf"`
 }
 
 // updateSiteConfigRequest PUT /sites/:id/config(content 手改 与 reset 重生成 二选一)。

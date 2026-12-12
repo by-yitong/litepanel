@@ -159,6 +159,8 @@ export function PgTab() {
           sort: sort?.column,
           order: sort?.order,
         }),
+      // 条件查询(v0.9.x;TableManager 据此显隐「查询」入口)
+      queryTable: (table, payload) => pgApi.queryTable(serverId, dbName, table, payload),
       insertRow: (table, values) => pgApi.insertRow(serverId, dbName, { table, values }),
       updateRow: (table, pk, values) => pgApi.updateRow(serverId, dbName, { table, pk, values }),
       deleteRow: (table, pk) => pgApi.deleteRow(serverId, dbName, { table, pk }),

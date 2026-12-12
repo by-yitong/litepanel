@@ -46,7 +46,7 @@
 | Runtime.status | `installing` / `ready` / `error` / `uninstalling` |
 | Runtime.name | `node` / `python` / `java` / `go` / `php` |
 | Task.status | `pending` / `running` / `success` / `failed` / `canceled` |
-| Task.type | `app_install` / `app_uninstall` / `runtime_install` / `runtime_uninstall` / `dependency` / `component_install` / `cron` / `sysapp_install` / `sysapp_uninstall` / `image.pull` / `compose.op` / `php_ext_install` / `php_ext_uninstall` |
+| Task.type | `app_install` / `app_uninstall` / `runtime_install` / `runtime_uninstall` / `dependency` / `component_install` / `cron` / `sysapp_install` / `sysapp_uninstall` / `image.pull` / `compose.op` / `php_ext_install` / `php_ext_uninstall` / `store_sync` |
 
 ### 通用错误码
 
@@ -518,15 +518,17 @@ Runtime 模型(原生安装到 `dataDir/runtimes/<name>/<version>`,非 Docker):
 
 ### DELETE /api/v1/runtimes/:id
 
-卸载运行环境(需认证,**admin-only**)。异步任务:删除安装目录与记录;默认版本自动切到同 name 其他 ready 版本(同时在 `/usr/local/bin/<name>` 重新配置命令;无接替版本则删除 `dataDir/bin/<name>` 软链与 `/usr/local/bin/<name>` 面板管理条目)。**有 `app.runtimeId` 引用时 400 拒绝;php 额外限制:存在任意 `type=php` 站点(不限 enabled)时 400 拒绝**。
+卸载运行环境(需认证,**admin-only**)。异步任务:删除安装目录与记录;默认版本自动切到同 name 其他 ready 版本(同时在 `/usr/local/bin/<name>` 重新配置命令;无接替版本则删除 `dataDir/bin/<name>` 软链与 `/usr/local/bin/<name>` 面板管理条目)。**有 `app.runtimeId` 引用时 400 拒绝**。
+
+php 额外保护(v0.16 多实例):被卸载版本的 `major.minor` 仍被任何站点(不限 enabled)`phpVersion` 引用、且该 minor 无其他 ready php 运行环境来源时 → 400;无站点引用(或同 minor 另有来源)则放行,放行时同步停掉该 minor 的 php-fpm 实例(若在运行)。
 
 ```json
 // 200
 { "code": 0, "message": "success", "data": { "taskId": 8 } }
 // 400 被引用
 { "code": 400, "message": "该运行环境正被 1 个应用引用,无法卸载", "data": null }
-// 400 存在 php 站点
-{ "code": 400, "message": "存在 2 个 PHP 站点,请先删除后再卸载", "data": null }
+// 400 该 minor 仍被站点引用且无其他来源
+{ "code": 400, "message": "仍有站点使用 PHP 8.2,请先切换这些站点的版本", "data": null }
 ```
 
 ### POST /api/v1/runtimes/:id/dependencies
@@ -614,7 +616,7 @@ phpinfo 原文(执行 `<binPath> -i` 的 stdout 原样返回)。
 - `savePath`:禁换行(其余路径字符放行,空串=清除)
 - `disableFunctions`:空数组=清除;非空时每项匹配 `^[A-Za-z_][A-Za-z0-9_]*$`(写入时逗号连接、无空格)
 
-写入成功后,若 php-fpm 运行中且其当前生效的 php 运行环境就是该 id,自动 `restart`(`restarted=true`);否则 `restarted=false`。
+写入成功后,若该 runtime 的 major.minor 对应的 php-fpm 实例(v0.16 多实例,见 [PHP-FPM](#php-fpmphp-站点运行时))运行中,自动重启**该实例**(`restarted=true`);否则 `restarted=false`。
 
 ```json
 // 请求(部分更新,只动这两个键)
@@ -627,7 +629,7 @@ phpinfo 原文(执行 `<binPath> -i` 的 stdout 原样返回)。
 
 #### PUT /api/v1/runtimes/:id/php/ini/raw
 
-php.ini 原文整文件写入(≤512KB,超限 400;文件缺失先建目录)。写入成功后按与上一端点相同的规则自动重启 php-fpm。
+php.ini 原文整文件写入(≤512KB,超限 400;文件缺失先建目录)。写入成功后按与上一端点相同的规则自动重启 php-fpm(仅该 runtime major.minor 对应的实例)。
 
 ```json
 // 请求
@@ -640,24 +642,26 @@ php.ini 原文整文件写入(≤512KB,超限 400;文件缺失先建目录)。�
 
 #### GET /api/v1/runtimes/:id/php/fpm-config
 
-读取面板托管的 php-fpm 配置(`dataDir/php-fpm/php-fpm.conf`)。配置文件缺失时先按引导模板落盘(含慢日志 `slowlog = dataDir/php-fpm/slow.log` 与 `request_slowlog_timeout = 3`)再返回。
+读取面板托管的 php-fpm 配置(v0.16 多实例:该 runtime 的 `major.minor` 实例 conf,`dataDir/php-fpm/<major.minor>/php-fpm.conf`)。配置文件缺失时先按引导模板落盘(含慢日志 `slowlog = dataDir/php-fpm/<major.minor>/slow.log` 与 `request_slowlog_timeout = 3`)再返回;`path` 为该实例的 conf 绝对路径。
 
 ```json
 // 200
-{ "code": 0, "message": "success", "data": { "path": "/opt/litepanel/php-fpm/php-fpm.conf", "raw": "[global]\npid = ...\n..." } }
+{ "code": 0, "message": "success", "data": { "path": "/opt/litepanel/php-fpm/8.4/php-fpm.conf", "raw": "[global]\npid = ...\n..." } }
 ```
 
 #### PUT /api/v1/runtimes/:id/php/fpm-config
 
-更新 php-fpm 配置:先写临时文件执行 `<php-fpm 二进制> --test --fpm-config <tmp>`;测试失败 → 400 附测试输出,正式配置不落盘。通过后原样写入正式路径;若 php-fpm 运行中则自动 `restart`。
+更新 php-fpm 配置(v0.16:写该 runtime `major.minor` 实例的 conf):先写临时文件执行 `<php-fpm 二进制> --test --fpm-config <tmp>`(二进制按 minor 解析规则取);测试失败 → 400 附测试输出,正式配置不落盘。通过后原样写入正式路径;若该实例运行中则只自动 `restart` 它(其他实例不受影响)。
 
 ```json
 // 请求(≤512KB)
-{ "raw": "[global]\ndaemonize = no\n\n[www]\nlisten = 127.0.0.1:9000\n" }
+{ "raw": "[global]\ndaemonize = no\n\n[www]\nlisten = /opt/litepanel/php-fpm/8.4/fpm.sock\n" }
 // 200
-{ "code": 0, "message": "success", "data": { "path": "/opt/litepanel/php-fpm/php-fpm.conf", "restarted": true } }
+{ "code": 0, "message": "success", "data": { "path": "/opt/litepanel/php-fpm/8.4/php-fpm.conf", "restarted": true } }
 // 400 测试失败
 { "code": 400, "message": "php-fpm 配置测试失败: ERROR: ...", "data": null }
+// 400 该 minor 无可用二进制
+{ "code": 400, "message": "PHP 8.4 未安装或未就绪", "data": null }
 ```
 
 ### PHP 扩展管理(`/runtimes/:id/php/extensions*`,全部 **admin-only**)
@@ -721,7 +725,7 @@ PHP 扩展在线安装/卸载(phpize 机制,宝塔式):**仅对 `flavor=source` 
 
 #### DELETE /api/v1/runtimes/:id/php/extensions/{name}
 
-卸载扩展(异步任务,`type=php_ext_uninstall`,任务名 `卸载扩展 <name> PHP <version>`):删除 php.ini 中的加载行(`extension=` 与 `zend_extension=` 两种键、值含 `<name>.so`)→ 删除扩展目录(`<php-config --extension-dir>`)内的 `<name>.so` → 按需重启 php-fpm。未安装 → 400 `未安装该扩展: <name>`。
+卸载扩展(异步任务,`type=php_ext_uninstall`,任务名 `卸载扩展 <name> PHP <version>`):删除 php.ini 中的加载行(`extension=` 与 `zend_extension=` 两种键、值含 `<name>.so`)→ 删除扩展目录(`<php-config --extension-dir>`)内的 `<name>.so` → 按需重启 php-fpm(v0.16:仅该 runtime major.minor 对应的实例,运行中才重启)。未安装 → 400 `未安装该扩展: <name>`。
 
 ```json
 // 200
@@ -859,7 +863,7 @@ Task 模型:
 
 ### GET /api/v1/websites/status
 
-Caddy 状态(需认证;所有人可读,普通用户用于站点页展示)。`installed` 由二进制文件判定;`running` 由面板进程句柄判定;`version` 实时执行 `caddy version` 获取(失败为空串)。
+Caddy 状态(需认证;所有人可读,普通用户用于站点页展示)。`installed` 由二进制文件判定;`running` 由面板进程句柄判定;`version` 实时执行 `caddy version` 获取(失败为空串);`variant` 为安装变体 `standard`(官方原版)或 `waf`(WAF 增强版,内嵌 coraza WAF 引擎),**空串 = Caddy 未安装或存量安装未知**(该值取自安装成功后记录的 Setting,不做实时探测;运行时插件真伪以 [GET /waf/status](waf.md) 的 `available`(list-modules 探测)为准)。
 
 ```json
 // 200
@@ -874,7 +878,8 @@ Caddy 状态(需认证;所有人可读,普通用户用于站点页展示)。`ins
       "httpPort": 80,
       "httpsPort": 443,
       "binaryPath": "/opt/litepanel/caddy/caddy",
-      "configPath": "/opt/litepanel/caddy/Caddyfile"
+      "configPath": "/opt/litepanel/caddy/Caddyfile",
+      "variant": ""
     }
   }
 }
@@ -882,13 +887,24 @@ Caddy 状态(需认证;所有人可读,普通用户用于站点页展示)。`ins
 
 ### POST /api/v1/websites/install
 
-安装 Caddy(需认证,**admin-only**)。异步任务(`type=component_install`,`targetType=component`):流式下载官方二进制到 `dataDir/caddy/caddy`(进度每 5MB 进任务日志)→ chmod 0755 → 执行 `caddy version` 校验并记入日志。下载地址 `https://github.com/caddyserver/caddy/releases/latest/download/caddy_linux_amd64`(arm64 对应 `_arm64`)。
+安装 Caddy(需认证,**admin-only**)。body 可选,缺省 `standard`:
+
+```json
+{ "variant": "standard" }
+```
+
+- `variant=standard`(缺省):安装**官方原版**。异步任务(`type=component_install`,`targetType=component`):流式下载官方 tar.gz 到 `dataDir/caddy/caddy`(进度每 5MB 进任务日志)→ 解出 caddy 成员 → chmod 0755 → 原子落位 → 执行 `caddy version` 校验并记入日志。下载地址经 GitHub API 解析 `https://github.com/caddyserver/caddy` 最新 release 的 `caddy_<版本>_linux_amd64.tar.gz`(arm64 对应 `_arm64`)
+- `variant=waf`:安装 **WAF 增强版**(dist 仓库托管的**裸二进制**,非 tar.gz,内嵌 coraza WAF 引擎)。任务流程:下载 → chmod 0755 → **落位前在临时路径完成全部校验**(先 `exec version`,再执行 `list-modules`,输出须含 `http.handlers.waf` 模块)→ 全部通过才原子落位并记录 `caddy_variant=waf`;**产物异常**(模块缺失/命令失败)→ 任务 `failed`,错误信息提示可改装官方原版,此时**不落位**(已有二进制不被覆盖)、不写 Setting。下载地址(冻结):`https://github.com/by-yitong/litepanel-dist/releases/latest/download/caddy-waf-linux-amd64`,可用环境变量 `LITEPANEL_CADDY_WAF_URL` 覆盖整串 URL
+- 成功后记录 Setting `caddy_variant`(重复安装覆盖),`GET /websites/status` 的 `variant` 据此展示;任务日志分别注明「官方原版」/「WAF 增强版(含 OWASP CRS)」
+- `variant` 白名单 `standard|waf`,缺省按 `standard`,携带其他值 → 400 且不创建任务;成功审计 `caddy.install` 的 detail 记录变体(如 `variant=waf`)
 
 ```json
 // 200
 { "code": 0, "message": "success", "data": { "taskId": 10 } }
 // 400 已安装
 { "code": 400, "message": "Caddy 已安装", "data": null }
+// 400 非法 variant
+{ "code": 400, "message": "不支持的 Caddy 安装变体: xxx(仅支持 standard/waf)", "data": null }
 ```
 
 ### POST /api/v1/websites/operations
@@ -921,62 +937,78 @@ Caddy 日志(需认证,**admin-only**,支持 `?token=`),读 `dataDir/caddy/caddy
 { "code": 0, "message": "success", "data": { "content": "import sites/*.conf\n" } }
 ```
 
-### PHP-FPM(php 站点运行时)
+### PHP-FPM(php 站点运行时,v0.16 多实例)
 
-php 站点由面板托管的 php-fpm 进程承接(`php_fastcgi`):
+php 站点由面板托管的 php-fpm 进程承接(`php_fastcgi`);**v0.16 起按 PHP 版本多实例**,每个 `major.minor`(如 `8.2`)一个实例,各 php 站点经 `phpVersion` 选择自己的版本:
 
-- 二进制取运行环境体系内 ready 状态的 php 安装(优先 `isDefault`,其次 id 最小)的 `<installPath>/bin/php-fpm`
-- 配置:`dataDir/php-fpm/php-fpm.conf`(面板生成的最小引导配置,**仅缺失时生成**,已有配置不覆盖——含用户经 `PUT /runtimes/:id/php/fpm-config` 的修改);日志:`dataDir/php-fpm/php-fpm.log`;慢请求日志:`dataDir/php-fpm/slow.log`(`request_slowlog_timeout = 3`);pid:`dataDir/php-fpm/php-fpm.pid`。已有部署的旧配置文件(无 slowlog 行)不强制迁移,需要慢日志时可经 `GET /runtimes/:id/php/fpm-config` 取引导模板修改后保存
-- FastCGI 监听地址默认 `127.0.0.1:9000`,环境变量 `LITEPANEL_PHP_FPM_ADDR` 覆盖
-- 进程策略与 Caddy 一致:面板退出时停止;面板启动时若已安装且存在 enabled 的 php 站点则自动拉起;创建/enable php 站点时若未运行也会异步拉起(失败仅记日志)
-- 生成的 Caddyfile 中 php 站点块输出 `root * <root>` + `php_fastcgi <listenAddr>` + `file_server`
+- **实例目录** `dataDir/php-fpm/<minor>/`(如 `dataDir/php-fpm/8.2/`),内含 `php-fpm.conf`(引导配置,**仅缺失时生成**,已有配置不覆盖——含用户经 `PUT /runtimes/:id/php/fpm-config` 的修改)、`php-fpm.log`、`slow.log`(`request_slowlog_timeout = 3`)、`php-fpm.pid` 与 `fpm.sock`。遗留单文件布局 `dataDir/php-fpm/php-fpm.conf` 不删除不迁移内容,新实例全部写在子目录
+- **监听地址** = `unix/` + `<dataDir>/php-fpm/<minor>/fpm.sock` 绝对路径(Caddy `php_fastcgi unix/<path>` 直连;不再使用 TCP 端口,环境变量 `LITEPANEL_PHP_FPM_ADDR` 已废弃)。无任何 ready php 运行环境时生成的 Caddyfile 仍输出占位地址 `127.0.0.1:9000`
+- **minor → 二进制解析规则**(冻结):`status=ready` 且 `name=php` 的运行环境中取 `version` 前两段(major.minor)等于该 minor 的集合,`isDefault` 优先,其余取 `version` 字典序最大;二进制为 `<installPath>/bin/php-fpm`。运行环境 `version` 形如 `8.2.29`(static-php.dev)或恰好 `7.4`(legacy)
+- **进程策略**与 Caddy 一致:面板退出时停止全部实例;面板启动时先做一次性回填(存量 `type=php` 且 `phpVersion` 为空的站点 → 回填默认运行环境 minor;Setting `phpfpm_multi=v1` 标记,无 ready php 运行环境时本次跳过待下次重试),再对 enabled php 站点 distinct phpVersion 逐个自动拉起(失败仅记日志);创建/enable/切换版本的 php 站点异步拉起对应实例(失败仅记日志)
+- 生成的 Caddyfile 中 php 站点块输出 `root * <root>` + `php_fastcgi unix/<socket>` + `file_server`
 
 #### GET /api/v1/websites/php-fpm/status
 
-php-fpm 状态(需认证)。`data` 平铺不嵌套;`installed` 由二进制落盘判定,`running` 由面板进程句柄判定,`version` 取 DB 中该 php 运行环境记录(不执行命令)。
+php-fpm 实例状态(需认证)。**`data` 为数组**(v0.16 破坏性变更,原为平铺对象):列出全部已装(ready php 运行环境)的 minor,按 minor 升序;每元素 `{version, installed, running, listenAddr, binaryPath, configPath}`——`version` 为 minor;`installed` 由二进制落盘判定;`running` 由面板进程句柄判定;`listenAddr` 为 `unix/<socket>`;`binaryPath` 为该 minor 按解析规则选出的二进制(同 minor 多版本时 `isDefault` 优先、其余字典序最大);`configPath` 为实例 conf。无任何已装版本时为 `[]`。
 
 ```json
 // 200
 {
   "code": 0,
   "message": "success",
-  "data": {
-    "installed": true,
-    "version": "8.4.8",
-    "running": true,
-    "listenAddr": "127.0.0.1:9000",
-    "binaryPath": "/opt/litepanel/runtimes/php/8.4.8/bin/php-fpm",
-    "configPath": "/opt/litepanel/php-fpm/php-fpm.conf"
-  }
+  "data": [
+    {
+      "installed": true,
+      "version": "8.2",
+      "running": true,
+      "listenAddr": "unix//opt/litepanel/php-fpm/8.2/fpm.sock",
+      "binaryPath": "/opt/litepanel/runtimes/php/8.2.29/bin/php-fpm",
+      "configPath": "/opt/litepanel/php-fpm/8.2/php-fpm.conf"
+    },
+    {
+      "installed": true,
+      "version": "8.4",
+      "running": false,
+      "listenAddr": "unix//opt/litepanel/php-fpm/8.4/fpm.sock",
+      "binaryPath": "/opt/litepanel/runtimes/php/8.4.8/bin/php-fpm",
+      "configPath": "/opt/litepanel/php-fpm/8.4/php-fpm.conf"
+    }
+  ]
 }
 ```
 
+> `listenAddr` 为 `unix/` + socket 绝对路径(故呈 `unix//opt/...` 双斜杠形态),与 Caddy `php_fastcgi unix/<绝对路径>` 地址语法一致。
+
 #### POST /api/v1/websites/php-fpm/operations
 
-php-fpm 生命周期操作(需认证,**admin-only**)。`operation` 取 `start|stop|restart`;`start` 前若配置文件缺失会自动生成引导配置(已有配置不覆盖);未安装 → 400;已在运行时 `start` 幂等,未运行时 `stop` 幂等。
+php-fpm 实例生命周期操作(需认证,**admin-only**)。`operation` 取 `start|stop|restart`;**`version`(minor)必填**,缺失或非 `major.minor` 形态 → 400。`start`/`restart` 前若配置文件缺失会自动生成引导配置(已有配置不覆盖);该 minor 无可用二进制 → 400;已在运行时 `start` 幂等,未运行时 `stop` 幂等。审计 `phpfpm.<operation>` 的 target 记 minor。
 
 ```json
 // 请求
-{ "operation": "restart" }
+{ "operation": "restart", "version": "8.2" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
-// 400 未安装
-{ "code": 400, "message": "PHP 运行环境未安装", "data": null }
+// 400 缺 version
+{ "code": 400, "message": "请求参数错误: ...(validator)", "data": null }
+// 400 version 非法形态
+{ "code": 400, "message": "PHP 版本不合法: 8", "data": null }
+// 400 该 minor 未安装
+{ "code": 400, "message": "PHP 8.2 未安装或未就绪", "data": null }
 // 400 非法操作
 { "code": 400, "message": "不支持的操作: xxx", "data": null }
 // 500 启动失败
 { "code": 500, "message": "php-fpm 启动失败: ...", "data": null }
 ```
 
-#### GET /api/v1/websites/php-fpm/logs?tail=200&follow=0|1&type=main
+#### GET /api/v1/websites/php-fpm/logs?tail=200&follow=0|1&type=main&version=8.2
 
-php-fpm 日志(需认证,**admin-only**,支持 `?token=`),follow 语义同通用约定(text/SSE)。`type=main|slow`(缺省 `main`,其他值按 `main` 处理):`main` 读 `dataDir/php-fpm/php-fpm.log`,`slow` 读慢请求日志 `dataDir/php-fpm/slow.log`。
+php-fpm 日志(需认证,**admin-only**,支持 `?token=`),follow 语义同通用约定(text/SSE)。**`version`(minor)必填**,缺失 → 400 `必须指定 version`,非法形态 → 400 `PHP 版本不合法: <v>`;`type=main|slow`(缺省 `main`,其他值按 `main` 处理):`main` 读 `dataDir/php-fpm/<version>/php-fpm.log`,`slow` 读慢请求日志 `dataDir/php-fpm/<version>/slow.log`。
 
 ---
 
 ## Sites 站点
 
-Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` 恒为数组,`hotlink`/`accessCtl` 未设置为 `null`):
+Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` 恒为数组,`hotlink`/`accessCtl`/`waf` 未设置为 `null`):
 
 ```json
 {
@@ -995,6 +1027,7 @@ Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` �
   "remark": "生产站点",
   "runDir": "",
   "openBasedir": false,
+  "phpVersion": "",
   "indexDocs": [],
   "rewriteName": "",
   "rewriteCustom": "",
@@ -1002,6 +1035,7 @@ Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` �
   "proxyRules": [],
   "hotlink": null,
   "accessCtl": null,
+  "waf": null,
   "rawMode": false,
   "ownerId": 1,
   "ownerUsername": "admin",
@@ -1021,7 +1055,7 @@ Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` �
 - `shared`/`sharedPerms`(v0.7):当前用户为被共享者时 `shared=true` 且 `sharedPerms` 为其享有的权限(恒含 `view`);归属人/admin 行恒为 `false`/`[]`(非 null)。操作权限矩阵:PUT 与 enable/disable 需 `manage`(不足 → 403 `无权修改该站点`),DELETE 需 `delete`(不足 → 403 `无权删除该站点`);详见 [docs/api/website.md](api/website.md)
 - `type` 站点类型,取 `static` / `php` / `node` / `go` / `python` / `java` / `docker` / `proxy` / `binary`(前端建站弹窗的 9 个分类 tab)
 - `mode` 由服务端按 `type` 推导存储(`static`/`php` → `static`,其余 7 种 → `proxy`),客户端传入的 `mode` 一律忽略;`php` 类型需已安装 PHP 运行环境(见下);`binary` 类型为 v0.10.1 新增——建站即建本地进程应用,Caddy 反代至 `127.0.0.1:<port>`,详见 [POST /sites](#post-apiv1sites) 与 [docs/api/website.md](api/website.md) 的 binary 站点一节
-- `php` 类型按 static 站点处理:`root` 缺省自动取 `<wwwroot>/<主域名>`、创建目录与占位 `index.php`(PHP 代码,输出含域名的占位页);Caddyfile 输出 `root` + `php_fastcgi <php-fpm 监听地址>` + `file_server`;创建/enable 后自动拉起 php-fpm
+- `php` 类型按 static 站点处理:`root` 缺省自动取 `<wwwroot>/<主域名>`、创建目录与占位 `index.php`(PHP 代码,输出含域名的占位页);Caddyfile 输出 `root` + `php_fastcgi unix/<socket>` + `file_server`;创建/enable 后自动拉起对应版本实例。**`phpVersion`(v0.16)**:PHP 站点版本(`major.minor`,如 `8.2`),建站缺省回填默认运行环境 minor(响应中 php 站点恒非空,其他类型恒空串);版本切换见 [PUT /sites/:id](#put-apiv1sitesid),实例机制见 [PHP-FPM](#php-fpmphp-站点运行时)
 - `upstreamAppId` 为 `number|null`,指向面板内应用;指向 docker 应用时生成 `reverse_proxy 127.0.0.1:<该应用第一个 host 端口>`,否则用 `upstream` 字符串原样
 - `httpsMode` 取 `auto`(自动证书)/`http`(仅 HTTP)/`manual`(自定义证书,提供 `certPath`/`keyPath`)
 - `remark` 备注,≤255 字符
@@ -1034,6 +1068,7 @@ Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` �
   - `proxyRules` 路径反代规则(≤20 条,每条 `{id,path,target,enabled}`):`path` 以 `/` 开头、长度>1(约定以 `*` 结尾做前缀匹配,如 `/api/*`),生成 `handle <path> { reverse_proxy <target> }`
   - `hotlink` 防盗链 `{enabled,allowEmpty,domains,exts}`:`enabled` 时 `domains` 1..20(逐项过域名校验,填裸域即可匹配子域 Referer)、`exts` 1..30(每项 `^[a-z0-9]{1,8}$`);生成 `@hotlink_ref` matcher(恒有)与 `@hotlink_absent`/`@hotlink_blank`(`allowEmpty=false` 时追加,拒绝空 Referer)
   - `accessCtl` 访问限制 `{mode,ips}`:`mode` ∈ `off`/`allow`/`deny`;非 `off` 时 `ips` 1..50(合法 IPv4/IPv6/CIDR),白名单(allow)生成 `not remote_ip` matcher、黑名单(deny)生成 `remote_ip` matcher,均以 `respond @acl_deny 403` 收尾
+  - `waf` WAF 站点级开关 `{enabled,mode}`(整体替换,nil=不修改):`mode` ∈ `detection`/`blocking`,携带非法值 → 400 `不支持的 WAF 模式: <值>`;全局 WAF 开启且定制 Caddy 插件可用时,`enabled=true` 的站点 conf 注入 `coraza_waf` 块(`SecRuleEngine` 按模式取 `On`/`DetectionOnly`,审计日志 `<DataDir>/caddy/waf/audit-site-<ID>.log`),主文件全局块追加 `order coraza_waf first`;插件不可用时降级不注入(站点照常服务)。详见 [docs/api/waf.md](api/waf.md)
 - `rawMode`(v0.8)配置文件手改标记:`PUT /sites/:id/config {content}` 置 `true`;`PUT /sites/:id`、enable/disable、`{reset:true}` 均会重新生成并覆盖站点 .conf 并复位 `false`
 - `rootView` 根目录在文件管理器中的用户视角路径(按请求用户换算:admin → 绝对路径同 `root`;归属人 → `/` + 相对自身牢笼根;被共享者 → `/@shared/<owner>/<目录名>`);空串 = 无可跳转目录(代理站无 `root` 或根目录不可达),前端「打开网站目录」按钮据此跳转 `/files?path=<rootView>`;详见 [docs/api/website.md](api/website.md)
 
@@ -1133,6 +1168,17 @@ static 类型创建时服务端会 `MkdirAll(root, 0o755)`;仅当目录为新建
 // 生成的地址块: http://:8080 { ... }
 ```
 
+php 类型(v0.16 起可携带 `phpVersion`;可空 = 默认运行环境 minor,建站时服务端回填):
+
+```json
+{
+  "domains": ["wp.example.com"],
+  "type": "php",
+  "phpVersion": "8.2",
+  "httpsMode": "auto"
+}
+```
+
 manual 证书请求(`httpsMode=manual` 时 `certPath`/`keyPath` 必填且文件须存在):
 
 ```json
@@ -1153,6 +1199,7 @@ manual 证书请求(`httpsMode=manual` 时 `certPath`/`keyPath` 必填且文件�
 | 400 | `必须指定域名` / `域名不合法: xx` / `域名重复: xx` / `域名已被站点 2 使用: xx` |
 | 400 | `必须指定站点类型` / `不支持的站点类型: xxx` / `备注不能超过 255 个字符` |
 | 400 | `PHP 运行环境未安装，请先在「运行环境」页安装 PHP`(`type=php` 且 PHP 运行环境未安装) |
+| 400 | `PHP 版本未安装: 9.9`(`type=php` 且 `phpVersion` 未命中任何 ready php 运行环境的 minor) / `仅 PHP 站点支持版本`(非 php 类型携带 `phpVersion`) |
 | 400 | `不支持的模式: xxx` / `static 模式必须指定 root` |
 | 400 | `proxy 模式必须且只能提供 upstreamAppId 或 upstream 其一` / `上游应用不存在: 99` |
 | 400 | `不支持的 httpsMode: xxx` / `manual 模式必须指定证书与私钥路径` / `证书文件不存在: /x.pem` / `私钥文件不存在: /y.pem` |
@@ -1170,7 +1217,7 @@ manual 证书请求(`httpsMode=manual` 时 `certPath`/`keyPath` 必填且文件�
 
 ### PUT /api/v1/sites/:id
 
-更新站点(需认证;归属人/admin,或含 `manage` 权限的被共享者,否则 403 `无权修改该站点`)。字段均可选,未提供不修改;`upstreamAppId` 显式传 `null` 表示清空(与未提供区分);v0.8 起配置面板字段同为可选指针,`nil` = 不修改(`hotlink`/`accessCtl` 为整体替换,传对象即整份覆盖)。`type` 不可变:携带 `type` 且与现值不同 → 400 `站点类型不可修改`(因此 `mode` 亦不可改);`remark`/`root`/`upstream` 等可改。校验规则同创建 + v0.8 面板字段校验(见模型字段说明);变更后重生成该站 .conf(validate 通过才落盘)并热加载,`rawMode` 复位 `false`。
+更新站点(需认证;归属人/admin,或含 `manage` 权限的被共享者,否则 403 `无权修改该站点`)。字段均可选,未提供不修改;`upstreamAppId` 显式传 `null` 表示清空(与未提供区分);v0.8 起配置面板字段同为可选指针,`nil` = 不修改(`hotlink`/`accessCtl`/`waf` 为整体替换,传对象即整份覆盖)。`type` 不可变:携带 `type` 且与现值不同 → 400 `站点类型不可修改`(因此 `mode` 亦不可改);`remark`/`root`/`upstream` 等可改。**`phpVersion`(v0.16)**:`nil` = 不修改;仅 `type=php` 站点可携带,非 php 站点携带 → 400 `仅 PHP 站点支持版本`;值须命中某 ready php 运行环境的 minor,否则 400 `PHP 版本未安装: <值>`;切换成功后重生成该站 .conf(`php_fastcgi` 指向新版本实例 socket)并热加载,异步拉起新版本实例。校验规则同创建 + v0.8 面板字段校验(见模型字段说明);变更后重生成该站 .conf(validate 通过才落盘)并热加载,`rawMode` 复位 `false`。
 
 binary 站点(v0.10.1):`command`/`workDir`/`port` **不在更新契约中,创建后不可修改**;`upstreamAppId`/`upstream` 沿用现有字段可改,但 binary 站点校验要求二者同时携带(清空其一 → 400 `binary 站点必须同时携带 upstreamAppId 与 upstream`)。
 
@@ -1185,14 +1232,19 @@ binary 站点(v0.10.1):`command`/`workDir`/`port` **不在更新契约中,创建
   "redirects":  [{ "id": 1, "type": "host", "from": "www.example.com", "to": "https://example.com", "code": 301, "enabled": true }],
   "proxyRules": [{ "id": 1, "path": "/api/*", "target": "127.0.0.1:3000", "enabled": true }],
   "hotlink":   { "enabled": true, "allowEmpty": false, "domains": ["example.com"], "exts": ["jpg", "png"] },
-  "accessCtl": { "mode": "deny", "ips": ["1.2.3.4", "10.0.0.0/8"] }
+  "accessCtl": { "mode": "deny", "ips": ["1.2.3.4", "10.0.0.0/8"] },
+  "waf":       { "enabled": true, "mode": "blocking" }
 }
+// 请求(v0.16 切换 PHP 版本)
+{ "phpVersion": "8.2" }
 // 200(返回完整 Site,含全部新字段)
-{ "code": 0, "message": "success", "data": { "id": 1, "upstream": "127.0.0.1:9090", "remark": "新备注", "runDir": "public", "...": "..." } }
+{ "code": 0, "message": "success", "data": { "id": 1, "upstream": "127.0.0.1:9090", "remark": "新备注", "runDir": "public", "phpVersion": "", "...": "..." } }
 // 400 撞其他站点域名
 { "code": 400, "message": "域名已被站点 2 使用: new.example.com", "data": null }
 // 400 修改类型
 { "code": 400, "message": "站点类型不可修改", "data": null }
+// 400 非法 PHP 版本
+{ "code": 400, "message": "PHP 版本未安装: 9.9", "data": null }
 // 403 共享权限不足
 { "code": 403, "message": "无权修改该站点", "data": null }
 ```
@@ -1211,6 +1263,7 @@ v0.8 面板字段校验 400(部分):
 | `路径代理规则最多 20 条` / `路径代理规则必须以 / 开头且长度大于 1: xx` / `路径代理目标不能为空` |
 | `防盗链域名数量须在 1..20 之间` / `防盗链域名不合法: xx` / `防盗链后缀数量须在 1..30 之间` / `防盗链后缀不合法: xx` |
 | `不支持的访问限制模式: xx` / `IP 列表数量须在 1..50 之间` / `IP 或 CIDR 不合法: xx` |
+| `不支持的 WAF 模式: xx` |
 
 caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`(不落盘,站点数据已保存)。
 
@@ -1444,8 +1497,8 @@ AuditLog 模型:
 }
 ```
 
-- `action` 命名 `<模块>.<动作>`:app.create / app.update / app.delete / app.start / app.stop / app.restart / site.create / site.update / site.config(v0.8) / site.delete / site.enable / site.disable / runtime.install / runtime.uninstall / runtime.default / runtime.unlink / runtime.dependencies / runtime.phpExtInstall / runtime.phpExtInstallPecl / runtime.phpExtUninstall / container.start|stop|restart|remove / caddy.install / caddy.start|stop|restart / phpfpm.start|stop|restart / user.create / user.update / user.delete / auth.password,另含六模块:file.*(list 除外按各写操作)、cron.create|update|delete|run|enable、db.server.* / db.database.* / db.user.* / db.grant / db.revoke / db.query、firewall.enable|rule.add|rule.delete、terminal.open、store.install,系统软件商店:sysstore.install|uninstall|service,以及共享(v0.7):share.grant / share.update / share.revoke;表级管理(v0.8):db.table.view / db.rows.insert|update|delete / db.export / db.import、pg.table.view / pg.rows.insert|update|delete / pg.export / pg.import、sqlite.file.table.view / sqlite.file.rows.insert|update|delete / sqlite.file.export / sqlite.file.import;系统进程(v0.15):process.kill
-- `targetType` 取 `app`/`site`/`runtime`/`container`/`component`/`user`/`file`/`cron`/`db`/`firewall`/`terminal`/`sysapp`/`share`/`process`;`targetId` 可为 `null`(六模块与共享多无库表 id,以 `targetName` 为主);`targetName` 为人读名称(应用名/主域名/用户名等;共享形如 `site:example.com → bob(view,manage)`);`detail` 为补充摘要(≤255 字符,如错误信息)
+- `action` 命名 `<模块>.<动作>`:app.create / app.update / app.delete / app.start / app.stop / app.restart / site.create / site.update / site.config(v0.8) / site.delete / site.enable / site.disable / runtime.install / runtime.uninstall / runtime.default / runtime.unlink / runtime.dependencies / runtime.phpExtInstall / runtime.phpExtInstallPecl / runtime.phpExtUninstall / container.start|stop|restart|remove / caddy.install / caddy.start|stop|restart / phpfpm.start|stop|restart / user.create / user.update / user.delete / auth.password,另含六模块:file.*(list 除外按各写操作)、cron.create|update|delete|run|enable、db.server.* / db.database.* / db.user.* / db.grant / db.revoke / db.query、firewall.enable|rule.add|rule.delete、terminal.open、store.install,系统软件商店:sysstore.install|uninstall|service,以及共享(v0.7):share.grant / share.update / share.revoke;WAF:waf.config.update / waf.events.clear / waf.site.set(P1.5 站点防护批量设置,每个 updated 站点一条);表级管理(v0.8):db.table.view / db.rows.insert|update|delete / db.export / db.import、pg.table.view / pg.rows.insert|update|delete / pg.export / pg.import、sqlite.file.table.view / sqlite.file.rows.insert|update|delete / sqlite.file.export / sqlite.file.import;系统进程(v0.15):process.kill;商店目录与源管理(v0.17+):store.app.create|update|delete、store.source.create|delete|sync
+- `targetType` 取 `app`/`site`/`runtime`/`container`/`component`/`user`/`file`/`cron`/`db`/`firewall`/`waf`/`terminal`/`sysapp`/`share`/`process`/`store`;`targetId` 可为 `null`(六模块与共享多无库表 id,以 `targetName` 为主);`targetName` 为人读名称(应用名/主域名/用户名等;共享形如 `site:example.com → bob(view,manage)`);`detail` 为补充摘要(≤255 字符,如错误信息)
 - 全部写操作成功后落库(失败操作不记录)
 
 ### GET /api/v1/logs?page=1&pageSize=20&userId=&action=
@@ -1507,7 +1560,10 @@ AuditLog 模型:
 | MySQL 管理 | `/api/v1/db` | [docs/api/database.md](api/database.md) |
 | 终端(WebSocket) | `/api/v1/terminal/ws` | [docs/api/terminal.md](api/terminal.md) |
 | 防火墙 | `/api/v1/firewall` | [docs/api/firewall.md](api/firewall.md) |
+| WAF 攻击防护 | `/api/v1/waf` | [docs/api/waf.md](api/waf.md) |
 | 软件商店 | `/api/v1/store` | [docs/api/store.md](api/store.md) |
+| 软件商店目录管理(v0.17,admin-only) | `/api/v1/admin/store` | [docs/api/store.md](api/store.md) |
+| 应用源·1Panel 仓库导入(admin-only) | `/api/v1/admin/store/sources` | [docs/api/store.md](api/store.md) |
 | 系统软件商店 | `/api/v1/sysstore` | [docs/api/sysstore.md](api/sysstore.md) |
 | 资源共享(v0.7) | `/api/v1/shares` | [docs/api/shares.md](api/shares.md) |
 | 站点共享变更(v0.7) | `/api/v1/sites` | [docs/api/website.md](api/website.md) |
@@ -1532,7 +1588,8 @@ AuditLog 模型:
 - **MySQL `/db`**(读写分离):`GET /db/servers`、`GET|POST /db/servers/:id/databases`、`DELETE /db/servers/:id/databases/:name` 所有登录用户;普通用户建库实际库名自动加 `<username>_` 前缀,仅见/仅可删自己名下的库(跨用户 → 404)。服务器 CRUD/测试、`users`/`grants`/`query`(SQL 控制台)维持 **admin-only**
 - **终端 `/terminal/ws`**(所有登录用户):普通用户会话工作目录 = `<wwwroot>/<username>`;注意面板以单一系统用户运行,终端即该用户完整权限,非安全隔离边界
 - **防火墙 `/firewall`**:`GET /firewall/status` 所有登录用户(只读);`POST /firewall/enable` 与规则增删 **admin-only**
-- 软件商店 `/store`:`GET /store/apps`、`GET /store/apps/:id` 所有登录用户可读;`POST /store/install` 归当前用户(安装出的应用带归属);`installed` 状态按当前用户名下应用计算(普通用户只见自己装过哪些,admin 见全部)。数据库类应用(mysql/mariadb/postgresql/redis/memcached/mongodb)已迁移至系统软件商店原生安装,Docker 目录不再包含
+- **WAF `/waf`**(见 [docs/api/waf.md](api/waf.md)):`GET /waf/status`、`GET /waf/config`、`GET /waf/events`、`GET /waf/stats`、`GET /waf/sites`(P1.5 站点防护集中列表,按站点归属/共享过滤)所有登录用户;`PUT /waf/config` 与 `DELETE /waf/events` **admin-only**;`PUT /waf/sites`(P1.5 批量设置站点 WAF)登录即可、逐站校验 manage 权限
+- 软件商店 `/store`:`GET /store/apps`、`GET /store/apps/:id` 所有登录用户可读;`POST /store/install` 归当前用户(安装出的应用带归属);`installed` 状态按当前用户名下应用计算(普通用户只见自己装过哪些,admin 见全部)。v0.17 起目录存 DB 并动态管理:管理员经 `/admin/store/apps` 增删改条目、经 `/admin/store/sources` 配置应用源从 1Panel 格式仓库同步导入(均 admin-only,同步为 `store_sync` 异步任务),`GET /store/assets/:file` 为公开 logo 资源路由,详见 [docs/api/store.md](api/store.md)。数据库类应用(mysql/mariadb/postgresql/redis/memcached/mongodb)已迁移至系统软件商店原生安装,Docker 目录不再包含
 - 系统软件商店 `/sysstore`(见 [docs/api/sysstore.md](api/sysstore.md)):读接口(capability/apps)所有登录用户可读;写接口(install/uninstall/service)**admin-only**(原生安装全机共用,属系统级变更)
 
 角色权限(v0.7 增补,资源共享):
@@ -1551,4 +1608,4 @@ AuditLog 模型:
 | `LITEPANEL_WWWROOT` | `<LITEPANEL_DATA_DIR>/wwwroot` | 静态站点默认根目录基址(static 站点 `root` 缺省取 `<wwwroot>/<主域名>`,`GET /api/v1/sites/options` 返回该值) |
 | `LITEPANEL_CADDY_HTTP_PORT` | `80` | Caddy HTTP 监听端口(与默认不同时生成全局块) |
 | `LITEPANEL_CADDY_HTTPS_PORT` | `443` | Caddy HTTPS 监听端口(与默认不同时生成全局块) |
-| `LITEPANEL_PHP_FPM_ADDR` | `127.0.0.1:9000` | php-fpm FastCGI 监听地址(Caddyfile `php_fastcgi` 指向该地址) |
+| `LITEPANEL_PHP_FPM_ADDR` | — | **已废弃**(v0.16 php-fpm 多实例改用 unix socket,`dataDir/php-fpm/<minor>/fpm.sock`;设置该变量不再生效) |

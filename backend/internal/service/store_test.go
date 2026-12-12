@@ -49,6 +49,37 @@ func storeErrCode(t *testing.T, err error) int {
 	return he.Code
 }
 
+// TestStoreCatalogMetadata 19 个内置应用的真实元数据(logo/website/github/document/minConfig)
+// 均非空,website/github/document 为 http(s) 地址,minConfig ≤191 字符。
+func TestStoreCatalogMetadata(t *testing.T) {
+	cat, err := storeLoadCatalog()
+	if err != nil {
+		t.Fatalf("加载 catalog.json 失败: %v", err)
+	}
+	if len(cat.Apps) != 19 {
+		t.Fatalf("内置目录应恰好 19 个应用: %d", len(cat.Apps))
+	}
+	for i := range cat.Apps {
+		def := &cat.Apps[i]
+		if def.Logo == "" || def.Website == "" || def.Github == "" || def.Document == "" || def.MinConfig == "" {
+			t.Errorf("%s: 元数据不完整(logo=%q website=%q github=%q document=%q minConfig=%q)",
+				def.ID, def.Logo, def.Website, def.Github, def.Document, def.MinConfig)
+		}
+		for name, link := range map[string]string{
+			"website":  def.Website,
+			"github":   def.Github,
+			"document": def.Document,
+		} {
+			if link != "" && !strings.HasPrefix(link, "http://") && !strings.HasPrefix(link, "https://") {
+				t.Errorf("%s: %s 非 http(s) 地址: %q", def.ID, name, link)
+			}
+		}
+		if got := len([]rune(def.MinConfig)); got > 191 {
+			t.Errorf("%s: minConfig 超 191 字符: %d", def.ID, got)
+		}
+	}
+}
+
 func TestStoreCatalogEmbedded(t *testing.T) {
 	cat, err := storeLoadCatalog()
 	if err != nil {

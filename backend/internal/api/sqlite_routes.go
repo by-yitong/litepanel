@@ -9,8 +9,8 @@ import (
 )
 
 // RegisterSqliteRoutes 注册 /api/v1/db/sqlite 路由(v0.8 多类型数据库管理)。
-func RegisterSqliteRoutes(authed *gin.RouterGroup, svc *service.SqliteService, audit *service.AuditService) {
-	h := &sqliteHandler{svc: svc, audit: audit}
+func RegisterSqliteRoutes(authed *gin.RouterGroup, svc *service.SqliteService, trash *service.TrashService, audit *service.AuditService) {
+	h := &sqliteHandler{svc: svc, trash: trash, audit: audit}
 	g := authed.Group("/db/sqlite")
 	g.GET("/files", h.listFiles)
 	g.POST("/files", h.createFile)
@@ -23,6 +23,7 @@ func RegisterSqliteRoutes(authed *gin.RouterGroup, svc *service.SqliteService, a
 // sqliteHandler sqlite 模块 handler(方法不与包级函数冲突)。
 type sqliteHandler struct {
 	svc   *service.SqliteService
+	trash *service.TrashService // 删库入回收站编排(permanent 缺省 false)
 	audit *service.AuditService
 }
 
@@ -71,6 +72,7 @@ func (h *sqliteHandler) createFile(c *gin.Context) {
 	ok(c, created)
 }
 
+// deleteFile 删库:permanent=1 维持直删;缺省把 <name>.db 及伴生 -wal/-shm 移入回收站。
 func (h *sqliteHandler) deleteFile(c *gin.Context) {
 	id, valid := paramID(c)
 	if !valid {
@@ -82,7 +84,16 @@ func (h *sqliteHandler) deleteFile(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
-	if err := h.svc.DeleteFile(viewer, id); err != nil {
+	if queryFlag(c, "permanent") {
+		if err := h.svc.DeleteFile(viewer, id); err != nil {
+			respondErr(c, err)
+			return
+		}
+		h.record(c, "sqlite.file.delete", rec.Name, "永久删除")
+		ok(c, gin.H{"ok": true})
+		return
+	}
+	if err := h.trash.DropSqliteToTrash(viewer, id); err != nil {
 		respondErr(c, err)
 		return
 	}

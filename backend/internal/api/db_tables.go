@@ -24,6 +24,7 @@ func RegisterDbTablesMysql(authed *gin.RouterGroup, svc *service.DatabaseService
 	g.GET("/:id/databases/:name/tables/:table", h.tableStructure)
 	g.DELETE("/:id/databases/:name/tables/:table", h.dropTable)
 	g.GET("/:id/databases/:name/tables/:table/rows", h.tableRows)
+	g.POST("/:id/databases/:name/tables/:table/query", h.tableQuery)
 	g.POST("/:id/databases/:name/tables/:table/truncate", h.truncateTable)
 	g.POST("/:id/databases/:name/rows", h.insertRow)
 	g.PUT("/:id/databases/:name/rows", h.updateRow)
@@ -41,6 +42,7 @@ func RegisterDbTablesPg(authed *gin.RouterGroup, svc *service.PgService, audit *
 	g.GET("/:id/databases/:name/tables/:table", h.tableStructure)
 	g.DELETE("/:id/databases/:name/tables/:table", h.dropTable)
 	g.GET("/:id/databases/:name/tables/:table/rows", h.tableRows)
+	g.POST("/:id/databases/:name/tables/:table/query", h.tableQuery)
 	g.POST("/:id/databases/:name/tables/:table/truncate", h.truncateTable)
 	g.POST("/:id/databases/:name/rows", h.insertRow)
 	g.PUT("/:id/databases/:name/rows", h.updateRow)
@@ -222,6 +224,26 @@ func (h *dbTablesHandler) tableRows(c *gin.Context) {
 	}
 	h.record(c, "db.table.view", name+"."+table, "")
 	ok(c, page)
+}
+
+// tableQuery 可视化条件查询:返回实际执行的数据查询 SQL(供复制)与分页结果,审计沿数据查看。
+func (h *dbTablesHandler) tableQuery(c *gin.Context) {
+	id, valid := paramID(c)
+	if !valid {
+		return
+	}
+	var req service.DbQueryRequest
+	if !bindJSON(c, &req) {
+		return
+	}
+	name, table := c.Param("name"), c.Param("table")
+	res, err := h.svc.QueryTableFor(c.Request.Context(), viewerFrom(c), id, name, table, &req)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	h.record(c, "db.table.view", name+"."+table, "")
+	ok(c, res)
 }
 
 func (h *dbTablesHandler) insertRow(c *gin.Context) {
@@ -426,6 +448,26 @@ func (h *pgTablesHandler) tableRows(c *gin.Context) {
 	}
 	h.record(c, "pg.table.view", name+"."+table, "")
 	ok(c, page)
+}
+
+// tableQuery 可视化条件查询:返回实际执行的数据查询 SQL(供复制)与分页结果,审计沿数据查看。
+func (h *pgTablesHandler) tableQuery(c *gin.Context) {
+	id, valid := paramID(c)
+	if !valid {
+		return
+	}
+	var req service.DbQueryRequest
+	if !bindJSON(c, &req) {
+		return
+	}
+	name, table := c.Param("name"), c.Param("table")
+	res, err := h.svc.QueryTableFor(c.Request.Context(), viewerFrom(c), id, name, table, &req)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	h.record(c, "pg.table.view", name+"."+table, "")
+	ok(c, res)
 }
 
 func (h *pgTablesHandler) insertRow(c *gin.Context) {

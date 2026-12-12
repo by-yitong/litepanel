@@ -19,6 +19,7 @@ import (
 // filesHandlers 文件管理器 handler 集合(方法挂在类型上,不污染包级命名空间)。
 type filesHandlers struct {
 	svc     *service.FilesService
+	trash   *service.TrashService // 回收站:permanent=false 的删除入站
 	audit   *service.AuditService
 	website *service.WebsiteService
 }
@@ -28,19 +29,25 @@ func (h *filesHandlers) record(c *gin.Context, action, targetName string) {
 	h.audit.Record(viewerFrom(c), action, "file", nil, targetName, "")
 }
 
-// jail 当前请求的路径牢笼;admin 返回 (nil, true) 表示不限制。失败时已写响应。
-// v0.7:普通用户的牢笼额外挂载被共享给自己的静态站点目录(/@shared/<owner>/<目录名>)。
+// jail 当前请求的路径牢笼;admin 返回 (nil, true) 表示不限制。
 func (h *filesHandlers) jail(c *gin.Context) (*service.FilesJail, bool) {
+	return filesJailFor(c, h.website)
+}
+
+// filesJailFor 构建当前请求的路径牢笼;admin 返回 (nil, true) 表示不限制。失败时已写响应。
+// v0.7:普通用户的牢笼额外挂载被共享给自己的静态站点目录(/@shared/<owner>/<目录名>)。
+// 回收站恢复路由同样使用(文件恢复的原路径 jail 校验)。
+func filesJailFor(c *gin.Context, website *service.WebsiteService) (*service.FilesJail, bool) {
 	viewer := viewerFrom(c)
 	if viewer.IsAdmin {
 		return nil, true
 	}
-	jail, err := service.NewFilesJail(h.website.WWWRootBase(viewer))
+	jail, err := service.NewFilesJail(website.WWWRootBase(viewer))
 	if err != nil {
 		respondErr(c, err)
 		return nil, false
 	}
-	for _, m := range h.website.SharedSiteMounts(viewer) {
+	for _, m := range website.SharedSiteMounts(viewer) {
 		jail.Mount(m.Prefix, m.Root, m.Writable)
 	}
 	return jail, true
@@ -122,6 +129,12 @@ type filesPathsRequest struct {
 	Paths []string `json:"paths"`
 }
 
+// filesDeleteRequest 删除请求:permanent=true 跳过回收站直删(缺省 false 入回收站)。
+type filesDeleteRequest struct {
+	Paths     []string `json:"paths"`
+	Permanent bool     `json:"permanent"`
+}
+
 type filesChmodRequest struct {
 	Paths []string `json:"paths"`
 	Mode  string   `json:"mode"`
@@ -138,8 +151,8 @@ type filesExtractRequest struct {
 }
 
 // RegisterFilesRoutes 在已认证组 g 上注册文件管理器全部路由(v0.6 开放,写操作记审计)。
-func RegisterFilesRoutes(g *gin.RouterGroup, svc *service.FilesService, audit *service.AuditService, website *service.WebsiteService) {
-	h := &filesHandlers{svc: svc, audit: audit, website: website}
+func RegisterFilesRoutes(g *gin.RouterGroup, svc *service.FilesService, trash *service.TrashService, audit *service.AuditService, website *service.WebsiteService) {
+	h := &filesHandlers{svc: svc, trash: trash, audit: audit, website: website}
 	fg := g.Group("/files")
 	fg.GET("/list", h.filesList)
 	fg.GET("/content", h.filesReadContent)
@@ -356,7 +369,7 @@ func (h *filesHandlers) filesDelete(c *gin.Context) {
 	if !ready {
 		return
 	}
-	var req filesPathsRequest
+	var req filesDeleteRequest
 	if !bindJSON(c, &req) {
 		return
 	}
@@ -367,9 +380,24 @@ func (h *filesHandlers) filesDelete(c *gin.Context) {
 	if !filesRequireWritable(c, jail, req.Paths...) {
 		return
 	}
-	if err := h.svc.Delete(paths); err != nil {
-		respondErr(c, err)
+	if req.Permanent {
+		// 永久删除:跳过回收站,维持直删
+		if err := h.svc.Delete(paths); err != nil {
+			respondErr(c, err)
+			return
+		}
+		h.audit.Record(viewerFrom(c), "files.delete", "file", nil, strings.Join(req.Paths, ", "), "永久删除")
+		ok(c, gin.H{"ok": true})
 		return
+	}
+	// 默认入回收站:逐条移入,遇错立即返回(已入站条目不回滚)
+	viewer := viewerFrom(c)
+	for i := range paths {
+		// req.Paths[i] 为删除时的用户视角路径(admin 即绝对路径),入站固化为 origPathView
+		if err := h.trash.AddFile(viewer, paths[i], req.Paths[i]); err != nil {
+			respondErr(c, err)
+			return
+		}
 	}
 	h.record(c, "files.delete", strings.Join(req.Paths, ", "))
 	ok(c, gin.H{"ok": true})

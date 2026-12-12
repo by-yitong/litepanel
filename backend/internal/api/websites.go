@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -23,12 +25,21 @@ func (s *Server) websiteStatus(c *gin.Context) {
 }
 
 func (s *Server) websiteInstall(c *gin.Context) {
-	task, err := s.Panel.Websites.Install(viewerFrom(c))
+	// body 可选(缺省 standard):空 body 的 EOF 不算错误,其余解析失败 400
+	var req websiteInstallRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		fail(c, http.StatusBadRequest, "请求参数错误: "+err.Error())
+		return
+	}
+	if req.Variant == "" {
+		req.Variant = service.CaddyVariantStandard
+	}
+	task, err := s.Panel.Websites.Install(viewerFrom(c), req.Variant)
 	if err != nil {
 		respondErr(c, err)
 		return
 	}
-	s.audit(c, "caddy.install", "component", nil, "caddy", "")
+	s.audit(c, "caddy.install", "component", nil, "caddy", "variant="+req.Variant)
 	ok(c, gin.H{"taskId": task.ID})
 }
 
@@ -66,34 +77,48 @@ func (s *Server) websiteConfig(c *gin.Context) {
 	ok(c, gin.H{"content": content})
 }
 
-// ---------- PHP-FPM(php 站点运行时)----------
+// ---------- PHP-FPM(php 站点运行时,v0.16 多实例)----------
 
-// phpFPMStatus data 平铺返回 php-fpm 状态(不嵌套)。
+// phpFPMStatus data 为数组:每个已装(ready php 运行环境)minor 一个实例状态。
 func (s *Server) phpFPMStatus(c *gin.Context) {
-	ok(c, s.Panel.PHPFPM.Status())
+	ok(c, s.Panel.PHPFPM.StatusAll())
 }
 
+// phpFPMOperate 实例生命周期操作;version(minor)必填,缺失或非法 → 400。
 func (s *Server) phpFPMOperate(c *gin.Context) {
-	var req websiteOperationRequest
+	var req phpFPMOperateRequest
 	if !bindJSON(c, &req) {
 		return
 	}
-	if err := s.Panel.PHPFPM.Operate(req.Operation); err != nil {
+	if !service.ValidMinor(req.Version) {
+		fail(c, http.StatusBadRequest, "PHP 版本不合法: "+req.Version)
+		return
+	}
+	if err := s.Panel.PHPFPM.Operate(req.Version, req.Operation); err != nil {
 		respondErr(c, err)
 		return
 	}
 	if req.Operation == "start" || req.Operation == "stop" || req.Operation == "restart" {
-		s.audit(c, "phpfpm."+req.Operation, "component", nil, "php-fpm", "")
+		s.audit(c, "phpfpm."+req.Operation, "component", nil, req.Version, "")
 	}
 	ok(c, gin.H{"ok": true})
 }
 
-// phpFPMLogs php-fpm 日志:type=main|slow(缺省 main;其他值按 main 处理),
-// slow 对应 dataDir/php-fpm/slow.log(慢请求日志)。
+// phpFPMLogs php-fpm 日志:version(minor)必填;type=main|slow(缺省 main;其他值按 main 处理),
+// main 读 dataDir/php-fpm/<version>/php-fpm.log,slow 读慢请求日志 slow.log。
 func (s *Server) phpFPMLogs(c *gin.Context) {
-	path := s.Panel.PHPFPM.LogPath()
+	version := c.Query("version")
+	if version == "" {
+		fail(c, http.StatusBadRequest, "必须指定 version")
+		return
+	}
+	if !service.ValidMinor(version) {
+		fail(c, http.StatusBadRequest, "PHP 版本不合法: "+version)
+		return
+	}
+	path := s.Panel.PHPFPM.LogPath(version)
 	if c.Query("type") == "slow" {
-		path = s.Panel.PHPFPM.SlowLogPath()
+		path = s.Panel.PHPFPM.SlowLogPath(version)
 	}
 	tail := queryTail(c)
 	if queryFollow(c) {
@@ -143,6 +168,9 @@ func (s *Server) createSite(c *gin.Context) {
 	}
 	if req.Upstream != nil {
 		site.Upstream = *req.Upstream
+	}
+	if req.PHPVersion != nil {
+		site.PHPVersion = *req.PHPVersion
 	}
 	if req.Root != nil {
 		site.Root = *req.Root
@@ -455,6 +483,7 @@ func (s *Server) updateSite(c *gin.Context) {
 		Enabled:       req.Enabled,
 		RunDir:        req.RunDir,
 		OpenBasedir:   req.OpenBasedir,
+		PHPVersion:    req.PHPVersion,
 		IndexDocs:     req.IndexDocs,
 		RewriteName:   req.RewriteName,
 		RewriteCustom: req.RewriteCustom,
@@ -462,6 +491,7 @@ func (s *Server) updateSite(c *gin.Context) {
 		ProxyRules:    req.ProxyRules,
 		Hotlink:       req.Hotlink,
 		AccessCtl:     req.AccessCtl,
+		Waf:           req.Waf,
 	})
 	if err != nil {
 		respondErr(c, err)

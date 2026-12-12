@@ -44,6 +44,7 @@ import type { EditorSession } from '../components/files/FileEditorModal'
 import { FileEntryRow, type FileRowAction } from '../components/files/FileEntryRow'
 import { FilePathDialog } from '../components/files/FilePathDialog'
 import { SearchResultsTable } from '../components/files/SearchResultsTable'
+import { TrashDialog } from '../components/trash/TrashDialog'
 import {
   baseName,
   breadcrumbs,
@@ -56,7 +57,7 @@ import {
 import { Button, IconButton } from '../components/ui/Button'
 import { Card, CardHeader } from '../components/ui/Card'
 import { Checkbox } from '../components/ui/Checkbox'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { DeleteToTrashDialog } from '../components/ui/DeleteToTrashDialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { SkeletonRows } from '../components/ui/Skeleton'
@@ -189,6 +190,8 @@ export default function FilesPage() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [deleteTarget, setDeleteTarget] = useState<string[] | null>(null)
+  /** 回收站弹窗(右上角入口) */
+  const [trashOpen, setTrashOpen] = useState(false)
   /** 编辑器会话(多 tab 路径态);null = 编辑器关闭(内容不挂载) */
   const [session, setSession] = useState<EditorSession | null>(null)
   const [pathDialog, setPathDialog] = useState<PathDialog | null>(null)
@@ -199,6 +202,10 @@ export default function FilesPage() {
     symbol: string | null
   } | null>(null)
   const uploadInputRef = useRef<HTMLInputElement>(null)
+
+  /** 回收站弹窗开合(稳定引用,供头部按钮与弹窗 onClose 共用) */
+  const openTrash = useCallback(() => setTrashOpen(true), [])
+  const closeTrash = useCallback(() => setTrashOpen(false), [])
 
   // 拖拽上传:深度计数防止子元素进出闪烁(dragenter++/dragleave--,归零关)
   const dragDepth = useRef(0)
@@ -288,7 +295,7 @@ export default function FilesPage() {
     onError: (err) => toast(errText(err, '移动失败'), 'error'),
   })
   const removeMutation = useMutation({
-    mutationFn: (paths: string[]) => filesApi.remove(paths),
+    mutationFn: (v: { paths: string[]; permanent: boolean }) => filesApi.remove(v.paths, v.permanent),
     onSuccess: () => {
       invalidateLists()
       setSelected(new Set())
@@ -587,9 +594,16 @@ export default function FilesPage() {
 
   return (
     <div className="space-y-4">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">文件</h1>
-        <p className="mt-1 text-sm text-slate-500">浏览、上传、编辑服务器文件,支持压缩与批量操作</p>
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">文件</h1>
+          <p className="mt-1 text-sm text-slate-500">浏览、上传、编辑服务器文件,支持压缩与批量操作</p>
+        </div>
+        {/* 回收站入口:弹出共用回收站面板(默认文件 Tab),恢复成功会自动刷新当前目录列表 */}
+        <Button size="sm" variant="secondary" className="shrink-0" onClick={openTrash}>
+          <Trash2 className="size-3.5" />
+          回收站
+        </Button>
       </header>
 
       {/* 共享目录入口(v0.7):仅被共享且带挂载前缀的站点渲染,点击进入对应目录 */}
@@ -1012,24 +1026,25 @@ export default function FilesPage() {
         />
       ) : null}
 
-      {/* 删除确认(单项 / 批量) */}
-      <ConfirmDialog
+      {/* 删除确认(单项 / 批量;默认移入回收站,勾选可永久删除) */}
+      <DeleteToTrashDialog
         open={deleteTarget !== null}
         title={
           deleteTarget !== null && deleteTarget.length === 1
             ? `删除「${baseName(deleteTarget[0])}」`
             : `删除 ${deleteTarget?.length ?? 0} 项`
         }
-        description="将递归删除所选文件与目录(含目录内全部内容),不可恢复。"
-        confirmText="确认删除"
-        danger
+        description="将所选文件与目录移入回收站,可在回收站恢复;到期未恢复将自动彻底删除。"
+        permanentWarning="将递归删除所选文件与目录(含目录内全部内容),立即生效且不可恢复。"
         loading={removeMutation.isPending}
-        onConfirm={() => {
-          if (deleteTarget) removeMutation.mutate(deleteTarget)
-          setDeleteTarget(null)
+        onConfirm={(permanent) => {
+          if (deleteTarget) removeMutation.mutate({ paths: deleteTarget, permanent })
         }}
         onClose={() => setDeleteTarget(null)}
       />
+
+      {/* 回收站弹窗(恢复成功经 filesQk.allLists 失效自动刷新目录) */}
+      <TrashDialog open={trashOpen} onClose={closeTrash} />
     </div>
   )
 }

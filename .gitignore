@@ -1,6 +1,7 @@
 # ---- 本地工具 / 会话 ----
 .zcode/
 .hallmark/
+.video_agent/
 
 # ---- 运行时数据(含 SQLite 库与用户站点数据,勿入库)----
 data/
@@ -8,6 +9,7 @@ backend/data/
 
 # ---- Go 后端 ----
 backend/litepanel-linux
+backend/caddy-linux
 backend/internal/web/dist/
 backend/litepanel
 *.exe
@@ -21,6 +23,7 @@ frontend/dist/
 
 # ---- Flutter 移动端 ----
 mobile/build/
+mobile/android/build/
 mobile/.dart_tool/
 mobile/android/.gradle/
 mobile/.flutter-plugins*

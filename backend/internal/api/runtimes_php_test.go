@@ -87,12 +87,15 @@ func TestRuntimePHPEndpoints(t *testing.T) {
 		t.Fatalf("ini 应落盘: %q err=%v", content, err)
 	}
 
-	// GET fpm-config:缺失时按引导模板落盘
+	// GET fpm-config:缺失时按引导模板落盘(v0.16:path 为该 runtime minor 实例的 conf)
 	resp = e.do(t, http.MethodGet, fmt.Sprintf("/api/v1/runtimes/%d/php/fpm-config", rt.ID), nil, e.token)
 	body = expectEnvelope(t, resp, 200)
 	data = body["data"].(map[string]any)
 	raw, _ := data["raw"].(string)
 	if !strings.Contains(raw, "slowlog =") || !strings.Contains(raw, "request_slowlog_timeout = 3") {
 		t.Fatalf("fpm-config 引导模板应含慢日志配置: %q", raw)
+	}
+	if path, _ := data["path"].(string); !strings.HasSuffix(path, filepath.Join("php-fpm", "8.4", "php-fpm.conf")) {
+		t.Fatalf("fpm-config path 应为 8.4 实例 conf: %v", data["path"])
 	}
 }

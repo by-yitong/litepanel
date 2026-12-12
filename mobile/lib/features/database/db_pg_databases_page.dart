@@ -140,38 +140,64 @@ class _PgDatabasesPageState extends ConsumerState<PgDatabasesPage> {
     _load();
   }
 
-  /// 删库:DELETE /db/pg/servers/:id/databases/:name(连专属角色一并删除);输入库名确认。
+  /// 删库:默认移入回收站(DELETE /db/pg/servers/:id/databases/:name,可在回收站恢复);
+  /// 「永久删除」保留输库名确认,DELETE ...?permanent=1(连专属角色一并删除,不可恢复)。
   Future<void> _deleteDb(PgDatabase db) async {
-    final nameCtrl = TextEditingController();
-    var ok = false;
-    await FormSheet.show(
+    final choice = await RecycleDeleteSheet.show(
       context,
       title: '删除数据库「${db.name}」',
-      submitLabel: '确认删除',
-      children: [
-        Text(
-          '将执行 DROP DATABASE ${db.name}(专属账号一并删除),数据不可恢复;请输入完整库名以确认。',
-          style: TextStyle(fontSize: 13, color: context.panel.error),
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: nameCtrl,
-          style: monoStyle(fontSize: 13.5, color: context.panel.textPrimary),
-          decoration: InputDecoration(hintText: '输入「${db.name}」确认'),
-          validator: (v) => (v == db.name) ? null : '输入与库名不一致',
-        ),
-      ],
-      onSubmit: () async {
-        await ref
-            .read(apiClientProvider)
-            .delete<dynamic>(
+      message: '删除后可在回收站恢复;永久删除不可恢复。',
+    );
+    if (choice == null || !mounted) return;
+    if (choice == RecycleDeleteChoice.recycle) {
+      try {
+        await ref.read(apiClientProvider).delete<dynamic>(
               '/db/pg/servers/${_server.id}/databases/${Uri.encodeComponent(db.name)}',
             );
-        ok = true;
-      },
-    );
+        if (!mounted) return;
+        _snack('已移入回收站,可在回收站恢复');
+        _load();
+      } catch (e) {
+        if (!mounted) return;
+        _snack(e is ApiError ? e.message : e.toString(), error: true);
+      }
+      return;
+    }
+    final nameCtrl = TextEditingController();
+    var ok = false;
+    try {
+      await FormSheet.show(
+        context,
+        title: '永久删除数据库「${db.name}」',
+        submitLabel: '永久删除',
+        children: [
+          Text(
+            '将执行 DROP DATABASE ${db.name}(专属账号一并删除),数据不可恢复;请输入完整库名以确认。',
+            style: TextStyle(fontSize: 13, color: context.panel.error),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: nameCtrl,
+            style: monoStyle(fontSize: 13.5, color: context.panel.textPrimary),
+            decoration: InputDecoration(hintText: '输入「${db.name}」确认'),
+            validator: (v) => (v == db.name) ? null : '输入与库名不一致',
+          ),
+        ],
+        onSubmit: () async {
+          await ref
+              .read(apiClientProvider)
+              .delete<dynamic>(
+                '/db/pg/servers/${_server.id}/databases/${Uri.encodeComponent(db.name)}',
+                query: {'permanent': '1'},
+              );
+          ok = true;
+        },
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
     if (!ok || !mounted) return;
-    _snack('数据库已删除');
+    _snack('数据库已永久删除');
     _load();
   }
 

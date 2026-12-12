@@ -10,8 +10,8 @@ import (
 )
 
 // RegisterPgRoutes 注册 /api/v1/db/pg 路由(v0.8 多类型数据库管理)。
-func RegisterPgRoutes(authed, admin *gin.RouterGroup, svc *service.PgService, audit *service.AuditService) {
-	h := &pgHandler{svc: svc, audit: audit}
+func RegisterPgRoutes(authed, admin *gin.RouterGroup, svc *service.PgService, trash *service.TrashService, audit *service.AuditService) {
+	h := &pgHandler{svc: svc, trash: trash, audit: audit}
 	s := authed.Group("/db/pg/servers")
 	s.GET("", h.listServers)
 	s.GET("/:id/databases", h.listDatabases)
@@ -38,6 +38,7 @@ func RegisterPgRoutes(authed, admin *gin.RouterGroup, svc *service.PgService, au
 // pgHandler PostgreSQL 模块 handler(方法不与包级函数冲突)。
 type pgHandler struct {
 	svc   *service.PgService
+	trash *service.TrashService // 删库入回收站编排(permanent 缺省 false)
 	audit *service.AuditService
 }
 
@@ -242,16 +243,28 @@ func (h *pgHandler) changeDatabasePassword(c *gin.Context) {
 	ok(c, gin.H{"ok": true, "message": "密码已更新"})
 }
 
+// dropDatabase 删库:permanent=1 维持直删;缺省入回收站(pg_dump 整库落盘后再删,dump 失败则库不动)。
 func (h *pgHandler) dropDatabase(c *gin.Context) {
 	id, valid := paramID(c)
 	if !valid {
 		return
 	}
-	if err := h.svc.DropDatabaseFor(c.Request.Context(), viewerFrom(c), id, c.Param("name")); err != nil {
+	name := c.Param("name")
+	viewer := viewerFrom(c)
+	if queryFlag(c, "permanent") {
+		if err := h.svc.DropDatabaseFor(c.Request.Context(), viewer, id, name); err != nil {
+			respondErr(c, err)
+			return
+		}
+		h.pgRecord(c, "pg.database.drop", name, "永久删除")
+		ok(c, gin.H{"ok": true})
+		return
+	}
+	if err := h.trash.DropPgToTrash(c.Request.Context(), viewer, id, name); err != nil {
 		respondErr(c, err)
 		return
 	}
-	h.pgRecord(c, "pg.database.drop", c.Param("name"), "")
+	h.pgRecord(c, "pg.database.drop", name, "")
 	ok(c, gin.H{"ok": true})
 }
 

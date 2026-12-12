@@ -6,6 +6,7 @@ import type { StoreAppSummary } from '../../api/store'
 import { Card } from '../ui/Card'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
+import { Pagination } from '../ui/Pagination'
 import { Switch } from '../ui/Switch'
 import { cn } from '../../lib/format'
 import { STORE_CATEGORIES } from './category'
@@ -16,11 +17,15 @@ import { StoreInstallDrawer } from './StoreInstallDrawer'
 /** 分类 tab:全部 + 目录固定分类 */
 const CATEGORY_TABS: readonly string[] = ['全部', ...STORE_CATEGORIES]
 
+/** 商店分页每页条数(12 可被 2/3 列网格整除,翻页不留半行) */
+const PAGE_SIZE = 12
+
 /** Docker 应用商店页签内容:由 StorePage 按需挂载,状态与查询独立持有 */
 export function DockerStoreSection() {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('全部')
   const [installedOnly, setInstalledOnly] = useState(false)
+  const [page, setPage] = useState(1)
   const [drawerApp, setDrawerApp] = useState<StoreAppSummary | null>(null)
 
   // 搜索过滤走 deferred 值:输入框始终即时响应,网格重渲染可被中断
@@ -49,6 +54,14 @@ export function DockerStoreSection() {
     )
   }, [apps, category, installedOnly, deferredSearch])
 
+  // 过滤结果收缩时夹回最后一页(如同步刷新后应用变少)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  const paged = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage],
+  )
+
   const openDrawer = useCallback((app: StoreAppSummary) => setDrawerApp(app), [])
   const closeDrawer = useCallback(() => setDrawerApp(null), [])
 
@@ -68,7 +81,10 @@ export function DockerStoreSection() {
               aria-label="搜索应用"
               placeholder="搜索名称或描述"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="应用分类">
@@ -80,7 +96,10 @@ export function DockerStoreSection() {
                   key={tab}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setCategory(tab)}
+                  onClick={() => {
+                    setCategory(tab)
+                    setPage(1)
+                  }}
                   className={cn(
                     'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
                     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400',
@@ -101,7 +120,14 @@ export function DockerStoreSection() {
           </div>
           <div className="flex shrink-0 items-center gap-4">
             <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-              <Switch checked={installedOnly} onChange={setInstalledOnly} label="仅看已安装" />
+              <Switch
+                checked={installedOnly}
+                onChange={(v) => {
+                  setInstalledOnly(v)
+                  setPage(1)
+                }}
+                label="仅看已安装"
+              />
               仅看已安装
             </label>
             {apps.length > 0 ? (
@@ -137,11 +163,18 @@ export function DockerStoreSection() {
       ) : null}
 
       {filtered.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((app) => (
-            <StoreAppCard key={app.id} app={app} onInstall={openDrawer} />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {paged.map((app) => (
+              <StoreAppCard key={app.id} app={app} onInstall={openDrawer} />
+            ))}
+          </div>
+          {totalPages > 1 ? (
+            <Card className="px-0 py-0">
+              <Pagination page={safePage} pageSize={PAGE_SIZE} total={filtered.length} onChange={setPage} />
+            </Card>
+          ) : null}
+        </>
       ) : null}
 
       {/* 按需挂载:关闭即卸载,表单状态随之重置 */}

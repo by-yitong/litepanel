@@ -597,7 +597,7 @@ func withFakeFPMService(t *testing.T, script string) (*RuntimeService, *PHPFPMSe
 func TestUpdateFPMConfigTestFail(t *testing.T) {
 	_, fpm, _ := withFakeFPMService(t, "#!/bin/sh\necho 'fake test error: unknown key' >&2\nexit 78\n")
 
-	restarted, err := fpm.UpdateFPMConfig("[global]\nbad_key = 1\n")
+	restarted, err := fpm.UpdateFPMConfig("8.4", "[global]\nbad_key = 1\n")
 	if restarted {
 		t.Fatal("失败时 restarted 应为 false")
 	}
@@ -608,7 +608,7 @@ func TestUpdateFPMConfigTestFail(t *testing.T) {
 	if !strings.Contains(he.Msg, "fake test error") {
 		t.Fatalf("错误应附测试输出: %q", he.Msg)
 	}
-	if _, serr := os.Stat(fpm.ConfigPath()); !os.IsNotExist(serr) {
+	if _, serr := os.Stat(fpm.ConfigPath("8.4")); !os.IsNotExist(serr) {
 		t.Fatalf("测试失败时正式配置不应落盘: %v", serr)
 	}
 }
@@ -616,16 +616,16 @@ func TestUpdateFPMConfigTestFail(t *testing.T) {
 // TestUpdateFPMConfigSuccess fpm-config 写入:测试通过 → 落盘,未运行时 restarted=false。
 func TestUpdateFPMConfigSuccess(t *testing.T) {
 	_, fpm, _ := withFakeFPMService(t, "#!/bin/sh\nexit 0\n")
-	raw := "[global]\ndaemonize = no\n\n[www]\nlisten = 127.0.0.1:9001\n"
+	raw := "[global]\ndaemonize = no\n\n[www]\nlisten = /tmp/x.sock\n"
 
-	restarted, err := fpm.UpdateFPMConfig(raw)
+	restarted, err := fpm.UpdateFPMConfig("8.4", raw)
 	if err != nil {
 		t.Fatalf("UpdateFPMConfig 失败: %v", err)
 	}
 	if restarted {
 		t.Fatal("未运行时 restarted 应为 false")
 	}
-	data, rerr := os.ReadFile(fpm.ConfigPath())
+	data, rerr := os.ReadFile(fpm.ConfigPath("8.4"))
 	if rerr != nil || string(data) != raw {
 		t.Fatalf("配置应原样落盘: %q err=%v", data, rerr)
 	}
@@ -635,29 +635,28 @@ func TestUpdateFPMConfigSuccess(t *testing.T) {
 func TestFPMConfigRawBootstraps(t *testing.T) {
 	_, fpm, _ := withFakeFPMService(t, "#!/bin/sh\nexit 0\n")
 
-	raw, err := fpm.FPMConfigRaw()
+	raw, err := fpm.FPMConfigRaw("8.4")
 	if err != nil {
 		t.Fatalf("FPMConfigRaw 失败: %v", err)
 	}
-	if !strings.Contains(raw, "slowlog = "+fpm.SlowLogPath()) ||
+	if !strings.Contains(raw, "slowlog = "+fpm.SlowLogPath("8.4")) ||
 		!strings.Contains(raw, "request_slowlog_timeout = 3") {
 		t.Fatalf("引导模板应含慢日志配置:\n%s", raw)
 	}
 	// 二次读取:已有配置不重建(内容保持用户修改)
-	if err := os.WriteFile(fpm.ConfigPath(), []byte("user-edit\n"), 0o644); err != nil {
+	if err := os.WriteFile(fpm.ConfigPath("8.4"), []byte("user-edit\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	raw, err = fpm.FPMConfigRaw()
+	raw, err = fpm.FPMConfigRaw("8.4")
 	if err != nil || raw != "user-edit\n" {
 		t.Fatalf("已有配置不应被覆盖: %q err=%v", raw, err)
 	}
 }
 
-// TestRestartFPPIfCurrent ini 写入自动重启:fpm 运行中且生效版本匹配 → restarted=true;
-// 未运行 → false。
-func TestRestartFPPIfCurrent(t *testing.T) {
-	script := "#!/bin/sh\nexit 0\n"
-	rs, fpm, rt := withFakeFPMService(t, script)
+// TestRestartFPMForRuntime ini 写入自动重启(v0.16 按 runtime minor 实例):
+// 该 minor 实例运行中 → restarted=true;其他 minor 实例不受影响;未运行 → false。
+func TestRestartFPMForRuntime(t *testing.T) {
+	rs, fpm, rt := withFakeFPMService(t, "#!/bin/sh\nexit 0\n")
 	strp := func(v string) *string { return &v }
 
 	// 未运行 → false
@@ -669,23 +668,26 @@ func TestRestartFPPIfCurrent(t *testing.T) {
 	}
 
 	// 注入"运行中"进程句柄(真实子进程,独立进程组供 Stop 杀)
+	inst := fpm.instance("8.4")
 	cmd := exec.Command("sleep", "30")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Skipf("无法启动 sleep 子进程: %v", err)
 	}
 	proc := &phpFPMProc{cmd: cmd, done: make(chan struct{})}
-	fpm.proc = proc
+	inst.mu.Lock()
+	inst.proc = proc
+	inst.mu.Unlock()
 	go func() {
 		_ = cmd.Wait()
 		close(proc.done)
-		fpm.mu.Lock()
-		if fpm.proc == proc {
-			fpm.proc = nil
+		inst.mu.Lock()
+		if inst.proc == proc {
+			inst.proc = nil
 		}
-		fpm.mu.Unlock()
+		inst.mu.Unlock()
 	}()
-	t.Cleanup(func() { _ = fpm.Stop() })
+	t.Cleanup(func() { _ = fpm.Stop("8.4") })
 
 	restarted, err = rs.UpdatePHPIniSections(&rt, &PHPIniSectionsUpdate{
 		Session: &phpIniSessionSection{SaveHandler: strp("redis")},
@@ -694,7 +696,7 @@ func TestRestartFPPIfCurrent(t *testing.T) {
 		t.Fatalf("UpdatePHPIniSections 失败: %v", err)
 	}
 	if !restarted {
-		t.Fatal("fpm 运行中且版本匹配应 restarted=true")
+		t.Fatal("该 minor 实例运行中应 restarted=true")
 	}
 }
 

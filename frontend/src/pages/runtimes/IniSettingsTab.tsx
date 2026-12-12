@@ -16,6 +16,7 @@ import { Button } from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { useToast } from '../../components/ui/Toast'
+import { phpMinorVersion } from '../../lib/format'
 import { buildSaveToastMessage } from './shared'
 
 /** 表单字段(输入态为字符串;空串 = 未设置,保存后回退 PHP 内置默认) */
@@ -71,10 +72,12 @@ export function IniSettingsTab({ runtimeId, runtimeVersion }: IniSettingsTabProp
     staleTime: 30_000,
   })
 
+  // v2 多实例:按 runtime 版本前两段筛出本版本实例(仅供保存提示判断)
   const fpmStatusQuery = useQuery({
     queryKey: qk.phpFpmStatus,
     queryFn: api.phpFpmStatus,
     enabled: runtimeId > 0,
+    select: (instances) => instances.find((inst) => inst.version === phpMinorVersion(runtimeVersion)),
   })
 
   // 数据到达时回填表单(空值 → 空串,由 placeholder 表达「未设置」)
@@ -106,10 +109,7 @@ export function IniSettingsTab({ runtimeId, runtimeVersion }: IniSettingsTabProp
   const saveMutation = useMutation({
     mutationFn: () => api.putPhpIniSections(runtimeId, buildPayload(form, chips)),
     onSuccess: (result) => {
-      toast(
-        buildSaveToastMessage(result.restarted, fpmStatusQuery.data, runtimeVersion),
-        'success',
-      )
+      toast(buildSaveToastMessage(result.restarted, fpmStatusQuery.data), 'success')
       void queryClient.invalidateQueries({ queryKey: qk.phpIni(runtimeId) })
     },
     onError: (err) => {

@@ -6,14 +6,14 @@ import (
 	"testing"
 )
 
-// TestNavMenuWhitelist 白名单 12 项、顺序即默认序;固定项仅 / 与 /settings。
+// TestNavMenuWhitelist 白名单 14 项、顺序即默认序(/trash 紧随 /files,/waf 在 /firewall 之前);固定项仅 / 与 /settings。
 func TestNavMenuWhitelist(t *testing.T) {
-	want := []string{"/", "/sites", "/databases", "/store", "/docker", "/files", "/runtimes", "/terminal", "/crons", "/logs", "/firewall", "/settings"}
+	want := []string{"/", "/sites", "/databases", "/store", "/docker", "/files", "/trash", "/runtimes", "/terminal", "/crons", "/logs", "/waf", "/firewall", "/settings"}
 	if !reflect.DeepEqual(NavMenuIDs, want) {
 		t.Fatalf("白名单不符: %v", NavMenuIDs)
 	}
-	if len(NavMenuIDs) != 12 {
-		t.Fatalf("白名单应 12 项: %d", len(NavMenuIDs))
+	if len(NavMenuIDs) != 14 {
+		t.Fatalf("白名单应 14 项: %d", len(NavMenuIDs))
 	}
 	if ValidNavMenuID("/apps") {
 		t.Fatal("/apps 已移除菜单,不应在白名单")

@@ -11,7 +11,9 @@ class AppColors {
 
   // 卡片
   static const Color card = Color(0xFF151F2E);
-  static const Color cardBorder = Color(0x14FFFFFF); // 白 8%
+  // 卡片描边(v0.16 全局去边框:token 保留但恒透明,兼容存量引用;
+  // 选中态等功能性描边一律用 primary/error,不走本 token)
+  static const Color cardBorder = Colors.transparent;
   static const double cardRadius = 18;
 
   // 主色 / 强调
@@ -74,7 +76,7 @@ class PanelColors extends ThemeExtension<PanelColors> {
         bg: const Color(0xFFF3F5F9),
         bgGradientBottom: const Color(0xFFECF0F6),
         card: const Color(0xFFFFFFFF),
-        cardBorder: const Color(0x14111111), // 黑 8%
+        cardBorder: Colors.transparent, // v0.16 全局去边框(见 AppColors.cardBorder 注)
         primary: primary ?? AppColors.primary,
         success: AppColors.success,
         error: AppColors.error,
@@ -220,7 +222,9 @@ ThemeData buildTheme({
             onSurface: c.textPrimary,
             error: c.error,
             onError: Colors.white,
-            outline: c.cardBorder,
+            // outline 供 Checkbox/Radio 等控件未选中态描边,不能随卡片边框透明,
+            // 用中性灰保证控件可见
+            outline: c.stopped,
           )
         : ColorScheme.dark(
             primary: c.primary,
@@ -231,7 +235,9 @@ ThemeData buildTheme({
             onSurface: c.textPrimary,
             error: c.error,
             onError: Colors.white,
-            outline: c.cardBorder,
+            // outline 供 Checkbox/Radio 等控件未选中态描边,不能随卡片边框透明,
+            // 用中性灰保证控件可见
+            outline: c.stopped,
           ),
     scaffoldBackgroundColor: scaffoldBackground ?? c.bg,
     extensions: {c},
@@ -255,7 +261,10 @@ ThemeData buildTheme({
       labelSmall: TextStyle(fontSize: 12, height: 1.3, color: c.textMuted),
     ),
     appBarTheme: AppBarTheme(
-      backgroundColor: Colors.transparent,
+      // 不用纯透明:AppBar 按背景亮度推断状态栏文字颜色,transparent 会被
+      // 判为深色 → 浅色模式下状态栏白字不可读。取主题底色(与页面一致,
+      // 背景图模式下与 Scaffold 同为半透,壁纸透出口径统一)。
+      backgroundColor: scaffoldBackground ?? c.bg,
       foregroundColor: c.textPrimary,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -269,10 +278,9 @@ ThemeData buildTheme({
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppColors.cardRadius),
-        side: BorderSide(color: c.cardBorder),
       ),
     ),
-    dividerTheme: DividerThemeData(color: c.cardBorder, thickness: 1, space: 1),
+    dividerTheme: const DividerThemeData(color: Colors.transparent, thickness: 1, space: 1),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: c.inputFill,
@@ -280,11 +288,11 @@ ThemeData buildTheme({
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: c.cardBorder),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: c.cardBorder),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -310,6 +318,13 @@ ThemeData buildTheme({
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(foregroundColor: c.primary),
+    ),
+    // 默认无描边(v0.16 全局去边框);显式指定 side 的按钮(选中主色/危险红)不受影响
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        side: BorderSide.none,
+        foregroundColor: c.textPrimary,
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: c.bgGradientBottom,

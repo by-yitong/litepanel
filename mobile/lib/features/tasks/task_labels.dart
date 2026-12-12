@@ -12,6 +12,8 @@ String taskTypeLabel(String type) {
     'cron': '计划任务',
     'sysapp_install': '系统应用安装',
     'sysapp_uninstall': '系统应用卸载',
+    'image.pull': '拉取镜像',
+    'compose.op': '编排操作',
   };
   return map[type] ?? type;
 }
@@ -23,6 +25,9 @@ String taskTargetTypeLabel(String? type) {
     'runtime': '运行环境',
     'component': '组件',
     'cron': '计划任务',
+    'image': '镜像',
+    'compose': '编排',
+    'container': '容器',
   };
   if (type == null || type.isEmpty) return '--';
   return map[type] ?? type;

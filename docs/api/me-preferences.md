@@ -4,11 +4,11 @@
 
 ## 菜单 id 白名单
 
-共 12 项,顺序即默认序(v0.10.1 移除 `/apps`:docker 应用并入 Docker 页,本地进程应用由站点「二进制」类型承载;存量偏好中的 `/apps` 保存时会被规范化剔除):
+共 14 项,顺序即默认序(v0.10.1 移除 `/apps`:docker 应用并入 Docker 页,本地进程应用由站点「二进制」类型承载;`/trash` 为回收站菜单,紧随 `/files`;`/waf` 为 WAF 攻击防护菜单,位于 `/firewall` 之前;存量偏好中的 `/apps` 保存时会被规范化剔除):
 
 ```
-"/", "/sites", "/databases", "/store", "/docker", "/files",
-"/runtimes", "/terminal", "/crons", "/logs", "/firewall", "/settings"
+"/", "/sites", "/databases", "/store", "/docker", "/files", "/trash",
+"/runtimes", "/terminal", "/crons", "/logs", "/waf", "/firewall", "/settings"
 ```
 
 - `hidden` 含 `/` 或 `/settings` → 400 `该项固定显示,不可隐藏`;

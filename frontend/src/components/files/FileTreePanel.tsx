@@ -15,8 +15,8 @@ import { memo, useCallback, useState } from 'react'
 import { filesApi, filesQk } from '../../api/files'
 import type { FileEntry } from '../../api/files'
 import { cn } from '../../lib/format'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { ContextMenu, type ContextMenuItemSpec } from '../ui/ContextMenu'
+import { DeleteToTrashDialog } from '../ui/DeleteToTrashDialog'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
 import { IconButton } from '../ui/Button'
@@ -108,11 +108,11 @@ const FileTreePanel = memo(function FileTreePanel({
     onError: (err) => toast(errText(err, '重命名失败'), 'error'),
   })
   const removeMutation = useMutation({
-    mutationFn: filesApi.remove,
-    onSuccess: (_data, paths) => {
+    mutationFn: (v: { paths: string[]; permanent: boolean }) => filesApi.remove(v.paths, v.permanent),
+    onSuccess: (_data, vars) => {
       invalidateLists()
       setDialog(null)
-      onPathDeleted(paths[0])
+      onPathDeleted(vars.paths[0])
     },
     onError: (err) => toast(errText(err, '删除失败'), 'error'),
   })
@@ -178,10 +178,13 @@ const FileTreePanel = memo(function FileTreePanel({
     [dialog, createMutation.mutate, mkdirMutation.mutate, renameMutation.mutate],
   )
 
-  const handleDeleteConfirm = useCallback(() => {
-    if (dialog?.kind !== 'delete') return
-    removeMutation.mutate([dialog.path])
-  }, [dialog, removeMutation.mutate])
+  const handleDeleteConfirm = useCallback(
+    (permanent: boolean) => {
+      if (dialog?.kind !== 'delete') return
+      removeMutation.mutate({ paths: [dialog.path], permanent })
+    },
+    [dialog, removeMutation.mutate],
+  )
 
   const dialogBusy =
     dialog === null
@@ -308,14 +311,17 @@ const FileTreePanel = memo(function FileTreePanel({
         />
       ) : null}
 
-      {/* 删除确认 */}
+      {/* 删除确认(默认移入回收站,勾选可永久删除) */}
       {dialog?.kind === 'delete' ? (
-        <ConfirmDialog
+        <DeleteToTrashDialog
           open
           title={`删除「${dialog.name}」`}
-          description={dialog.isDir ? '将递归删除该目录内全部内容,不可恢复。' : '删除后不可恢复。'}
-          confirmText="确认删除"
-          danger
+          description="将移入回收站,可在回收站恢复;到期未恢复将自动彻底删除。"
+          permanentWarning={
+            dialog.isDir
+              ? '将递归删除该目录内全部内容,立即生效且不可恢复。'
+              : '将立即彻底删除该文件,不可恢复。'
+          }
           loading={removeMutation.isPending}
           onConfirm={handleDeleteConfirm}
           onClose={() => setDialog(null)}

@@ -1,5 +1,5 @@
 /**
- * 站点配置大弹窗(v0.8,宝塔式:左侧 11 项导航 + 右侧内容,各页独立保存):
+ * 站点配置大弹窗(v0.8,宝塔式:左侧 13 项导航 + 右侧内容,各页独立保存):
  * - header:主域名 + 类型/HTTPS/手改徽章 + 启用开关(POST /sites/:id/operations,需 manage)
  * - 左 nav 11 项(lucide 图标),右内容区约 70vh 内部滚动;仅挂载当前页
  * - 共享权限(v0.7 矩阵):无 manage 时表单页整页只读,仅网站日志/配置文件(只读)可看
@@ -8,6 +8,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowRightLeft,
+  Cpu,
   FileCode,
   FileText,
   FolderOpen,
@@ -18,10 +19,11 @@ import {
   ScrollText,
   Share2,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
-import { memo, useCallback, useState, type ComponentType } from 'react'
+import { memo, useCallback, useMemo, useState, type ComponentType } from 'react'
 import { api, qk } from '../../api/client'
 import type { Site, SiteOperation } from '../../api/types'
 import { cn } from '../../lib/format'
@@ -32,7 +34,7 @@ import { Switch } from '../ui/Switch'
 import { useToast } from '../ui/Toast'
 import { ShareDialog } from '../shares/ShareDialog'
 import { useMe } from '../../hooks/useMe'
-import { httpsModeMeta, siteCanManage, siteTypeBadge } from './site-meta'
+import { effectiveSiteType, httpsModeMeta, siteCanManage, siteTypeBadge } from './site-meta'
 import type { PaneProps } from './config/types'
 import { AccessPane } from './config/AccessPane'
 import { ConfigFilePane } from './config/ConfigFilePane'
@@ -44,17 +46,21 @@ import { LogsPane } from './config/LogsPane'
 import { ProxyPane } from './config/ProxyPane'
 import { RedirectPane } from './config/RedirectPane'
 import { RewritePane } from './config/RewritePane'
+import { RuntimePane } from './config/RuntimePane'
 import { SslPane } from './config/SslPane'
+import { WafPane } from './config/WafPane'
 
 const NAV_ITEMS: ReadonlyArray<{ key: string; label: string; icon: LucideIcon }> = [
   { key: 'domains', label: '域名管理', icon: Globe },
   { key: 'dir', label: '网站目录', icon: FolderOpen },
+  { key: 'runtime', label: '运行环境', icon: Cpu },
   { key: 'rewrite', label: '伪静态', icon: FileCode },
   { key: 'indexDocs', label: '默认文档', icon: ListOrdered },
   { key: 'redirect', label: '重定向', icon: ArrowRightLeft },
   { key: 'proxy', label: '反向代理', icon: Network },
   { key: 'hotlink', label: '防盗链', icon: Shield },
   { key: 'access', label: '访问限制', icon: ShieldCheck },
+  { key: 'waf', label: 'WAF', icon: ShieldAlert },
   { key: 'ssl', label: 'SSL', icon: Lock },
   { key: 'config', label: '配置文件', icon: FileText },
   { key: 'logs', label: '网站日志', icon: ScrollText },
@@ -66,12 +72,14 @@ type PaneKey = (typeof NAV_ITEMS)[number]['key']
 const PANES: Record<PaneKey, ComponentType<PaneProps>> = {
   domains: memo(DomainsPane),
   dir: memo(DirPane),
+  runtime: memo(RuntimePane),
   rewrite: memo(RewritePane),
   indexDocs: memo(IndexDocsPane),
   redirect: memo(RedirectPane),
   proxy: memo(ProxyPane),
   hotlink: memo(HotlinkPane),
   access: memo(AccessPane),
+  waf: memo(WafPane),
   ssl: memo(SslPane),
   config: memo(ConfigFilePane),
   logs: memo(LogsPane),
@@ -112,6 +120,12 @@ export function SiteConfigDialog({ site: initialSite, onClose }: SiteConfigDialo
 
   const typeMeta = siteTypeBadge(site)
   const httpsMeta = httpsModeMeta[site.httpsMode] ?? { label: site.httpsMode, tone: 'slate' as const }
+  const siteType = effectiveSiteType(site)
+  // 「运行环境」仅 php 站点显示(其余类型的运行环境在建站时确定,创建后不可改)
+  const navItems = useMemo(
+    () => (siteType === 'php' ? NAV_ITEMS : NAV_ITEMS.filter((item) => item.key !== 'runtime')),
+    [siteType],
+  )
   const ActivePane = PANES[active]
   const activeLabel = NAV_ITEMS.find((item) => item.key === active)?.label ?? ''
 
@@ -128,9 +142,12 @@ export function SiteConfigDialog({ site: initialSite, onClose }: SiteConfigDialo
       widthClassName="max-w-5xl"
     >
       <div className="space-y-4">
-        {/* 状态行:类型 + HTTPS + 手改标记 + 共享入口 + 启用开关 */}
+        {/* 状态行:类型 + PHP 版本(仅 php)+ HTTPS + 手改标记 + 共享入口 + 启用开关 */}
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
+          {siteType === 'php' && site.phpVersion ? (
+            <Badge tone="cyan">PHP {site.phpVersion}</Badge>
+          ) : null}
           <Badge tone={httpsMeta.tone}>{httpsMeta.label}</Badge>
           {site.rawMode ? <Badge tone="cyan">手改模式</Badge> : null}
           <span className="ml-auto flex items-center gap-2">
@@ -160,7 +177,7 @@ export function SiteConfigDialog({ site: initialSite, onClose }: SiteConfigDialo
             aria-label="站点配置功能页"
             className="lp-scroll -mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 pb-1 md:w-44 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:pb-0"
           >
-            {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
+            {navItems.map(({ key, label, icon: Icon }) => {
               const isActive = key === active
               return (
                 <button

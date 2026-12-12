@@ -407,3 +407,170 @@ func TestPgImportSQLStdin(t *testing.T) {
 		}
 	})
 }
+
+// ---------- 条件查询(可视化搜索) ----------
+
+// pgQueryScript 以结构样本为底,覆盖 COUNT 结果与 to_json 行数据(条件查询脚本)。
+func pgQueryScript(count, rows string) map[string]string {
+	m := make(map[string]string, len(pgStructureSample)+2)
+	for k, v := range pgStructureSample {
+		m[k] = v
+	}
+	m["COUNT(*)"] = count
+	m["to_json"] = rows
+	return m
+}
+
+func TestPgQueryTableForContains(t *testing.T) {
+	svc, rec, _, admin, _, bob := pgTablesEnv(t, pgQueryScript("count\n2\n",
+		"to_json\n"+pgCSVQuote(`{"id":1,"title":"hello","views":3.5}`)+"\n"+
+			pgCSVQuote(`{"id":3,"title":null,"views":null}`)+"\n"))
+	ctx := context.Background()
+
+	// 字符列(character varying)contains → 直接 LIKE
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "title", Operator: "contains", Value: "a'b"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL := `SELECT to_json(x) FROM (SELECT * FROM public."posts" WHERE "title" LIKE '%a''b%') x ORDER BY "id" ASC LIMIT 20 OFFSET 0`
+	if res.SQL != wantSQL {
+		t.Fatalf("SQL 不符:\n got %s\nwant %s", res.SQL, wantSQL)
+	}
+	// 调用序列:结构(列+主键+索引)→ COUNT → 数据查询;sql 回显与 argv 逐字一致
+	if len(rec.calls) != 5 {
+		t.Fatalf("应共 5 次 CLI 调用,实际 %d: %v", len(rec.calls), pgAllSQL(rec))
+	}
+	rowCall := rec.calls[4]
+	want := []string{
+		"exec", "-i", "-e", "PGPASSWORD", "pg16", "psql",
+		"-U", "postgres", "-d", "blog", "--csv", "-v", "ON_ERROR_STOP=1", "-c",
+		wantSQL,
+	}
+	if rowCall.name != "docker" || !reflect.DeepEqual(rowCall.args, want) {
+		t.Fatalf("数据查询 argv 不符:\n got %v\nwant %v", rowCall.args, want)
+	}
+	wantRes := &DbTableQueryResult{
+		SQL: wantSQL, Columns: []string{"id", "title", "views"},
+		Total: 2, Page: 1, PageSize: 20,
+		Rows: [][]any{{float64(1), "hello", 3.5}, {float64(3), nil, nil}},
+	}
+	if !reflect.DeepEqual(res, wantRes) {
+		t.Fatalf("结果不符:\n got %#v\nwant %#v", res, wantRes)
+	}
+
+	// 归属隔离:bob 访问他人库 → 404 且零 CLI 调用
+	before := len(rec.calls)
+	var he *HTTPError
+	if _, err := svc.QueryTableFor(ctx, bob, 1, "blog", "posts", &DbQueryRequest{}); !errors.As(err, &he) || he.Code != 404 {
+		t.Fatalf("bob 查询应 404,实际 %v", err)
+	}
+	if len(rec.calls) != before {
+		t.Fatal("404 分支不应触达 CLI")
+	}
+}
+
+func TestPgQueryTableForNumericLikeCast(t *testing.T) {
+	svc, rec, _, admin, _, _ := pgTablesEnv(t, pgQueryScript("count\n0\n", "to_json\n"))
+	ctx := context.Background()
+
+	// 数值列 like 族 → "col"::text 强转;字符列直接 LIKE;比较族不加 cast(文本字面量由 PG 按列类型解析)
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{
+			{Column: "views", Operator: "contains", Value: "9"},
+			{Column: "title", Operator: "like", Value: "a%"},
+			{Column: "views", Operator: "eq", Value: "42"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL := `SELECT to_json(x) FROM (SELECT * FROM public."posts" WHERE "views"::text LIKE '%9%' AND "title" LIKE 'a%' AND "views" = '42') x ORDER BY "id" ASC LIMIT 20 OFFSET 0`
+	if got := rec.lastSQL(); got != wantSQL || res.SQL != wantSQL {
+		t.Fatalf("数值列 LIKE cast SQL 不符:\n argv=%q\n ret =%q\nwant %s", got, res.SQL, wantSQL)
+	}
+}
+
+func TestPgQueryTableForInNullValidation(t *testing.T) {
+	svc, rec, _, admin, _, _ := pgTablesEnv(t, pgQueryScript("count\n3\n", "to_json\n"))
+	ctx := context.Background()
+	var he *HTTPError
+
+	// in 拆分(trim、去空项)+ null/notNull 忽略 value + 空值条件跳过
+	res, err := svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{
+			{Column: "id", Operator: "in", Value: " 1 , 3 ,"},
+			{Column: "views", Operator: "null", Value: "ignored"},
+			{Column: "title", Operator: "notNull"},
+			{Column: "title", Operator: "contains", Value: "   "}, // 仅空白 → 跳过
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL := `SELECT to_json(x) FROM (SELECT * FROM public."posts" WHERE "id" IN ('1', '3') AND "views" IS NULL AND "title" IS NOT NULL) x ORDER BY "id" ASC LIMIT 20 OFFSET 0`
+	if res.SQL != wantSQL {
+		t.Fatalf("in/null SQL 不符:\n got %s\nwant %s", res.SQL, wantSQL)
+	}
+
+	// 值非空但拆分后全为空项 → 400
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "id", Operator: "in", Value: ",,,"}},
+	})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "拆分后为空") {
+		t.Fatalf("in 全空拆分应 400,实际 %v", err)
+	}
+
+	// 非法 column → 400,不触发 COUNT/数据查询(仅结构 3 次调用)
+	before := len(rec.calls)
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "id; DROP TABLE posts--", Operator: "eq", Value: "1"}},
+	})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "列不在表内") {
+		t.Fatalf("非法 column 应 400,实际 %v", err)
+	}
+	if len(rec.calls) != before+3 {
+		t.Fatalf("非法 column 不应触发 COUNT/数据查询,新增调用 %d", len(rec.calls)-before)
+	}
+
+	// 非法 operator → 400;pageSize 负数 → 400
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "title", Operator: "regex", Value: ""}},
+	})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "不支持的操作符") {
+		t.Fatalf("非法 operator 应 400,实际 %v", err)
+	}
+	_, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{PageSize: -1})
+	if !errors.As(err, &he) || he.Code != 400 || !strings.Contains(he.Msg, "pageSize") {
+		t.Fatalf("pageSize=-1 应 400,实际 %v", err)
+	}
+
+	// pageSize 超限截 200;page 归一 1
+	res, err = svc.QueryTableFor(ctx, admin, 1, "blog", "posts", &DbQueryRequest{Page: 0, PageSize: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Page != 1 || res.PageSize != 200 {
+		t.Fatalf("分页归一/截断不符: page=%d pageSize=%d", res.Page, res.PageSize)
+	}
+	if want := `ORDER BY "id" ASC LIMIT 200 OFFSET 0`; !strings.HasSuffix(rec.lastSQL(), want) {
+		t.Fatalf("截断后 SQL 不符: %q", rec.lastSQL())
+	}
+
+	// 无主键 → 无 ORDER BY;text 列直接 LIKE
+	svcNP, recNP, _, adminNP, _, _ := pgTablesEnv(t, pgNoPKSample)
+	res, err = svcNP.QueryTableFor(ctx, adminNP, 1, "blog", "kv", &DbQueryRequest{
+		Conditions: []DbQueryCondition{{Column: "k", Operator: "endsWith", Value: "x"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSQL = `SELECT to_json(x) FROM (SELECT * FROM public."kv" WHERE "k" LIKE '%x') x LIMIT 20 OFFSET 0`
+	if res.SQL != wantSQL || recNP.lastSQL() != wantSQL {
+		t.Fatalf("无主键 SQL 不符:\n ret=%q\n argv=%q\nwant %s", res.SQL, recNP.lastSQL(), wantSQL)
+	}
+	if strings.Contains(res.SQL, "ORDER BY") {
+		t.Fatalf("无主键不应有 ORDER BY: %q", res.SQL)
+	}
+}

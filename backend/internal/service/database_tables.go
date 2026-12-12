@@ -991,3 +991,238 @@ func (s *DatabaseService) TruncateTableFor(ctx context.Context, viewer *Viewer, 
 	}
 	return n, sql, nil
 }
+
+// ---------- 条件查询(可视化搜索,MySQL/PG 共用构件) ----------
+
+// DbQueryCondition 单个查询条件(column/operator 白名单校验在拼装层)。
+type DbQueryCondition struct {
+	Column   string `json:"column"`
+	Operator string `json:"operator"`
+	Value    any    `json:"value"`
+}
+
+// DbQueryRequest 条件查询请求(conditions 为空或全被跳过 = 无 WHERE 全表查询)。
+type DbQueryRequest struct {
+	Conditions []DbQueryCondition `json:"conditions"`
+	Page       int                `json:"page"`
+	PageSize   int                `json:"pageSize"`
+}
+
+// DbTableQueryResult 条件查询结果(sql 为值内联渲染后的实际数据查询语句,不含 COUNT,供前端复制;
+// 命名避开 database.go 的 SQL 控制台载荷 DbQueryResult,JSON 契约与 SQLite 版一致)。
+type DbTableQueryResult struct {
+	SQL      string   `json:"sql"`
+	Columns  []string `json:"columns"`
+	Total    int64    `json:"total"`
+	Page     int      `json:"page"`
+	PageSize int      `json:"pageSize"`
+	Rows     [][]any  `json:"rows"`
+}
+
+// dbQueryValueText 条件值 → 文本(value 一律按文本字面量处理;null → 空串走跳过规则)。
+func dbQueryValueText(v any) (string, error) {
+	switch x := v.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return x, nil
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64), nil
+	case bool:
+		if x {
+			return "true", nil
+		}
+		return "false", nil
+	default:
+		return "", Errf(400, "不支持的值类型: %T", v)
+	}
+}
+
+// dbQueryLiteral 文本 → SQL 字符串字面量(单引号加倍,MySQL/PG 均按标准 SQL 转义)。
+func dbQueryLiteral(v string) string {
+	return "'" + strings.ReplaceAll(v, "'", "''") + "'"
+}
+
+// dbQueryPageParams 条件查询分页参数:page 从 1(缺省/小于 1 归一为 1);pageSize 缺省 20
+// (0 视为缺省),负数 → 400,上限 200(超限截为 200)。
+func dbQueryPageParams(page, pageSize int) (int, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize == 0 {
+		pageSize = 20
+	}
+	if pageSize < 1 {
+		return 0, 0, Errf(400, "pageSize 须为正整数")
+	}
+	if pageSize > 200 {
+		pageSize = 200
+	}
+	return page, pageSize, nil
+}
+
+// dbQueryLikeOperand like 族左侧操作数:PG 模式下非字符列(类型不含 char/text 子串)
+// 渲染 "col"::text 强转,否则 PG 报 operator 不存在;MySQL 隐式转换,恒为列名本身。
+func dbQueryLikeOperand(name, colType string, quote func(string) string, pgLikeCast bool) string {
+	id := quote(name)
+	if !pgLikeCast {
+		return id
+	}
+	if t := strings.ToLower(colType); strings.Contains(t, "char") || strings.Contains(t, "text") {
+		return id
+	}
+	return id + "::text"
+}
+
+// dbQueryWhere 条件列表 → WHERE 片段(恒 AND;空值条件跳过;全跳过 → 空串=无 WHERE)。
+// column 对照表结构列白名单(防注入),operator 白名单 switch,null/notNull 忽略 value;
+// pgLikeCast=true 时 PG 对非字符列的 like 族左侧加 ::text 强转。
+func dbQueryWhere(conds []DbQueryCondition, columns []DbColumnInfo, quote func(string) string, pgLikeCast bool) (string, error) {
+	byName := make(map[string]DbColumnInfo, len(columns))
+	for _, c := range columns {
+		byName[c.Name] = c
+	}
+	parts := make([]string, 0, len(conds))
+	for _, cond := range conds {
+		col, ok := byName[cond.Column]
+		if !ok {
+			return "", Errf(400, "列不在表内: %q", cond.Column)
+		}
+		id := quote(cond.Column)
+		switch cond.Operator {
+		case "null":
+			parts = append(parts, id+" IS NULL")
+		case "notNull":
+			parts = append(parts, id+" IS NOT NULL")
+		case "in":
+			text, err := dbQueryValueText(cond.Value)
+			if err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(text) == "" {
+				continue // 空值条件跳过
+			}
+			lits := make([]string, 0)
+			for _, item := range strings.Split(text, ",") {
+				item = strings.TrimSpace(item)
+				if item == "" {
+					continue
+				}
+				lits = append(lits, dbQueryLiteral(item))
+			}
+			if len(lits) == 0 {
+				return "", Errf(400, "in 条件按逗号拆分后为空: %q", text)
+			}
+			parts = append(parts, id+" IN ("+strings.Join(lits, ", ")+")")
+		case "like", "contains", "startsWith", "endsWith":
+			text, err := dbQueryValueText(cond.Value)
+			if err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			like := dbQueryLikeOperand(cond.Column, col.Type, quote, pgLikeCast)
+			esc := strings.ReplaceAll(text, "'", "''")
+			switch cond.Operator {
+			case "like":
+				parts = append(parts, like+" LIKE '"+esc+"'")
+			case "contains":
+				parts = append(parts, like+" LIKE '%"+esc+"%'")
+			case "startsWith":
+				parts = append(parts, like+" LIKE '"+esc+"%'")
+			case "endsWith":
+				parts = append(parts, like+" LIKE '%"+esc+"'")
+			}
+		case "eq", "ne", "gt", "ge", "lt", "le":
+			text, err := dbQueryValueText(cond.Value)
+			if err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			var op string
+			switch cond.Operator {
+			case "eq":
+				op = "="
+			case "ne":
+				op = "<>"
+			case "gt":
+				op = ">"
+			case "ge":
+				op = ">="
+			case "lt":
+				op = "<"
+			case "le":
+				op = "<="
+			}
+			parts = append(parts, id+" "+op+" "+dbQueryLiteral(text))
+		default:
+			return "", Errf(400, "不支持的操作符: %q", cond.Operator)
+		}
+	}
+	return strings.Join(parts, " AND "), nil
+}
+
+// ---------- MySQL:条件查询(可视化搜索) ----------
+
+// QueryTableFor 可视化条件查询:结构取列白名单 → 条件拼 WHERE(恒 AND,值按文本字面量内联,
+// MySQL 隐式类型转换兜底)→ COUNT 单查 total + JSON_ARRAY 分页数据。默认排序走主键 ASC
+// (无主键无 ORDER BY,不用 rowid);sql 回显实际执行的数据查询语句(不含 COUNT)。
+func (s *DatabaseService) QueryTableFor(ctx context.Context, viewer *Viewer, id uint, database, table string, req *DbQueryRequest) (*DbTableQueryResult, error) {
+	if err := dbValidateIdent(table); err != nil {
+		return nil, err
+	}
+	srv, err := s.dbTablesAccess(viewer, id, database)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.dbTableStructure(ctx, srv, database, table)
+	if err != nil {
+		return nil, err
+	}
+	columns := dbColumnNames(st)
+	page, pageSize, err := dbQueryPageParams(req.Page, req.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	where, err := dbQueryWhere(req.Conditions, st.Columns, dbQuoteIdent, false)
+	if err != nil {
+		return nil, err
+	}
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM %s.%s", dbQuoteIdent(database), dbQuoteIdent(table))
+	if where != "" {
+		countSQL += " WHERE " + where
+	}
+	countRows, err := s.dbRunSQLDB(ctx, srv, database, countSQL)
+	if err != nil {
+		return nil, err
+	}
+	var total int64
+	if len(countRows) > 0 && len(countRows[0]) > 0 {
+		total, _ = strconv.ParseInt(strings.TrimSpace(countRows[0][0]), 10, 64)
+	}
+	sel := make([]string, len(columns))
+	for i, c := range columns {
+		sel[i] = dbQuoteIdent(c)
+	}
+	sql := fmt.Sprintf("SELECT JSON_ARRAY(%s) FROM %s.%s", strings.Join(sel, ", "),
+		dbQuoteIdent(database), dbQuoteIdent(table))
+	if where != "" {
+		sql += " WHERE " + where
+	}
+	if ob := dbOrderByClause("", "", st.PrimaryKey, dbQuoteIdent); ob != "" {
+		sql += " " + ob
+	}
+	sql += fmt.Sprintf(" LIMIT %d OFFSET %d", pageSize, (page-1)*pageSize)
+	rows, err := s.dbRunSQLDB(ctx, srv, database, sql)
+	if err != nil {
+		return nil, err
+	}
+	data, err := dbParseJSONArrayLines(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &DbTableQueryResult{SQL: sql, Columns: columns, Total: total, Page: page, PageSize: pageSize, Rows: data}, nil
+}

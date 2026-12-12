@@ -20,13 +20,34 @@ const importLine = "import sites/*.conf"
 // disabledSiteConf 停用站点的占位内容(import 通配仍会加载该文件,注释不产生任何指令)。
 const disabledSiteConf = "# 站点已停用\n"
 
+// WafGenContext WAF 注入上下文(Caddyfile 生成用;nil=不注入任何 coraza_waf 内容)。
+// 由 WafService 按生效判定(全局开 && 插件可用 && 存在 enabled+Waf.Enabled 站点)构造,
+// 插件不可用时返回 nil 降级(站点照常服务,否则 caddy validate 失败全站挂)。
+type WafGenContext struct {
+	AuditDir string // <DataDir>/caddy/waf,SecAuditLog 落盘目录
+}
+
+// SiteActive 单站点 WAF 是否生效(上下文激活 && 站点已开)。
+func (w *WafGenContext) SiteActive(site *model.Site) bool {
+	return w != nil && site.Waf != nil && site.Waf.Enabled
+}
+
 // GenerateMainCaddyfile 生成主 Caddyfile(纯函数,v2 布局):
-//   - 仅当端口与默认不同时输出全局块 { http_port X / https_port Y }
+//   - 端口与默认不同时全局块含 { http_port X / https_port Y }
+//   - wafActive(全局 WAF 生效)时全局块含 order coraza_waf first
+//     (端口为默认且 wafActive 时,全局块只含 order 行;两者皆无则不输出全局块)
 //   - 恒输出 import sites/*.conf(站点配置聚合自 <DataDir>/caddy/sites/site-<ID>.conf)
-func GenerateMainCaddyfile(sites []model.Site, httpPort, httpsPort int) string {
+func GenerateMainCaddyfile(sites []model.Site, httpPort, httpsPort int, wafActive bool) string {
 	parts := make([]string, 0, 2)
+	var lines []string
 	if httpPort != caddyDefaultHTTPPort || httpsPort != caddyDefaultHTTPSPort {
-		parts = append(parts, fmt.Sprintf("{\n\thttp_port %d\n\thttps_port %d\n}", httpPort, httpsPort))
+		lines = append(lines, fmt.Sprintf("\thttp_port %d", httpPort), fmt.Sprintf("\thttps_port %d", httpsPort))
+	}
+	if wafActive {
+		lines = append(lines, "\torder coraza_waf first")
+	}
+	if len(lines) > 0 {
+		parts = append(parts, "{\n"+strings.Join(lines, "\n")+"\n}")
 	}
 	parts = append(parts, importLine)
 	return strings.Join(parts, "\n\n") + "\n"
@@ -36,12 +57,13 @@ func GenerateMainCaddyfile(sites []model.Site, httpPort, httpsPort int) string {
 //   - enabled=false → "# 站点已停用\n" 占位
 //   - enabled=true  → 主站点地址块(见 caddySiteBlock)+ host 型重定向的额外站点块(自动拼 {uri})
 //
-// upstream 字段应已由调用方解析(指向 docker 应用时替换为 127.0.0.1:<host 端口>)。
-func GenerateSiteConf(site *model.Site, phpFPMAddr, siteLogDir string) string {
+// upstream 字段应已由调用方解析(指向 docker 应用时替换为 127.0.0.1:<host 端口>);
+// waf 为 WAF 注入上下文(nil 或站点未开 → 不注入任何 coraza_waf 内容)。
+func GenerateSiteConf(site *model.Site, phpFPMAddr, siteLogDir string, waf *WafGenContext) string {
 	if !site.Enabled {
 		return disabledSiteConf
 	}
-	blocks := []string{caddySiteBlock(site, phpFPMAddr, siteLogDir)}
+	blocks := []string{caddySiteBlock(site, phpFPMAddr, siteLogDir, waf)}
 	for _, r := range site.Redirects {
 		if r.Enabled && r.Type == siteRedirectHost && r.From != "" && r.To != "" {
 			// host 型重定向:额外站点块,目标自动拼 {uri}(站点块外)
@@ -53,10 +75,11 @@ func GenerateSiteConf(site *model.Site, phpFPMAddr, siteLogDir string) string {
 
 // caddySiteBlock 生成单个站点主地址块。地址条目(IP:端口 / :端口)强制 http:// 前缀,域名条目按 httpsMode。
 // 站点块内按需注入 v0.8 功能(未启用的功能不输出任何行):
+// WAF 生效时在 log 指令之后注入 coraza_waf 块(order first,先于全部匹配/响应指令)→
 // 访问限制(@acl_deny + respond 403)→ 防盗链(@hotlink_* 三组 matcher)→ path 型重定向(redir)
 // → 伪静态(模板/自定义逐行缩进一层)→ root(含运行目录)→ php_fastcgi(含 open_basedir)
 // → 路径反代(handle 块)→ file_server(含 index)/ reverse_proxy。
-func caddySiteBlock(site *model.Site, phpFPMAddr, siteLogDir string) string {
+func caddySiteBlock(site *model.Site, phpFPMAddr, siteLogDir string, waf *WafGenContext) string {
 	addrs := make([]string, 0, len(site.Domains))
 	for _, d := range site.Domains {
 		if isSiteAddrEntry(d) {
@@ -74,6 +97,10 @@ func caddySiteBlock(site *model.Site, phpFPMAddr, siteLogDir string) string {
 	if siteLogDir != "" {
 		logFile := filepath.Join(siteLogDir, fmt.Sprintf("site-%d.log", site.ID))
 		body = append(body, fmt.Sprintf("log {\n\t\toutput file %s {\n\t\t\troll_size 10mb\n\t\t\troll_keep 3\n\t\t}\n\t\tformat json\n\t}", logFile))
+	}
+	// WAF(全局生效 + 站点已开时注入;插件不可用 → waf=nil 降级不注入)
+	if waf.SiteActive(site) {
+		body = append(body, wafFragment(site.ID, site.Waf.Mode, waf.AuditDir))
 	}
 	// v0.8 访问限制(allow/deny)
 	if frag := aclFragment(site.AccessCtl); frag != "" {
@@ -149,6 +176,31 @@ func aclFragment(acl *model.SiteAccessCtl) string {
 		notPrefix = "not "
 	}
 	return fmt.Sprintf("@acl_deny {\n\t\t%sremote_ip %s\n\t}\n\trespond @acl_deny 403", notPrefix, strings.Join(acl.IPs, " "))
+}
+
+// wafFragment WAF 注入片段(spike 验证过的冻结格式,定制 Caddy 内嵌 coraza-caddy):
+// load_owasp_crs 装载内嵌 OWASP CRS v4;directives 为单字符串参数(Caddyfile 反引号块,
+// 内容不得出现反引号);SecRuleEngine 按站点模式取 On(blocking)/ DetectionOnly(detection);
+// SecAuditLog 落盘 <auditDir>/audit-site-<ID>.log(JSON 行,采集器据此入库)。
+func wafFragment(siteID uint, mode, auditDir string) string {
+	engine := "DetectionOnly"
+	if mode == model.WafModeBlocking {
+		engine = "On"
+	}
+	auditLog := filepath.Join(auditDir, fmt.Sprintf("audit-site-%d.log", siteID))
+	return "coraza_waf {\n" +
+		"\t\tload_owasp_crs\n" +
+		"\t\tdirectives `\n" +
+		"\t\t\tInclude @coraza.conf-recommended\n" +
+		"\t\t\tInclude @crs-setup.conf.example\n" +
+		"\t\t\tInclude @owasp_crs/*.conf\n" +
+		"\t\t\tSecRuleEngine " + engine + "\n" +
+		"\t\t\tSecAuditEngine RelevantOnly\n" +
+		"\t\t\tSecAuditLogRelevantStatus \".*\"\n" +
+		"\t\t\tSecAuditLog " + auditLog + "\n" +
+		"\t\t\tSecAuditLogFormat JSON\n" +
+		"\t\t`\n" +
+		"\t}"
 }
 
 // hotlinkFragments 防盗链片段(设计第三节冻结格式):domains 非空时恒输出第一组 matcher;

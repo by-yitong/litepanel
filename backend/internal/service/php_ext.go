@@ -352,7 +352,7 @@ func (s *RuntimeService) runPHPExtInstallConfig(ctx context.Context, log *TaskLo
 	if err := s.phpExtUpsertIni(rt, def, log); err != nil {
 		return err
 	}
-	if _, err := s.restartFPPIfCurrent(rt); err != nil {
+	if _, err := s.restartFPMForRuntime(rt); err != nil {
 		return err
 	}
 	log.Logf("扩展 %s 已启用", def.Name)
@@ -406,7 +406,7 @@ func (s *RuntimeService) runPHPExtInstallCopy(ctx context.Context, log *TaskLogg
 	if err := s.phpExtUpsertIni(rt, def, log); err != nil {
 		return err
 	}
-	if _, err := s.restartFPPIfCurrent(rt); err != nil {
+	if _, err := s.restartFPMForRuntime(rt); err != nil {
 		return err
 	}
 	log.Logf("扩展 %s 已安装", def.Name)
@@ -481,7 +481,7 @@ func (s *RuntimeService) phpExtVerifyAndRestart(ctx context.Context, rt *model.R
 	if !phpExtModuleLoaded(set, def.soName()) {
 		return fmt.Errorf("扩展 %s 安装后未在 php -m 中出现,请检查系统依赖与编译日志", def.soName())
 	}
-	if _, err := s.restartFPPIfCurrent(rt); err != nil {
+	if _, err := s.restartFPMForRuntime(rt); err != nil {
 		return err
 	}
 	return nil
@@ -552,7 +552,7 @@ func (s *RuntimeService) runPHPExtUninstall(ctx context.Context, log *TaskLogger
 	} else {
 		log.Logf("获取扩展目录失败(跳过 so 清理): %v", err)
 	}
-	if _, err := s.restartFPPIfCurrent(rt); err != nil {
+	if _, err := s.restartFPMForRuntime(rt); err != nil {
 		return err
 	}
 	log.Logf("扩展 %s 已卸载", name)

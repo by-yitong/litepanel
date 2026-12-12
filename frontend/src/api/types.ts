@@ -553,6 +553,12 @@ export interface PasswordPayload {
 
 // ---------- Websites (Caddy) ----------
 
+/** Caddy 来源:standard=官方原版;waf=LitePanel WAF 版(内置 OWASP CRS);空串=未安装或存量未知 */
+export type CaddyVariant = 'standard' | 'waf' | ''
+
+/** POST /websites/install 请求的 variant(可安装版本二选一;body 省略时后端按 standard 处理) */
+export type CaddyInstallVariant = Exclude<CaddyVariant, ''>
+
 export interface CaddyStatus {
   installed: boolean
   version: string
@@ -561,6 +567,8 @@ export interface CaddyStatus {
   httpsPort: number
   binaryPath: string
   configPath: string
+  /** 安装来源;空串 = 未安装或存量安装未知(WAF 引擎真伪另看 GET /waf/status 的 available) */
+  variant: CaddyVariant
 }
 
 export type CaddyOperation = 'start' | 'stop' | 'restart'
@@ -573,8 +581,12 @@ export interface CaddyConfig {
   content: string
 }
 
-// ---------- Websites (PHP-FPM) ----------
+// ---------- Websites (PHP-FPM,多实例) ----------
 
+/**
+ * GET /websites/php-fpm/status 数组元素:单版本实例状态。
+ * version 为 minor(如 "8.2"),与站点 phpVersion、runtime.version 前两段对齐。
+ */
 export interface PHPFPMStatus {
   installed: boolean
   version: string
@@ -584,7 +596,16 @@ export interface PHPFPMStatus {
   configPath: string
 }
 
+/** GET /websites/php-fpm/status:全部 php-fpm 实例(v2 起 data 为数组) */
+export type PHPFPMStatusList = PHPFPMStatus[]
+
 export type PHPFPMOperation = 'start' | 'stop' | 'restart'
+
+/** POST /websites/php-fpm/operations 请求体(version 必填,minor 如 "8.2") */
+export interface PHPFPMOperatePayload {
+  version: string
+  operation: PHPFPMOperation
+}
 
 export interface PHPFPMOpResult {
   ok: boolean
@@ -642,6 +663,12 @@ export interface SiteHotlink {
 export interface SiteAccessCtl {
   mode: 'off' | 'allow' | 'deny'
   ips: string[]
+}
+
+/** WAF 站点级配置(null = 未设置,按关闭处理);mode:detection=仅检测 / blocking=直接拦截 */
+export interface SiteWaf {
+  enabled: boolean
+  mode: 'detection' | 'blocking'
 }
 
 /** v0.8:伪静态模板(GET /sites/rewrite-templates;custom 为前端固定选项不在列表) */
@@ -708,8 +735,12 @@ export interface Site {
   hotlink: SiteHotlink | null
   /** v0.8:访问限制(null = 未设置,按 off 处理) */
   accessCtl: SiteAccessCtl | null
+  /** WAF 站点级配置(null = 未设置,按关闭处理;全局开关关闭或引擎不可用时整体不生效) */
+  waf: SiteWaf | null
   /** v0.8:配置文件手改标记 */
   rawMode: boolean
+  /** PHP 站点所选版本(minor,如 "8.2";php 站点非空,其他类型空串) */
+  phpVersion: string
   /** 归属用户(v0.5) */
   ownerId: number
   ownerUsername: string
@@ -749,6 +780,8 @@ export interface CreateSitePayload {
   envFile?: string
   /** v0.12:仅项目类型读取——守护模式:进程非人为退出 5 秒后自动拉起(连续快速失败 5 次停止) */
   autoRestart?: boolean
+  /** 仅 type=php:PHP 版本(minor,如 "8.2";由所选 php 运行环境 version 前两段得出) */
+  phpVersion?: string
   httpsMode: SiteHttpsMode
   certPath?: string
   keyPath?: string
@@ -776,6 +809,9 @@ export interface UpdateSitePayload {
   proxyRules?: SiteProxyRule[]
   hotlink?: SiteHotlink
   accessCtl?: SiteAccessCtl
+  waf?: SiteWaf
+  /** 仅 php 站点:切换 PHP 版本(minor 如 "8.2");null/缺省 = 不修改 */
+  phpVersion?: string
 }
 
 /** GET /sites/options:建站可选项 */

@@ -85,7 +85,13 @@ admin 返回全部,普通用户仅返回归属自己的。`sizeBytes` 取磁盘�
 
 ### DELETE /api/v1/db/sqlite/files/:id
 
-归属人/admin(他人 404)。删除面板记录,并清理磁盘文件:`<name>.db`、`<name>.db-wal`、`<name>.db-shm`(WAL 模式伴生文件);文件不存在时忽略。响应 `data`: `{ "ok": true }`。错误:404 记录不存在或非归属人。
+归属人/admin(他人 404)。
+
+**回收站(默认)**:`permanent` query 参数缺省 `false`,把 `<name>.db` 及伴生 `<name>.db-wal`、`<name>.db-shm` 移入回收站存储(`<DataDir>/trash/db/<key>/`),删除面板记录并写数据库回收站条目;主库文件缺失时退化为直删口径(不入回收站)。`permanent=1`(或 `true`)跳过回收站维持直删:删除面板记录并清理磁盘三个文件(文件不存在时忽略)。回收站条目的恢复/彻底删除/清空见 [trash.md](trash.md)。
+
+响应 `data`: `{ "ok": true }`。错误:404 记录不存在或非归属人。
+
+审计:`sqlite.file.delete`(permanent 时 detail 注明「永久删除」)。
 
 ## 4. 表清单
 

@@ -1,7 +1,7 @@
 /**
  * PHP 管理弹窗 · 日志 tab:主日志(error_log)/ 慢日志(慢于 3s 的请求)分段切换。
- * 复用 LogViewer(mode="sse",tail 200 + 暂停/继续跟随),phpFpmLogsUrl 新增 type 参数;
- * 切换即重挂载(key),断开旧 SSE 连接,不残留轮询。
+ * 复用 LogViewer(mode="sse",tail 200 + 暂停/继续跟随),phpFpmLogsUrl 需带版本(version)
+ * 与类型(type);切换即重挂载(key),断开旧 SSE 连接,不残留轮询。
  */
 import { useState } from 'react'
 import { api } from '../../api/client'
@@ -16,7 +16,12 @@ const LOG_SEGMENTS: ReadonlyArray<{ value: PhpFpmLogType; label: string }> = [
   { value: 'slow', label: '慢日志' },
 ]
 
-export function LogsTab() {
+export interface LogsTabProps {
+  /** 实例版本(minor,如 "8.2";由 runtime.version 前两段得出) */
+  version: string
+}
+
+export function LogsTab({ version }: LogsTabProps) {
   const [type, setType] = useState<PhpFpmLogType>('main')
 
   return (
@@ -45,13 +50,13 @@ export function LogsTab() {
       <LogViewer
         key={type}
         mode="sse"
-        url={api.phpFpmLogsUrl(TAIL, 1, type)}
+        url={api.phpFpmLogsUrl(version, TAIL, 1, type)}
         heightClass="h-[46vh]"
       />
       <p className="text-xs text-slate-400">
         {type === 'main'
-          ? `主日志为 php-fpm error_log 输出,展示最近 ${TAIL} 行`
-          : `慢日志记录执行超过 3 秒的请求(需配置 request_slowlog_timeout),展示最近 ${TAIL} 行`}
+          ? `PHP ${version} 主日志为 php-fpm error_log 输出,展示最近 ${TAIL} 行`
+          : `PHP ${version} 慢日志记录执行超过 3 秒的请求(需配置 request_slowlog_timeout),展示最近 ${TAIL} 行`}
       </p>
     </section>
   )

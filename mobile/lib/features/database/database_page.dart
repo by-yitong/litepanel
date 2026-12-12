@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/navigation.dart';
@@ -67,6 +68,11 @@ class _DatabasePageState extends ConsumerState<DatabasePage> {
       appBar: AppBar(
         title: const Text('数据库'),
         actions: [
+          IconButton(
+            tooltip: '回收站',
+            icon: const Icon(Icons.auto_delete_outlined),
+            onPressed: () => context.push('/trash'),
+          ),
           if (canAdd)
             IconButton(
               tooltip: _engine == 'redis' ? '添加实例' : '添加服务器',

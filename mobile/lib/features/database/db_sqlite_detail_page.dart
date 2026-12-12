@@ -83,22 +83,33 @@ class _SqliteDetailPageState extends ConsumerState<SqliteDetailPage> {
     }
   }
 
-  /// 删除文件库:DELETE /db/sqlite/files/:id(记录 + 磁盘 .db/wal/shm);
+  /// 删除文件库:默认移入回收站(DELETE /db/sqlite/files/:id,可在回收站恢复);
+  /// 「永久删除」再作危险确认,DELETE ...?permanent=1(记录 + 磁盘 .db/wal/shm,不可恢复)。
   /// 成功后 pop 回列表(列表在返回后自动刷新)。
   Future<void> _deleteFile() async {
-    final ok = await ConfirmSheet.show(
+    final choice = await RecycleDeleteSheet.show(
       context,
-      title: '删除文件库「${_file.name}」?\n将删除记录与磁盘上的 .db 文件(含 wal/shm),数据不可恢复。',
-      danger: true,
-      confirmLabel: '删除',
+      title: '删除文件库「${_file.name}」',
+      message: '删除后可在回收站恢复;永久删除不可恢复。',
     );
-    if (!ok || !mounted) return;
+    if (choice == null || !mounted) return;
+    final permanent = choice == RecycleDeleteChoice.permanent;
+    if (permanent) {
+      final ok = await ConfirmSheet.show(
+        context,
+        title: '永久删除文件库「${_file.name}」?\n将删除记录与磁盘上的 .db 文件(含 wal/shm),数据不可恢复。',
+        danger: true,
+        confirmLabel: '永久删除',
+      );
+      if (!ok || !mounted) return;
+    }
     try {
-      await ref
-          .read(apiClientProvider)
-          .delete<dynamic>('/db/sqlite/files/${_file.id}');
+      await ref.read(apiClientProvider).delete<dynamic>(
+            '/db/sqlite/files/${_file.id}',
+            query: permanent ? {'permanent': '1'} : null,
+          );
       if (!mounted) return;
-      _snack('文件库已删除');
+      _snack(permanent ? '文件库已永久删除' : '已移入回收站,可在回收站恢复');
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;

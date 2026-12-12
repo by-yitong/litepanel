@@ -6,7 +6,7 @@
 
 - **应用管理**:两种运行模式统一管理——Docker(镜像/端口/卷/环境变量,后台拉取并创建容器)与本地运行(面板托管子进程,指定命令/工作目录/运行环境);启动/停止/重启/卸载,SSE 实时日志
 - **站点管理**(v0.3):基于 Caddy——未安装时站点页门控引导(安装弹窗实时日志,装完按钮变版本号);站点页顶部类型 tab(全部 / 静态 / PHP / Node / Go / Python / Java / Docker / 反向代理)兼做列表筛选与建站默认类型;静态站自动创建 `wwwroot/<域名>` 根目录与占位 index.html;自动生成 Caddyfile 并热加载;HTTPS 三模式(自动证书 / 仅 HTTP / 手动导入证书);创建时域名解析检测
-- **运行环境**:Node.js / Python / Java / Go / PHP 官方包**原生安装到系统**(非 Docker),版本管理、默认版本切换、依赖命令执行(npm/pip/go 或自定义命令)
+- **运行环境**:Node.js / Python / Java / Go / PHP 官方包**原生安装到系统**(非 Docker),版本管理、默认版本切换、依赖命令执行(npm/pip/go 或自定义命令);PHP 支持多版本并存——php-fpm 按版本多实例(unix socket),每个 PHP 站点可选自己的版本
 - **文件管理**(v0.2 六模块):目录浏览/上传下载/编辑/复制移动/压缩解压/搜索;普通用户锁定在自己 `wwwroot/<用户名>/` 目录内(v0.6)
 - **计划任务、MySQL 管理、Web 终端、防火墙、软件商店**(v0.2 六模块):计划任务/软件商店按用户隔离;MySQL 普通用户可管自己的库(库名自动加用户名前缀),服务器与 SQL 控制台 admin;终端普通用户落在自己目录;防火墙普通用户只读(v0.6)
 - **多用户**(v0.5):admin/user 两级角色;应用/站点/任务按用户隔离(跨用户访问 404),静态站根目录按用户分 `wwwroot/<用户名>/`;docker 容器打归属标签;用户管理(创建/重置密码/禁用/删除保护)+ 操作日志审计(按人区分)
@@ -77,7 +77,7 @@ cd ../backend && go build -o litepanel ./cmd/server
 - Caddy 自动 HTTPS 需真实域名与 80/443 可达,本地仅验证了 HTTP 模式与配置生成;非 root 绑定 80/443 需 setcap 或改高位端口
 - 面板以普通用户运行,Caddy 与 php-fpm 由面板作为子进程托管(随面板退出而停止,重启自动拉起)
 - Python 版本列表来自 python-build-standalone最新 release 的资产解析,较脆弱
-- PHP 为单实例 php-fpm(默认版本运行时,listen 127.0.0.1:9000,`LITEPANEL_PHP_FPM_ADDR` 可改),服务全部 PHP 站点;多 PHP 版本并存按站点选择属后续需求;PHP 版本列表不区分大版本分支(7.x/8.x 混排降序)
+- PHP 为多实例 php-fpm(v0.16):每个 major.minor 一个实例,监听 `dataDir/php-fpm/<minor>/fpm.sock`(unix socket,`LITEPANEL_PHP_FPM_ADDR` 已废弃),PHP 站点经 `phpVersion` 选择版本;PHP 版本列表不区分大版本分支(7.x/8.x 混排降序)
 - Composer、站点建站弹窗内数据库/FTP 创建选项仍为预留位(MySQL 管理在独立「数据库」页)
 - 多用户:Web 终端与计划任务命令以面板的单一系统用户执行(无 chroot/命令白名单,非安全隔离边界);MySQL SQL 控制台/服务器管理、防火墙写操作、运行环境安装为 admin-only;细粒度 RBAC/配额未做
 - 共享(v0.7):容器在面板外删除后其共享授权成孤儿(需手动撤销);文件管理器共享挂载仅覆盖 Root 在面板 wwwroot 内的 static 站点(root 指向 wwwroot 之外时不建立挂载,站点配置不受影响);共享粒度为整站点/整容器,无子目录级授权

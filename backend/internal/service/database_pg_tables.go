@@ -597,3 +597,73 @@ func (s *PgService) TruncateTableFor(ctx context.Context, viewer *Viewer, id uin
 	}
 	return n, sql, nil
 }
+
+// ---------- 条件查询(可视化搜索) ----------
+
+// QueryTableFor 可视化条件查询:结构取列白名单 → 条件拼 WHERE(恒 AND;比较/in 用文本字面量,
+// 未知字面量由 PG 按列类型解析,非法值服务端报错沿 stderr→400;like 族对非字符列左侧加
+// ::text 强转,共用构件见 database_tables.go)→ COUNT 单查 + to_json 分页数据逐行解析。
+// 默认排序走主键 ASC(无主键无 ORDER BY);sql 回显实际执行的数据查询语句(不含 COUNT)。
+func (s *PgService) QueryTableFor(ctx context.Context, viewer *Viewer, id uint, database, table string, req *DbQueryRequest) (*DbTableQueryResult, error) {
+	if err := dbValidateIdent(table); err != nil {
+		return nil, err
+	}
+	srv, err := s.pgTablesAccess(viewer, id, database)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.pgTableStructure(ctx, srv, database, table)
+	if err != nil {
+		return nil, err
+	}
+	columns := dbColumnNames(st)
+	page, pageSize, err := dbQueryPageParams(req.Page, req.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	where, err := dbQueryWhere(req.Conditions, st.Columns, pgQuoteIdent, true)
+	if err != nil {
+		return nil, err
+	}
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM public.%s", pgQuoteIdent(table))
+	if where != "" {
+		countSQL += " WHERE " + where
+	}
+	countRows, err := s.pgRunSQLDB(ctx, srv, database, countSQL)
+	if err != nil {
+		return nil, err
+	}
+	var total int64
+	if len(countRows) > 0 && len(countRows[0]) > 0 {
+		total, _ = strconv.ParseInt(strings.TrimSpace(countRows[0][0]), 10, 64)
+	}
+	sql := fmt.Sprintf("SELECT to_json(x) FROM (SELECT * FROM public.%s", pgQuoteIdent(table))
+	if where != "" {
+		sql += " WHERE " + where
+	}
+	sql += ") x"
+	if ob := dbOrderByClause("", "", st.PrimaryKey, pgQuoteIdent); ob != "" {
+		sql += " " + ob
+	}
+	sql += fmt.Sprintf(" LIMIT %d OFFSET %d", pageSize, (page-1)*pageSize)
+	rows, err := s.pgRunSQLDB(ctx, srv, database, sql)
+	if err != nil {
+		return nil, err
+	}
+	data := make([][]any, 0, len(rows))
+	for _, r := range rows {
+		if len(r) == 0 {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(r[0]), &m); err != nil {
+			return nil, Errf(400, "行数据解析失败: %v", err)
+		}
+		row := make([]any, len(columns))
+		for i, c := range columns {
+			row[i] = m[c] // 缺失列 → nil
+		}
+		data = append(data, row)
+	}
+	return &DbTableQueryResult{SQL: sql, Columns: columns, Total: total, Page: page, PageSize: pageSize, Rows: data}, nil
+}

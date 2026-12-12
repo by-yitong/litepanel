@@ -485,7 +485,25 @@ func (s *RuntimeService) Unlink(id uint) (*model.Runtime, error) {
 	return s.Get(id)
 }
 
-// Uninstall 异步卸载:删除安装目录与记录;被应用引用或存在 php 站点时 400 拒绝。
+// hasOtherReadyPHPSource minor 是否还有 excludeID 之外的 ready php 运行环境来源
+// (卸载保护:同 minor 另有来源时,站点解析规则会自然落到其余版本)。
+func (s *RuntimeService) hasOtherReadyPHPSource(minor string, excludeID uint) bool {
+	var rts []model.Runtime
+	if err := s.DB.Where("name = ? AND status = ?", "php", model.RuntimeStatusReady).Find(&rts).Error; err != nil {
+		return false
+	}
+	for i := range rts {
+		if rts[i].ID != excludeID && MajorMinor(rts[i].Version) == minor {
+			return true
+		}
+	}
+	return false
+}
+
+// Uninstall 异步卸载:删除安装目录与记录;被应用引用时 400 拒绝。
+// php 额外保护(v0.16 多实例):被卸载版本的 minor 仍是任何站点(不限 enabled)
+// phpVersion 引用的唯一 ready 来源 → 400;无站点引用则放行,并停掉对应实例(若在运行)。
+// 放行卸载(同 minor 另有来源且仍有站点引用)时,任务成功后用剩余来源拉回实例,避免站点 502。
 func (s *RuntimeService) Uninstall(viewer *Viewer, id uint) (*model.Task, error) {
 	rt, err := s.Get(id)
 	if err != nil {
@@ -496,11 +514,21 @@ func (s *RuntimeService) Uninstall(viewer *Viewer, id uint) (*model.Task, error)
 	if count > 0 {
 		return nil, Errf(400, "该运行环境正被 %d 个应用引用,无法卸载", count)
 	}
+	keepServingMinor := ""
 	if rt.Name == "php" {
-		var phpSites int64
-		s.DB.Model(&model.Site{}).Where("type = ?", model.SiteTypePHP).Count(&phpSites)
-		if phpSites > 0 {
-			return nil, Errf(400, "存在 %d 个 PHP 站点,请先删除后再卸载", phpSites)
+		minor := MajorMinor(rt.Version)
+		var refs int64
+		s.DB.Model(&model.Site{}).Where("type = ? AND php_version = ?", model.SiteTypePHP, minor).Count(&refs)
+		if refs > 0 && !s.hasOtherReadyPHPSource(minor, rt.ID) {
+			return nil, Errf(400, "仍有站点使用 PHP %s,请先切换这些站点的版本", minor)
+		}
+		if refs > 0 {
+			keepServingMinor = minor
+		}
+		if s.PHPFPM != nil {
+			if err := s.PHPFPM.Stop(minor); err != nil {
+				return nil, Errf(500, "停止 php-fpm(%s) 失败: %v", minor, err)
+			}
 		}
 	}
 	task, err := s.Tasks.CreateFor(viewer, model.TaskTypeRuntimeUninstall, fmt.Sprintf("卸载运行环境 %s %s", rt.Name, rt.Version), "runtime", &rt.ID)
@@ -542,6 +570,12 @@ func (s *RuntimeService) Uninstall(viewer *Viewer, id uint) (*model.Task, error)
 		}
 		if err := s.DB.Delete(&model.Runtime{}, target.ID).Error; err != nil {
 			return fmt.Errorf("删除运行环境记录失败: %w", err)
+		}
+		if keepServingMinor != "" && s.PHPFPM != nil {
+			// 同 minor 仍有站点引用:解析规则会落到剩余来源,拉回实例(失败不判任务失败,避免记录已删却报错)
+			if err := s.PHPFPM.EnsureRunning(keepServingMinor); err != nil {
+				log.Logf("卸载完成,但拉起 php-fpm(%s) 失败: %v", keepServingMinor, err)
+			}
 		}
 		log.Logf("运行环境 %s %s 已卸载", target.Name, target.Version)
 		return nil

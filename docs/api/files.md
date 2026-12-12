@@ -169,16 +169,27 @@
 
 ## POST /api/v1/files/delete
 
-批量递归删除。不存在的路径跳过,不报错。
+批量递归删除。不存在的路径跳过,不报错。逐条处理,遇错立即返回(已处理条目不回滚)。
+
+**回收站(默认)**:`permanent` 缺省 `false`,逐条**移入回收站**(而非直删),可在 [trash.md](trash.md) 的文件回收站中恢复/彻底删除/等待保留期(默认 30 天)自动清理。入站沿用现有校验(绝对路径、写禁区、顶层系统目录、只读共享挂载);`permanent: true` 跳过回收站维持直删。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| paths | string[] | 是 | 待删除路径(用户视角绝对路径) |
+| permanent | bool | 否 | `true` 永久删除(跳过回收站);缺省 `false` 入回收站 |
 
 ```json
-// 请求
+// 请求(默认入回收站)
 { "paths": ["/wwwroot/a.txt", "/wwwroot/olddir", "/already/gone"] }
 // 200(第三个路径不存在,静默跳过)
 { "code": 0, "message": "success", "data": { "ok": true } }
+// 请求(永久删除)
+{ "paths": ["/wwwroot/a.txt"], "permanent": true }
 // 400 命中写禁区
 { "code": 400, "message": "禁止对系统目录执行写操作: /proc", "data": null }
 ```
+
+审计:`files.delete`(permanent 时 detail 注明「永久删除」)。
 
 ## POST /api/v1/files/chmod
 

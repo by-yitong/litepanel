@@ -46,6 +46,31 @@ grep -q "使用内嵌前端" "$SMOKE_LOG" || { cat "$SMOKE_LOG"; die "内嵌前�
 rm -rf "$SMOKE_DIR" "$SMOKE_LOG"
 log "二进制就绪:$(du -h "$BIN" | cut -f1) $(basename "$BIN")"
 
+# ---------- 2.5 构建 WAF 增强版 Caddy(LP_WITH_WAF=0 可跳过) ----------
+# coraza-caddy(OWASP CRS 内嵌)+ caddy-ratelimit(为 CC 防护预留),与面板一起分发;
+# 服务器上的 Caddy 由面板托管于 <DataDir>/caddy/caddy,替换后随 litepanel 重启生效。
+CADDY_BIN=""
+if [ "${LP_WITH_WAF:-1}" = "1" ]; then
+  log "构建 WAF 增强版 Caddy (coraza + ratelimit) ..."
+  XCGO="$(command -v xcaddy || true)"
+  if [ -z "$XCGO" ] && [ -x "$(go env GOPATH)/bin/xcaddy" ]; then
+    XCGO="$(go env GOPATH)/bin/xcaddy"
+  fi
+  if [ -z "$XCGO" ]; then
+    log "xcaddy 不存在,go install 安装 ..."
+    go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
+    XCGO="$(go env GOPATH)/bin/xcaddy"
+  fi
+  CADDY_BIN="$REPO/backend/caddy-linux"
+  GOOS=linux GOARCH=amd64 "$XCGO" build \
+    --with github.com/corazawaf/coraza-caddy/v2 \
+    --with github.com/mholt/caddy-ratelimit \
+    --output "$CADDY_BIN" || die "WAF Caddy 构建失败"
+  [ -x "$CADDY_BIN" ] || die "WAF Caddy 构建产物不存在"
+  "$CADDY_BIN" list-modules 2>/dev/null | grep -q 'http.handlers.waf' || die "WAF Caddy 缺少 coraza 模块"
+  log "WAF Caddy 就绪:$(du -h "$CADDY_BIN" | cut -f1) $(basename "$CADDY_BIN")(已校验 coraza 模块)"
+fi
+
 # ---------- 3. 上传(无 sshpass 时走 SSH_ASKPASS) ----------
 if [ -z "${LP_SSH_PASS:-}" ] && ! ssh -o BatchMode=yes -o ConnectTimeout=5 "$HOST" true 2>/dev/null; then
   die "需要密码:请以 LP_SSH_PASS='<密码>' 环境变量提供"
@@ -68,6 +93,24 @@ trap cleanup EXIT
 
 log "上传到 $HOST:$REMOTE_DIR/litepanel.new ..."
 ssh_run "cat > $REMOTE_DIR/litepanel.new" <"$BIN"
+
+# WAF 增强版 Caddy:先传 .new 再原子替换,旧二进制留 .bak 便于手动回滚
+# (替换磁盘文件不影响运行中的进程;随下方 systemctl restart litepanel,
+#  同 cgroup 的 caddy 一并被停,面板 Recover 以新二进制拉起)。
+# 路径:面板托管的 Caddy 在 <DataDir>/caddy/caddy;DataDir 优先取 systemd unit 的
+# LITEPANEL_DATA_DIR(与 config.go resolveDataDir 的最高优先级一致),无则回退 REMOTE_DIR。
+if [ -n "$CADDY_BIN" ]; then
+  DATA_DIR="$(ssh_run "grep -o '^Environment=LITEPANEL_DATA_DIR=.*' $UNIT 2>/dev/null | cut -d= -f3 | tail -1" || true)"
+  [ -n "$DATA_DIR" ] || DATA_DIR="$REMOTE_DIR"
+  log "上传 WAF Caddy 到 $HOST:$DATA_DIR/caddy/caddy ..."
+  ssh_run "
+set -e
+mkdir -p $DATA_DIR/caddy
+if [ -f $DATA_DIR/caddy/caddy ]; then cp $DATA_DIR/caddy/caddy $DATA_DIR/caddy/caddy.bak; fi
+"
+  ssh_run "cat > $DATA_DIR/caddy/caddy.new" <"$CADDY_BIN"
+  ssh_run "chmod 0755 $DATA_DIR/caddy/caddy.new && mv $DATA_DIR/caddy/caddy.new $DATA_DIR/caddy/caddy"
+fi
 
 # ---------- 4. 远端替换 + 重启 + 验证 ----------
 log "替换二进制并重启 litepanel 服务 ..."
