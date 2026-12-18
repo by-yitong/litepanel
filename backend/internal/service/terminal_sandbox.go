@@ -5,12 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 )
 
 // TerminalSandbox 普通用户终端的 bubblewrap 隔离描述。
 // 管理员不走沙箱;普通用户只能看到本人目录、被共享目录与只读系统目录。
 type TerminalSandbox struct {
+	UserID   uint // 面板用户 ID,映射运行 uid/gid(100000+ID),沙箱内绝不为 root
 	Username string
 	Home     string            // 宿主路径:<wwwroot>/<username>,沙箱内挂到 /home/<username>(同时保留宿主路径别名)
 	Shared   []SharedSiteMount // 被共享站点,按 Writable 决定 bind / ro-bind
@@ -42,7 +45,13 @@ func (sb *TerminalSandbox) command(shell string) (*exec.Cmd, error) {
 		return nil, fmt.Errorf("创建用户目录失败: %w", err)
 	}
 
+	uid := PanelUID(sb.UserID)
+	uidStr := strconv.FormatUint(uint64(uid), 10)
+	// root 面板:本人目录属主交给映射身份、可写共享加 ACL,降权后仍可写;
+	// 非 root 面板(开发环境)靠 userns 映射显示普通身份,文件访问仍为面板用户。
+	ensureOrdinaryOwnership(sb.Home, uid, sb.Shared)
 	args := []string{
+		"--unshare-user", "--uid", uidStr, "--gid", uidStr,
 		"--unshare-pid", "--unshare-ipc", "--unshare-uts",
 		"--hostname", "litepanel",
 		"--die-with-parent",
@@ -130,5 +139,12 @@ func (sb *TerminalSandbox) command(shell string) (*exec.Cmd, error) {
 		"--chdir", home,
 		shell,
 	)
-	return exec.Command(bwrap, args...), nil
+	cmd := exec.Command(bwrap, args...)
+	if os.Geteuid() == 0 {
+		// 真降权:bwrap 进程本身以映射 uid 运行,沙箱内外都不是 root
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			Credential: &syscall.Credential{Uid: uid, Gid: uid},
+		}
+	}
+	return cmd, nil
 }

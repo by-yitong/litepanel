@@ -35,7 +35,7 @@ func TestTerminalSandboxArgs(t *testing.T) {
 	home := t.TempDir()
 	shared := t.TempDir()
 	sb := &TerminalSandbox{
-		Username: "alice", Home: home,
+		UserID: 2, Username: "alice", Home: home,
 		Shared: []SharedSiteMount{{Prefix: "/@shared/bob/example.com", Root: shared, Writable: false}},
 	}
 	cmd, err := sb.command("/bin/bash")
@@ -44,6 +44,7 @@ func TestTerminalSandboxArgs(t *testing.T) {
 	}
 	args := strings.Join(cmd.Args, " ")
 	for _, want := range []string{
+		"--unshare-user", "--uid 100002", "--gid 100002",
 		"--unshare-pid", "--unshare-ipc", "--cap-drop ALL", "--clearenv",
 		"--ro-bind /usr /usr", "--tmpfs /tmp",
 		"--bind " + home + " /home/alice",
@@ -82,7 +83,7 @@ func TestTerminalSandboxIsolation(t *testing.T) {
 	_ = os.WriteFile(fakeBin, []byte("#!/bin/sh\necho fake-node-ok\n"), 0o755)
 
 	sb := &TerminalSandbox{
-		Username: "alice", Home: alice, DataDir: dataDir,
+		UserID: 2, Username: "alice", Home: alice, DataDir: dataDir,
 		Shared: []SharedSiteMount{
 			{Prefix: "/@shared/bob/ro.example.com", Root: sharedRO, Writable: false},
 			{Prefix: "/@shared/bob/rw.example.com", Root: sharedRW, Writable: true},
@@ -93,6 +94,7 @@ func TestTerminalSandboxIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := strings.Join([]string{
+		"echo UID=$(id -u)",
 		"echo HOME=$HOME",
 		"pwd",
 		"ls /home",
@@ -114,6 +116,7 @@ func TestTerminalSandboxIsolation(t *testing.T) {
 	}
 	text := string(out)
 	for _, want := range []string{
+		"UID=100002",
 		"HOME=/home/alice", "/home/alice", "NO_BOB", "NO_DB", "NO_SHADOW",
 		"WRITE_OWN_OK", "WRITE_TMP_OK", "WRITE_RO_BLOCKED", "WRITE_RW_OK",
 		"WRITE_USR_BLOCKED", "fake-node-ok",

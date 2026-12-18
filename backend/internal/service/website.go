@@ -1099,8 +1099,8 @@ func (s *WebsiteService) SitePerms(viewer *Viewer, site *model.Site) SharePerms 
 }
 
 // rootViewOf 站点根目录在文件管理器中的用户视角路径(空 = 无可跳转目录):
-// admin → 服务端绝对路径;归属人 → 相对自身牢笼根(/<目录名>);
-// 被共享者 → /@shared/<owner>/<目录名>(与文件管理器挂载口径一致,不可挂载则空)。
+// admin → 服务端绝对路径;归属人 → /home/<用户名>/<目录名>(与终端家目录一致);
+// 被共享者 → /home/<用户名>/@shared/<owner>/<目录名>(不可挂载则空)。
 func (s *WebsiteService) rootViewOf(viewer *Viewer, site *model.Site) string {
 	if site == nil || site.Root == "" {
 		return ""
@@ -1113,14 +1113,17 @@ func (s *WebsiteService) rootViewOf(viewer *Viewer, site *model.Site) string {
 		root := filepath.Clean(site.Root)
 		if pathWithin(base, root) {
 			if rel, err := filepath.Rel(base, root); err == nil {
-				return "/" + filepath.ToSlash(rel)
+				if rel == "." {
+					return "/home/" + viewer.Username
+				}
+				return "/home/" + viewer.Username + "/" + filepath.ToSlash(rel)
 			}
 		}
 		return ""
 	}
 	if site.Shared {
 		if prefix, ok := s.ShareMountPrefixFor(site, site.OwnerUsername); ok {
-			return prefix
+			return "/home/" + viewer.Username + prefix
 		}
 	}
 	return ""
@@ -1230,6 +1233,10 @@ func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Si
 	}
 	if err := s.ensureStaticRoot(site.Root, site.Domains[0], site.Type); err != nil {
 		return nil, err
+	}
+	// 普通用户站点文件属主归本人(终端/PHP/应用以本人身份运行可写)
+	if viewer != nil && !viewer.IsAdmin {
+		ensureOrdinaryOwnership(s.WWWRootBase(viewer), PanelUID(viewer.ID), nil)
 	}
 	site.ID = 0
 	if viewer != nil {

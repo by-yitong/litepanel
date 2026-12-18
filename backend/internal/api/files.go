@@ -3,6 +3,7 @@ package api
 // 文件管理器路由:契约见 docs/plan-six-features.md 第 1 节 / docs/api/files.md。
 // v0.6:所有登录用户可用;普通用户路径经 FilesJail 锁定在 <wwwroot>/<username>/ 内,
 // 请求路径按用户视角翻译、响应路径回译;admin 维持全盘绝对路径。
+// 普通用户视角与终端 bubblewrap 一致:家目录 /home/<username>,共享在 ~/​@shared 下。
 
 import (
 	"mime/multipart"
@@ -35,14 +36,14 @@ func (h *filesHandlers) jail(c *gin.Context) (*service.FilesJail, bool) {
 }
 
 // filesJailFor 构建当前请求的路径牢笼;admin 返回 (nil, true) 表示不限制。失败时已写响应。
-// v0.7:普通用户的牢笼额外挂载被共享给自己的静态站点目录(/@shared/<owner>/<目录名>)。
+// v0.7:普通用户的牢笼额外挂载被共享给自己的静态站点目录(~/​@shared/<owner>/<目录名>)。
 // 回收站恢复路由同样使用(文件恢复的原路径 jail 校验)。
 func filesJailFor(c *gin.Context, website *service.WebsiteService) (*service.FilesJail, bool) {
 	viewer := viewerFrom(c)
 	if viewer.IsAdmin {
 		return nil, true
 	}
-	jail, err := service.NewFilesJail(website.WWWRootBase(viewer))
+	jail, err := service.NewFilesJailHome(website.WWWRootBase(viewer), viewer.Username)
 	if err != nil {
 		respondErr(c, err)
 		return nil, false
@@ -176,7 +177,19 @@ func (h *filesHandlers) filesList(c *gin.Context) {
 	if !ready {
 		return
 	}
-	path, valid := filesResolve(c, jail, c.Query("path"))
+	reqPath := c.Query("path")
+	// 虚拟目录 ~/​@shared 与 ~/​@shared/<owner>:与终端挂载层级一致,无对应实体目录
+	if jail != nil {
+		if names, virtual := jail.VirtualList(reqPath); virtual {
+			entries := make([]service.FilesEntry, 0, len(names))
+			for _, name := range names {
+				entries = append(entries, service.FilesEntry{Name: name, IsDir: true, Mode: "drwxr-xr-x"})
+			}
+			ok(c, &service.FilesListResult{Path: jail.ViewRoot() + strings.TrimPrefix(strings.TrimSuffix(reqPath, "/"), jail.ViewRoot()), Entries: entries})
+			return
+		}
+	}
+	path, valid := filesResolve(c, jail, reqPath)
 	if !valid {
 		return
 	}
@@ -184,6 +197,18 @@ func (h *filesHandlers) filesList(c *gin.Context) {
 	if err != nil {
 		respondErr(c, err)
 		return
+	}
+	// 家目录列表注入虚拟 @shared 入口(有共享挂载且实体目录不存在时),与终端 ls ~ 一致
+	if jail != nil && jail.HasMounts() && jail.IsHomePath(reqPath) {
+		has := false
+		for _, e := range res.Entries {
+			if e.Name == "@shared" {
+				has = true
+			}
+		}
+		if !has {
+			res.Entries = append(res.Entries, service.FilesEntry{Name: "@shared", IsDir: true, Mode: "drwxr-xr-x"})
+		}
 	}
 	res.Path = filesRestore(jail, res.Path)
 	ok(c, res)
@@ -227,6 +252,7 @@ func (h *filesHandlers) filesSaveContent(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, path)
 	h.record(c, "files.save", req.Path)
 	ok(c, gin.H{"ok": true})
 }
@@ -251,6 +277,7 @@ func (h *filesHandlers) filesMkdir(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, path)
 	h.record(c, "files.mkdir", req.Path)
 	ok(c, gin.H{"ok": true})
 }
@@ -275,6 +302,7 @@ func (h *filesHandlers) filesCreate(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, path)
 	h.record(c, "files.create", req.Path)
 	ok(c, gin.H{"ok": true})
 }
@@ -303,6 +331,7 @@ func (h *filesHandlers) filesRename(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, newPath)
 	h.record(c, "files.rename", req.Path+" -> "+req.NewPath)
 	ok(c, gin.H{"ok": true})
 }
@@ -332,6 +361,7 @@ func (h *filesHandlers) filesCopy(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, dst)
 	h.record(c, "files.copy", req.Src+" -> "+req.Dst)
 	ok(c, gin.H{"ok": true})
 }
@@ -360,6 +390,7 @@ func (h *filesHandlers) filesMove(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, dst)
 	h.record(c, "files.move", req.Src+" -> "+req.Dst)
 	ok(c, gin.H{"ok": true})
 }
@@ -452,6 +483,7 @@ func (h *filesHandlers) filesCompress(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, dest)
 	h.record(c, "files.compress", req.Dest)
 	ok(c, gin.H{"ok": true})
 }
@@ -481,6 +513,7 @@ func (h *filesHandlers) filesExtract(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, dest)
 	h.record(c, "files.extract", req.Src+" -> "+req.Dest)
 	ok(c, gin.H{"ok": true})
 }
@@ -535,6 +568,7 @@ func (h *filesHandlers) filesUpload(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewerFrom(c).ID, fullDir)
 	h.record(c, "files.upload", dir)
 	ok(c, gin.H{"ok": true})
 }

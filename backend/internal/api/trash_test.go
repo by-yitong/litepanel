@@ -315,7 +315,7 @@ func TestTrashFilesUserVisibilityAndRestore(t *testing.T) {
 	resp = e.do(t, http.MethodPost, fmt.Sprintf("/api/v1/trash/files/%d/restore", id), nil, aliceToken)
 	out = expectEnvelope(t, resp, 200)
 	data := out["data"].(map[string]any)
-	if data["ok"] != true || data["path"] != "/a.txt" {
+	if data["ok"] != true || data["path"] != "/home/alice/a.txt" {
 		t.Fatalf("恢复响应不符: %v", data)
 	}
 	if body, err := os.ReadFile(abs); err != nil || string(body) != "body" {
@@ -387,7 +387,7 @@ func TestTrashFilesRestoreJail(t *testing.T) {
 
 	siteID, root := shareCreateStaticSite(t, e, aliceToken, "ttrash.example.com")
 	key := strconv.Itoa(siteID)
-	mount := "/@shared/alice/" + root[strings.LastIndex(root, "/")+1:]
+	mount := "/home/bob/@shared/alice/" + root[strings.LastIndex(root, "/")+1:]
 
 	// 先给 manage(bob 可写挂载),bob 删除挂载内文件入站
 	shareGrant(t, e, aliceToken, map[string]any{

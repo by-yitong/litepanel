@@ -186,3 +186,84 @@ func TestFilesJailMountRejectsEscape(t *testing.T) {
 		t.Fatal("挂载内符号链接逃逸应 403")
 	}
 }
+
+// TestFilesJailHomeView 家目录视角:与终端一致 /home/<用户名>,共享在 ~/​@shared 下;
+// 越界(/etc、/home/<他人>、/home)拒绝;旧视角兼容;虚拟目录列表。
+func TestFilesJailHomeView(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "wwwroot", "bob")
+	shared := filepath.Join(base, "wwwroot", "alice", "example.com")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	jail, err := NewFilesJailHome(root, "bob")
+	if err != nil {
+		t.Fatalf("创建 jail 失败: %v", err)
+	}
+	jail.Mount("/@shared/alice/example.com", shared, false)
+
+	if jail.ViewRoot() != "/home/bob" {
+		t.Fatalf("ViewRoot 不符: %s", jail.ViewRoot())
+	}
+	// 家目录与子路径解析/回译
+	full, err := jail.Resolve("/home/bob")
+	if err != nil || full != root {
+		t.Fatalf("家目录解析不符: %s %v", full, err)
+	}
+	full, err = jail.Resolve("/home/bob/site/index.html")
+	if err != nil || full != filepath.Join(root, "site", "index.html") {
+		t.Fatalf("家目录子路径解析不符: %s %v", full, err)
+	}
+	if back := jail.Restore(root); back != "/home/bob" {
+		t.Fatalf("家目录回译不符: %s", back)
+	}
+	if back := jail.Restore(filepath.Join(root, "site")); back != "/home/bob/site" {
+		t.Fatalf("子目录回译不符: %s", back)
+	}
+	// 共享挂载在家目录下
+	full, err = jail.Resolve("/home/bob/@shared/alice/example.com/index.html")
+	if err != nil || full != filepath.Join(shared, "index.html") {
+		t.Fatalf("共享路径解析不符: %s %v", full, err)
+	}
+	if back := jail.Restore(shared); back != "/home/bob/@shared/alice/example.com" {
+		t.Fatalf("共享回译不符: %s", back)
+	}
+	if jail.Writable("/home/bob/@shared/alice/example.com/x") {
+		t.Fatal("只读共享不应可写")
+	}
+	if jail.Writable("/home/bob/@shared") || jail.Writable("/home/bob/@shared/alice") {
+		t.Fatal("虚拟层级不应可写")
+	}
+	if !jail.Writable("/home/bob/site") {
+		t.Fatal("本人目录应可写")
+	}
+	// 虚拟目录列表
+	names, ok := jail.VirtualList("/home/bob/@shared")
+	if !ok || len(names) != 1 || names[0] != "alice" {
+		t.Fatalf("@shared 虚拟列表不符: %v %v", names, ok)
+	}
+	names, ok = jail.VirtualList("/home/bob/@shared/alice")
+	if !ok || len(names) != 1 || names[0] != "example.com" {
+		t.Fatalf("@shared/alice 虚拟列表不符: %v %v", names, ok)
+	}
+	// 越界拒绝:系统目录、他人家目录、/home 本身、穿越
+	for _, p := range []string{"/home/alice", "/home/alice/site", "/home", "/home/bob/../../etc", "/home/bob/@shared/alice/example.com/../../.."} {
+		if _, err := jail.Resolve(p); err == nil {
+			t.Fatalf("越界路径应拒绝: %s", p)
+		}
+		if jail.Writable(p) && p != "/home/bob/../../etc" {
+			// 穿越路径 Writable 按前缀判断,Resolve 兜底拒绝;其余越界不可写
+			t.Fatalf("越界路径不应可写: %s", p)
+		}
+	}
+	// 旧视角兼容:/、/x 与 /@shared/... 均落在本人目录内,不触达系统文件
+	if full, err = jail.Resolve("/"); err != nil || full != root {
+		t.Fatalf("旧视角根应兼容: %s %v", full, err)
+	}
+	if full, err = jail.Resolve("/etc/passwd"); err != nil || full != filepath.Join(root, "etc", "passwd") {
+		t.Fatalf("旧视角 /etc 应落在本人目录: %s %v", full, err)
+	}
+	if full, err = jail.Resolve("/@shared/alice/example.com"); err != nil || full != shared {
+		t.Fatalf("旧视角共享应兼容: %s %v", full, err)
+	}
+}

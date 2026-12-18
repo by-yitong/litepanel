@@ -323,7 +323,7 @@ func (s *CronService) cronExecShell(ctx context.Context, task *model.Task, log *
 		return Errf(500, "写入脚本失败: %v", err)
 	}
 	log.Logf("执行脚本: bash %s", path)
-	return s.tasks.Exec(ctx, task.ID, log, "", nil, "bash", path)
+	return s.tasks.ExecAs(ctx, task.ID, log, "", nil, job.UserID, "bash", path)
 }
 
 func (s *CronService) cronExecURL(ctx context.Context, log *TaskLogger, job *model.CronJob) error {

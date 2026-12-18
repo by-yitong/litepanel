@@ -642,7 +642,7 @@ func (s *RuntimeService) Dependencies(viewer *Viewer, id uint, workdir string, a
 	s.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
 		log.Logf("工作目录: %s", workdir)
 		if hasCommand {
-			return s.Tasks.Exec(ctx, taskID, log, workdir, env, "/bin/bash", "-lc", command)
+			return s.Tasks.ExecAs(ctx, taskID, log, workdir, env, viewerID(viewer), "/bin/bash", "-lc", command)
 		}
 		// exec.Command 的 LookPath 按面板进程 PATH 解析,cmd.Env 不参与:
 		// 裸 pm 会命中系统 pip3/npm 而非所选运行环境,优先用运行环境 bin 下的绝对路径
@@ -651,7 +651,7 @@ func (s *RuntimeService) Dependencies(viewer *Viewer, id uint, workdir string, a
 		if info, statErr := os.Stat(full); statErr == nil && !info.IsDir() {
 			pm = full
 		}
-		return s.Tasks.Exec(ctx, taskID, log, workdir, env, pm, args...)
+		return s.Tasks.ExecAs(ctx, taskID, log, workdir, env, viewerID(viewer), pm, args...)
 	})
 	return task, nil
 }

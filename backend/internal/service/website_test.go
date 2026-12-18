@@ -1057,8 +1057,8 @@ func TestShareMountWwwrootContainment(t *testing.T) {
 	}
 }
 
-// TestRootView rootView 换算口径:admin → 服务端绝对路径;归属人 → 相对自身牢笼根;
-// 被共享者 → /@shared/<owner>/<目录名>(与挂载口径一致);代理站无 root 与牢笼外根目录 → 空。
+// TestRootView rootView 换算口径:admin → 服务端绝对路径;归属人 → /home/<用户名>/<目录名>;
+// 被共享者 → /home/<用户名>/@shared/<owner>/<目录名>;代理站无 root 与牢笼外根目录 → 空。
 func TestRootView(t *testing.T) {
 	ws := newTestWebsiteService(t)
 	ws.Shares = newShareService(ws.DB)
@@ -1107,9 +1107,9 @@ func TestRootView(t *testing.T) {
 		t.Fatalf("代理站 rootView 应为空: got %q", got)
 	}
 
-	// 归属人 → 相对自身牢笼根;牢笼外根目录 → 空(不可达)
-	if got := ws.rootViewOf(alice, inside); got != "/inside.example.com" {
-		t.Fatalf("归属人 rootView 应为 /inside.example.com: got %q", got)
+	// 归属人 → 家目录视角;牢笼外根目录 → 空(不可达)
+	if got := ws.rootViewOf(alice, inside); got != "/home/alice/inside.example.com" {
+		t.Fatalf("归属人 rootView 应为 /home/alice/inside.example.com: got %q", got)
 	}
 	if got := ws.rootViewOf(alice, outside); got != "" {
 		t.Fatalf("牢笼外根目录 rootView 应为空: got %q", got)
@@ -1121,8 +1121,8 @@ func TestRootView(t *testing.T) {
 	if err != nil {
 		t.Fatalf("被共享者查看站点失败: %v", err)
 	}
-	if bobView.RootView != "/@shared/alice/inside.example.com" {
-		t.Fatalf("被共享者 rootView 应为 /@shared/alice/inside.example.com: got %q", bobView.RootView)
+	if bobView.RootView != "/home/bob/@shared/alice/inside.example.com" {
+		t.Fatalf("被共享者 rootView 应为 /home/bob/@shared/alice/inside.example.com: got %q", bobView.RootView)
 	}
 	bobOutside, err := ws.GetSite(bob, outside.ID)
 	if err != nil {
@@ -1136,7 +1136,7 @@ func TestRootView(t *testing.T) {
 		t.Fatalf("被共享者站点列表失败: %v", err)
 	}
 	for _, row := range list {
-		if row.ID == inside.ID && row.RootView != "/@shared/alice/inside.example.com" {
+		if row.ID == inside.ID && row.RootView != "/home/bob/@shared/alice/inside.example.com" {
 			t.Fatalf("列表装饰的 rootView 不符: got %q", row.RootView)
 		}
 	}

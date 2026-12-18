@@ -21,6 +21,7 @@ import (
 type TaskManager struct {
 	db      *gorm.DB
 	dataDir string
+	wwwRoot string // 用户家目录基址,ExecAs 降权前同步属主用
 	mu      sync.Mutex
 	active  map[uint]*activeTask
 }
@@ -195,13 +196,35 @@ func (tm *TaskManager) runFn(ctx context.Context, log *TaskLogger, fn func(ctx c
 }
 
 // Exec 在任务上下文中执行外部命令:输出进 log,独立进程组,取消时杀整组。
+// 系统级命令(docker pull、运行环境安装等)用此入口,保持面板身份。
 func (tm *TaskManager) Exec(ctx context.Context, taskID uint, log io.Writer, dir string, env []string, name string, args ...string) error {
+	return tm.exec(ctx, taskID, log, dir, env, nil, name, args...)
+}
+
+// ExecAs 执行归属用户的代码(计划任务脚本、依赖命令、venv/依赖安装):
+// 普通用户以其映射身份运行,绝不以 root 代跑;管理员保持面板身份。
+func (tm *TaskManager) ExecAs(ctx context.Context, taskID uint, log io.Writer, dir string, env []string, ownerID uint, name string, args ...string) error {
+	cred, owner := ordinaryCredential(tm.db, ownerID)
+	if cred != nil {
+		wwwRoot := tm.wwwRoot
+		if wwwRoot == "" {
+			wwwRoot = filepath.Join(tm.dataDir, "wwwroot")
+		}
+		chownIfOwnHome(wwwRoot, owner, dir)
+		// 环境补 HOME/USER,避免降权进程仍指向 root 家目录
+		home := filepath.Join(wwwRoot, owner.Username)
+		env = append(append([]string{}, env...), "HOME="+home, "USER="+owner.Username, "LOGNAME="+owner.Username)
+	}
+	return tm.exec(ctx, taskID, log, dir, env, cred, name, args...)
+}
+
+func (tm *TaskManager) exec(ctx context.Context, taskID uint, log io.Writer, dir string, env []string, cred *syscall.Credential, name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdout = log
 	cmd.Stderr = log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: cred}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("启动命令 %s 失败: %w", name, err)
 	}

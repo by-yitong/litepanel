@@ -88,6 +88,7 @@ func (h *trashHandlers) restoreFile(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	service.ChownOwnPaths(jail, viewer.ID, dst)
 	path := dst
 	if jail != nil {
 		path = filesRestore(jail, dst)

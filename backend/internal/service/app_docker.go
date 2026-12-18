@@ -2,6 +2,8 @@ package service
 
 import (
 	"fmt"
+	"os/user"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -20,7 +22,15 @@ func ContainerNameForApp(app *model.App) string {
 //
 // ownerUsername 为归属用户名(v0.5 容器标签 litepanel.owner),为空时不输出 label。
 func BuildRunArgs(containerName string, app *model.App, ownerUsername string) []string {
+	return buildRunArgs(containerName, app, ownerUsername, "")
+}
+
+// buildRunArgs runUser 非空时追加 --user <uid:gid>(普通用户应用强制映射普通身份)。
+func buildRunArgs(containerName string, app *model.App, ownerUsername, runUser string) []string {
 	args := []string{"run", "-d", "--name", containerName, "--restart", "unless-stopped"}
+	if runUser != "" {
+		args = append(args, "--user", runUser)
+	}
 	if ownerUsername != "" {
 		args = append(args, "--label", "litepanel.owner="+ownerUsername)
 	}
@@ -94,7 +104,20 @@ func (s *AppService) dockerStart(app *model.App, logWriter *TaskLogger) error {
 			return Errf(500, "删除旧容器失败: %v", err)
 		}
 	}
-	args := BuildRunArgs(name, app, s.ownerUsername(app))
+	// 运行身份:普通用户创建的容器强制映射普通身份;管理员可配 RunUser(系统用户),
+	// 未设置时保持镜像默认用户。
+	runUser := ""
+	var owner model.User
+	if app.UserID != 0 && s.DB.First(&owner, app.UserID).Error == nil && owner.Role != model.RoleAdmin {
+		uid := PanelUID(app.UserID)
+		runUser = fmt.Sprintf("%d:%d", uid, uid)
+		ensureOrdinaryOwnership(filepath.Join(s.Cfg.WWWRoot, owner.Username), uid, nil)
+	} else if app.RunUser != "" {
+		if u, err := user.Lookup(app.RunUser); err == nil {
+			runUser = u.Uid + ":" + u.Gid
+		}
+	}
+	args := buildRunArgs(name, app, s.ownerUsername(app), runUser)
 	var out *TaskLogger
 	if logWriter != nil {
 		out = logWriter

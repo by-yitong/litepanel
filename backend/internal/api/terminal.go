@@ -40,6 +40,7 @@ func terminalWSHandler(svc *service.TerminalService, audit *service.AuditService
 		home := website.WWWRootBase(viewer)
 		_ = os.MkdirAll(home, 0o755)
 		svc.StartSandboxed(conn, &service.TerminalSandbox{
+			UserID:   viewer.ID,
 			Username: viewer.Username,
 			Home:     home,
 			Shared:   website.SharedSiteMounts(viewer),

@@ -422,7 +422,7 @@ func (s *AppService) runProjectInit(ctx context.Context, log *TaskLogger, taskID
 		log.Logf("创建虚拟环境 %s ...", venvPath)
 		env := append(os.Environ(), "PATH="+runtimeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		python3 := filepath.Join(runtimeBin, "python3")
-		if err := s.Tasks.Exec(ctx, taskID, log, app.Workdir, env, python3, "-m", "venv", venvPath); err != nil {
+		if err := s.Tasks.ExecAs(ctx, taskID, log, app.Workdir, env, app.UserID, python3, "-m", "venv", venvPath); err != nil {
 			return fmt.Errorf("创建虚拟环境失败: %w", err)
 		}
 		venvBin = filepath.Join(venvPath, "bin")
@@ -462,7 +462,7 @@ func (s *AppService) runProjectInit(ctx context.Context, log *TaskLogger, taskID
 			} else {
 				cmdStr = "pip3 install -r requirements.txt"
 			}
-			if err := s.Tasks.Exec(ctx, taskID, log, app.Workdir, env, "/bin/bash", "-c", cmdStr); err != nil {
+			if err := s.Tasks.ExecAs(ctx, taskID, log, app.Workdir, env, app.UserID, "/bin/bash", "-c", cmdStr); err != nil {
 				return fmt.Errorf("依赖安装失败: %w", err)
 			}
 		}

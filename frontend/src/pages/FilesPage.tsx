@@ -30,6 +30,7 @@ import {
   type FormEvent,
 } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { api } from '../api/client'
 import { filesApi, filesQk } from '../api/files'
 import type { FileEntry, FileSearchEntry } from '../api/files'
 import { isWithinMount, sharesApi, sharesQk } from '../api/shares'
@@ -170,11 +171,20 @@ export default function FilesPage() {
   const { toast } = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // 路径态:初始目录支持 ?path=/xxx(应用卷目录等入口跳转),仅首挂载取一次
+  // 当前用户:普通用户默认进家目录 /home/<用户名>(与终端一致),管理员进 /
+  const meQuery = useQuery({ queryKey: ['auth', 'me'], queryFn: api.me, staleTime: 60_000 })
+  const homePath =
+    meQuery.data && meQuery.data.role !== 'admin' ? `/home/${meQuery.data.username}` : null
+
+  // 路径态:初始目录支持 ?path=/xxx(应用卷目录等入口跳转),仅首挂载取一次;
+  // 无参数时等 me 返回后按角色定默认目录(path 为 '' 表示未定,暂不请求列表)
   const [path, setPath] = useState(() => {
     const initial = searchParams.get('path')
-    return initial !== null && initial.startsWith('/') ? initial : '/'
+    return initial !== null && initial.startsWith('/') ? initial : ''
   })
+  useEffect(() => {
+    if (path === '' && meQuery.data) setPath(homePath ?? '/')
+  }, [path, meQuery.data, homePath])
   const [pathEditing, setPathEditing] = useState(false)
   const [pathDraft, setPathDraft] = useState('')
 
@@ -214,13 +224,14 @@ export default function FilesPage() {
   const listQuery = useQuery({
     queryKey: filesQk.list(path),
     queryFn: () => filesApi.list(path),
+    enabled: path !== '',
   })
 
   const searchActive = searchSubmitted !== null
   const searchQuery = useQuery({
     queryKey: filesQk.search(path, searchSubmitted ?? ''),
     queryFn: () => filesApi.search(path, searchSubmitted as string),
-    enabled: searchActive,
+    enabled: searchActive && path !== '',
   })
 
   // v0.7:我被共享的资源中带挂载前缀的(仅 static/php 站点),作为「共享目录」入口
@@ -341,12 +352,20 @@ export default function FilesPage() {
   })
 
   // ---- 稳定回调(传入 memo 化的行组件)----
-  const navigate = useCallback((to: string) => {
-    setSelected(new Set())
-    setSearchInput('')
-    setSearchSubmitted(null)
-    setPath(to)
-  }, [])
+  const navigate = useCallback(
+    (to: string) => {
+      // 普通用户不越出家目录:面包屑/上一级跳到 / 或 /home 时收回家目录
+      const dest =
+        homePath && to !== homePath && !to.startsWith(`${homePath}/`) && !to.startsWith('/@shared')
+          ? homePath
+          : to
+      setSelected(new Set())
+      setSearchInput('')
+      setSearchSubmitted(null)
+      setPath(dest)
+    },
+    [homePath],
+  )
 
   const handleToggle = useCallback((filePath: string, next: boolean) => {
     setSelected((prev) => {
@@ -737,7 +756,7 @@ export default function FilesPage() {
                     </IconButton>
                     <IconButton
                       label="上一级"
-                      disabled={path === '/'}
+                      disabled={path === '/' || path === homePath}
                       onClick={() => navigate(parentOf(path))}
                     >
                       <ArrowUp className="size-4" />

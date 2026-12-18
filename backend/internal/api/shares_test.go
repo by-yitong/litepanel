@@ -321,7 +321,7 @@ func TestShareSitePermissionMatrix(t *testing.T) {
 	}
 }
 
-// TestShareFilesMount 文件管理器挂载:bob 经 /@shared/<owner>/<目录名> 查看 alice 的静态站
+// TestShareFilesMount 文件管理器挂载:bob 经 /home/bob/@shared/<owner>/<目录名> 查看 alice 的静态站
 // 目录;只读 403;升级 manage 后可写;穿越 403;/shares/mine 返回挂载信息。
 func TestShareFilesMount(t *testing.T) {
 	e := newEnv(t)
@@ -330,7 +330,7 @@ func TestShareFilesMount(t *testing.T) {
 
 	siteID, root := shareCreateStaticSite(t, e, aliceToken, "mount.example.com")
 	key := strconv.Itoa(siteID)
-	mount := "/@shared/alice/" + root[strings.LastIndex(root, "/")+1:]
+	mount := "/home/bob/@shared/alice/" + root[strings.LastIndex(root, "/")+1:]
 	shareGrant(t, e, aliceToken, map[string]any{
 		"resourceType": "site", "resourceKey": key,
 		"targetType": "user", "targetUsername": "bob", "perms": []string{"view"},

@@ -31,6 +31,7 @@ var (
 type LocalManager struct {
 	db        *gorm.DB
 	dataDir   string
+	wwwRoot   string // 用户家目录基址(<wwwRoot>/<username>),降权时同步属主
 	mu        sync.Mutex
 	procs     map[uint]*localProc
 	fastFails map[uint]int // v0.12 守护模式连续快速失败计数(进程存活 < autoRestartMinRuntime)
@@ -43,7 +44,7 @@ type localProc struct {
 }
 
 func newLocalManager(db *gorm.DB, dataDir string) *LocalManager {
-	return &LocalManager{db: db, dataDir: dataDir, procs: map[uint]*localProc{}, fastFails: map[uint]int{}}
+	return &LocalManager{db: db, dataDir: dataDir, wwwRoot: filepath.Join(dataDir, "wwwroot"), procs: map[uint]*localProc{}, fastFails: map[uint]int{}}
 }
 
 // AppLogPath 本地应用日志文件路径。
@@ -100,9 +101,30 @@ func (lm *LocalManager) Start(app *model.App) error {
 		}
 		envFileEntries = entries
 	}
-	// v0.12 运行用户:须为存在的系统用户,且面板以 root 运行;Linux 下以该用户身份启动进程
+	// 运行身份:普通用户创建的应用强制映射普通身份(100000+用户ID),绝不 root,
+	// 且忽略其自设 RunUser(防填 root 提权);管理员创建的保持可配置 RunUser,
+	// 未设置时以面板进程用户运行。root 面板下普通身份经 Credential 真降权,
+	// 本人目录属主同步交给映射身份保证可写;非 root 面板无法降权,保持面板用户。
 	var credential *syscall.Credential
-	if app.RunUser != "" {
+	ownerIsAdmin := true
+	if app.UserID != 0 {
+		var owner model.User
+		if err := lm.db.First(&owner, app.UserID).Error; err == nil {
+			ownerIsAdmin = owner.Role == model.RoleAdmin
+		}
+	}
+	if !ownerIsAdmin {
+		uid := PanelUID(app.UserID)
+		if os.Geteuid() == 0 {
+			home := lm.wwwRoot
+			var owner model.User
+			if err := lm.db.First(&owner, app.UserID).Error; err == nil && owner.Username != "" {
+				home = filepath.Join(home, owner.Username)
+				ensureOrdinaryOwnership(home, uid, nil)
+			}
+			credential = &syscall.Credential{Uid: uid, Gid: uid}
+		}
+	} else if app.RunUser != "" {
 		u, err := user.Lookup(app.RunUser)
 		if err != nil {
 			return Errf(400, "运行用户不存在: %s", app.RunUser)

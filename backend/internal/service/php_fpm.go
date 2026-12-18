@@ -301,6 +301,77 @@ func (s *PHPFPMService) binPathForMinor(minor string) (string, error) {
 	return bin, nil
 }
 
+// userSocketPath 普通用户专属 pool 的 socket 路径。
+func (in *phpFPMInstance) userSocketPath(userID uint) string {
+	return filepath.Join(in.dir, fmt.Sprintf("fpm-%d.sock", userID))
+}
+
+// syncUserPools 生成每普通用户一个 pool 的配置(pools.d/user-<id>.conf,
+// user/group 为映射 uid/gid 数字,PHP 程序以本人身份运行),并确保主配置
+// include 该目录;管理员站点仍走 [www] 池。仅 root 面板生成(非 root 无法
+// setuid 到映射身份,保持 www 池)。返回是否有变化(需重启实例生效)。
+func (s *PHPFPMService) syncUserPools(inst *phpFPMInstance) bool {
+	if os.Geteuid() != 0 || s.DB == nil {
+		return false
+	}
+	var users []model.User
+	if err := s.DB.Where("role <> ?", model.RoleAdmin).Order("id ASC").Find(&users).Error; err != nil {
+		return false
+	}
+	poolsDir := filepath.Join(inst.dir, "pools.d")
+	if err := os.MkdirAll(poolsDir, 0o755); err != nil {
+		return false
+	}
+	changed := false
+	want := map[string]bool{}
+	for _, u := range users {
+		uid := PanelUID(u.ID)
+		name := fmt.Sprintf("user-%d.conf", u.ID)
+		want[name] = true
+		content := fmt.Sprintf(`[user-%d]
+user = %d
+group = %d
+listen = %s
+listen.mode = 0660
+slowlog = %s
+request_slowlog_timeout = 3
+pm = dynamic
+pm.max_children = 4
+pm.start_servers = 1
+pm.min_spare_servers = 1
+pm.max_spare_servers = 2
+`, u.ID, uid, uid, inst.userSocketPath(u.ID), inst.slowLogPath)
+		path := filepath.Join(poolsDir, name)
+		if old, err := os.ReadFile(path); err != nil || string(old) != content {
+			if err := os.WriteFile(path, []byte(content), 0o644); err == nil {
+				changed = true
+			}
+		}
+		// 本人目录属主同步,PHP 以本人身份能写站点文件
+		ensureOrdinaryOwnership(filepath.Join(s.Cfg.WWWRoot, u.Username), uid, nil)
+	}
+	if entries, err := os.ReadDir(poolsDir); err == nil {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "user-") && !want[e.Name()] {
+				_ = os.Remove(filepath.Join(poolsDir, e.Name()))
+				changed = true
+			}
+		}
+	}
+	// 主配置确保 include pools.d(已有用户配置只追加一行,不覆盖)
+	if raw, err := os.ReadFile(inst.configPath); err == nil {
+		include := "include=" + filepath.Join(poolsDir, "*.conf")
+		if !strings.Contains(string(raw), include) {
+			if f, err := os.OpenFile(inst.configPath, os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+				_, _ = f.WriteString("\n; litepanel: 每普通用户专属 pool\n" + include + "\n")
+				_ = f.Close()
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
 // AddrFor 站点的 FastCGI 监听地址(Caddyfile php_fastcgi 指向):
 // php 站点 → unix/<socket>;phpVersion 空 → 默认运行环境的 minor;
 // 无任何 ready php 运行环境 → 返回旧默认占位 127.0.0.1:9000(实例起不来);
@@ -313,7 +384,15 @@ func (s *PHPFPMService) AddrFor(site *model.Site) string {
 	if minor == "" {
 		return phpFPMDefaultAddr
 	}
-	return "unix/" + s.instance(minor).socketPath
+	inst := s.instance(minor)
+	// 普通用户站点走本人 pool(本人身份运行);管理员/系统站点走 www 池
+	if os.Geteuid() == 0 && site.UserID != 0 && s.DB != nil {
+		var owner model.User
+		if err := s.DB.First(&owner, site.UserID).Error; err == nil && owner.Role != model.RoleAdmin {
+			return "unix/" + inst.userSocketPath(site.UserID)
+		}
+	}
+	return "unix/" + inst.socketPath
 }
 
 // MinorFor 站点使用的 minor:phpVersion 非空原样返回(不校验安装),
@@ -346,6 +425,10 @@ func (s *PHPFPMService) EnsureRunning(minor string) error {
 	inst := s.instance(minor)
 	if err := inst.ensureConfig(); err != nil {
 		return err
+	}
+	if s.syncUserPools(inst) && inst.isRunning() {
+		// pool 配置变化需重启实例生效(新用户/用户删除)
+		_ = inst.stop()
 	}
 	return inst.start(bin)
 }

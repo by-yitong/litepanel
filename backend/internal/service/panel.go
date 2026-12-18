@@ -51,8 +51,10 @@ type Panel struct {
 // NewPanel 装配全部服务并执行启动恢复。
 func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	tm := newTaskManager(db, cfg.DataDir)
+	tm.wwwRoot = cfg.WWWRoot
 	docker := newDockerService()
 	local := newLocalManager(db, cfg.DataDir)
+	local.wwwRoot = cfg.WWWRoot
 	sessions := newSessionService(db) // v0.13 先建会话服务,auth 签发与 users 钩子都依赖它
 	auth := newAuthService(db, sessions)
 	phpFPM := newPHPFPMService(db, cfg)

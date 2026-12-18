@@ -7,6 +7,14 @@ import (
 )
 
 // Viewer 当前请求用户视图(认证中间件注入;admin 旁路归属过滤)。
+// viewerID viewer 为 nil 时返回 0(系统归属)。
+func viewerID(v *Viewer) uint {
+	if v == nil {
+		return 0
+	}
+	return v.ID
+}
+
 type Viewer struct {
 	ID        uint
 	Username  string
