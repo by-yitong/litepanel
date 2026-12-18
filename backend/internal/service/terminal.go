@@ -36,6 +36,7 @@ const (
 
 // TerminalService 管理交互式终端会话(WebSocket + PTY),内部维护会话表与并发上限。
 type TerminalService struct {
+	DataDir  string // 面板数据目录(沙箱挂载 runtimes/bin 用)
 	mu       sync.Mutex
 	sessions map[uint64]*terminalSession
 	nextID   uint64
@@ -50,9 +51,10 @@ type terminalSession struct {
 	startedAt time.Time
 }
 
-// NewTerminalService 创建终端服务(无外部依赖)。
-func NewTerminalService() *TerminalService {
+// NewTerminalService 创建终端服务;dataDir 供普通用户沙箱只读挂载运行环境。
+func NewTerminalService(dataDir string) *TerminalService {
 	return &TerminalService{
+		DataDir:  dataDir,
 		sessions: make(map[uint64]*terminalSession),
 		limit:    terminalMaxSessions,
 	}
@@ -127,6 +129,38 @@ func (s *TerminalService) Start(conn TerminalConn, username, cwd string) {
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
+	s.run(conn, sess, cmd, shell)
+}
+
+// StartSandboxed 普通用户终端:bubblewrap 隔离后运行;bwrap 缺失明确报错,不裸跑。
+func (s *TerminalService) StartSandboxed(conn TerminalConn, sb *TerminalSandbox) {
+	ws := &terminalWSWriter{conn: conn}
+	conn.SetReadLimit(terminalReadLimit)
+	sess, ok := s.tryRegister(sb.Username)
+	if !ok {
+		ws.writeOutput("会话数已达上限(最多 5 个),请先关闭其他终端会话后再试")
+		ws.writeExit(-1)
+		_ = ws.close()
+		return
+	}
+	if sb.DataDir == "" {
+		sb.DataDir = s.DataDir
+	}
+	shell := terminalShell()
+	cmd, err := sb.command(shell)
+	if err != nil {
+		s.unregister(sess.id)
+		ws.writeOutput("启动终端失败: " + err.Error())
+		ws.writeExit(-1)
+		_ = ws.close()
+		return
+	}
+	s.run(conn, sess, cmd, shell)
+}
+
+// run 在已升级连接上运行 PTY 命令,阻塞直至会话结束。
+func (s *TerminalService) run(conn TerminalConn, sess *terminalSession, cmd *exec.Cmd, shell string) {
+	ws := &terminalWSWriter{conn: conn}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: terminalInitRows, Cols: terminalInitCols})
 	if err != nil {
 		s.unregister(sess.id)

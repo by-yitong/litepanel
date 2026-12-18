@@ -17,7 +17,7 @@ var terminalUpgrader = websocket.Upgrader{
 
 // RegisterTerminalRoutes 注册终端路由(需挂认证组,authRequired 支持 ?token=;v0.6 所有登录用户):
 //
-//	GET /terminal/ws  WebSocket + PTY 交互式终端(普通用户 cwd = <wwwroot>/<username>)
+//	GET /terminal/ws  WebSocket + PTY 交互式终端(普通用户 bubblewrap 隔离,仅本人目录可写)
 func RegisterTerminalRoutes(g *gin.RouterGroup, svc *service.TerminalService, audit *service.AuditService, website *service.WebsiteService) {
 	g.GET("/terminal/ws", terminalWSHandler(svc, audit, website))
 }
@@ -32,13 +32,17 @@ func terminalWSHandler(svc *service.TerminalService, audit *service.AuditService
 		}
 		viewer := viewerFrom(c)
 		audit.Record(viewer, "terminal.open", "terminal", nil, viewer.Username, "")
-		cwd := ""
-		if !viewer.IsAdmin {
-			cwd = website.WWWRootBase(viewer)
-			if err := os.MkdirAll(cwd, 0o755); err != nil {
-				cwd = ""
-			}
+		if viewer.IsAdmin {
+			svc.Start(conn, viewer.Username, "")
+			return
 		}
-		svc.Start(conn, viewer.Username, cwd)
+		// 普通用户:bubblewrap 隔离,只能操作本人目录与被共享目录。
+		home := website.WWWRootBase(viewer)
+		_ = os.MkdirAll(home, 0o755)
+		svc.StartSandboxed(conn, &service.TerminalSandbox{
+			Username: viewer.Username,
+			Home:     home,
+			Shared:   website.SharedSiteMounts(viewer),
+		})
 	}
 }

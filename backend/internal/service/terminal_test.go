@@ -156,7 +156,7 @@ func TestTerminalServerMessageJSON(t *testing.T) {
 // --- 会话上限(假 session 注入)---
 
 func TestTerminalSessionLimit(t *testing.T) {
-	svc := NewTerminalService()
+	svc := NewTerminalService("")
 	for i := 0; i < terminalMaxSessions; i++ {
 		if _, ok := svc.tryRegister("fake"); !ok {
 			t.Fatalf("第 %d 个会话应能登记", i+1)
@@ -219,7 +219,7 @@ func TestTerminalStartSessionEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("/bin/bash"); err != nil {
 		t.Skip("环境无 /bin/bash,跳过端到端测试")
 	}
-	svc := NewTerminalService()
+	svc := NewTerminalService("")
 	conn := newFakeTerminalConn()
 	done := make(chan struct{})
 	go func() {

@@ -95,7 +95,7 @@ func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	// 回收站:依赖 MySQL/PG/SQLite 模块;构造后启动过期清理循环(启动即清一次,此后每 24 小时)
 	p.Trash = NewTrashService(db, cfg, p.Database, p.Pg, p.Sqlite)
 	p.Trash.StartCleanupLoop()
-	p.Terminal = NewTerminalService()
+	p.Terminal = NewTerminalService(cfg.DataDir)
 	p.Firewall = NewFirewallService()
 	// WAF:与 Websites 互指(生成注入用 GenContext、配置更新走 applyConfig、删站清审计日志)
 	p.Waf = newWafService(db, cfg, p.Websites)
