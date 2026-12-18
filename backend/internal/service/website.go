@@ -95,7 +95,7 @@ var publicIPClient = &http.Client{Timeout: 5 * time.Second}
 // validDomainRe 合法域名:多标签,允许 *. 通配符前缀,字符集 [a-zA-Z0-9.-]。
 var validDomainRe = regexp.MustCompile(`^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$`)
 
-// isSiteAddrEntry 判定条目是否为「地址条目」(可选 IPv4 + ':' + 端口,如 :8080 / 192.168.31.94:8080)。
+// isSiteAddrEntry 判定条目是否为「地址条目」(可选 IPv4 + ':' + 端口,如 :8080 / 192.168.1.10:8080)。
 // 合法域名不含 ':',含 ':' 即按地址条目处理。
 func isSiteAddrEntry(entry string) bool {
 	return strings.Contains(entry, ":")

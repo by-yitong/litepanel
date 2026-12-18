@@ -81,8 +81,8 @@ func TestGenerateSiteConfGolden(t *testing.T) {
 		},
 		{
 			name: "IPv4 地址条目强制 http 前缀(manual 模式亦强制)",
-			site: site([]string{"192.168.31.94:8080"}, model.SiteModeStatic, model.SiteHTTPSModeManual, "", "/srv/ip", "/c.pem", "/k.pem", true),
-			want: "http://192.168.31.94:8080 {\n" +
+			site: site([]string{"192.168.1.10:8080"}, model.SiteModeStatic, model.SiteHTTPSModeManual, "", "/srv/ip", "/c.pem", "/k.pem", true),
+			want: "http://192.168.1.10:8080 {\n" +
 				"\ttls /c.pem /k.pem\n" +
 				"\tencode gzip\n" +
 				"\troot * /srv/ip\n" +

@@ -81,3 +81,7 @@ cd ../backend && go build -o litepanel ./cmd/server
 - Composer、站点建站弹窗内数据库/FTP 创建选项仍为预留位(MySQL 管理在独立「数据库」页)
 - 多用户:Web 终端与计划任务命令以面板的单一系统用户执行(无 chroot/命令白名单,非安全隔离边界);MySQL SQL 控制台/服务器管理、防火墙写操作、运行环境安装为 admin-only;细粒度 RBAC/配额未做
 - 共享(v0.7):容器在面板外删除后其共享授权成孤儿(需手动撤销);文件管理器共享挂载仅覆盖 Root 在面板 wwwroot 内的 static 站点(root 指向 wwwroot 之外时不建立挂载,站点配置不受影响);共享粒度为整站点/整容器,无子目录级授权
+
+## 许可证
+
+[MIT](LICENSE)
