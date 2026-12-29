@@ -23,10 +23,10 @@ import { Badge, StatusDot, type BadgeTone } from '../ui/Badge'
 import { Button } from '../ui/Button'
 
 /**
- * 站点页类型 tab 内容顶部的服务/运行时管理条(紧凑工具条:状态点 + 版本 + 操作按钮)。
- * - 全部 / 反向代理 / PHP 项目 / 静态网站 / 二进制:Nginx 管理条(状态/版本/启停/详情),
- *   未安装显示未安装 + 安装入口;PHP tab 额外一行 PHP 版本 + PHP-FPM/运行环境入口。
- * - Go / Node / Python / Java:对应运行时管理条(已装版本/默认版本/安装与管理入口),
+ * 站点页工具栏内的服务/运行时管理区(与新建/搜索/刷新同一行,紧凑呈现)。
+ * - 全部 / 反向代理 / PHP 项目 / 静态网站 / 二进制:Nginx 状态/版本/启停/详情,
+ *   未安装显示未安装 + 安装入口;PHP tab 同行附 PHP 版本 + PHP-FPM/管理入口。
+ * - Go / Node / Python / Java:对应运行时已装版本/默认版本/安装与管理入口,
  *   未安装明确显示未安装 + 安装入口;管理与安装带参跳运行环境页(?name= / ?install=)。
  * 数据与操作全部复用站点页既有查询与接口,本组件只负责呈现。
  */
@@ -42,7 +42,7 @@ const RUNTIME_TAB_META: Partial<Record<SiteType, { name: RuntimeName; label: str
 /** 跳转链接的按钮外观(与 Button sm 一致,Link 语义保留中键/右键打开) */
 function linkButtonClass(variant: 'primary' | 'secondary'): string {
   const base =
-    'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400'
+    'inline-flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400'
   return variant === 'primary'
     ? `${base} bg-blue-600 text-white shadow-xs hover:bg-blue-700 active:bg-blue-800`
     : `${base} bg-raised text-slate-700 hover:bg-raised-hover active:bg-raised-active`
@@ -51,9 +51,9 @@ function linkButtonClass(variant: 'primary' | 'secondary'): string {
 /** 管理条单行:左状态区 + 右操作区,窄屏自动换行 */
 function BarRow({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">{children}</div>
-      {actions ? <div className="ms-auto flex flex-wrap items-center gap-1.5">{actions}</div> : null}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+      {children}
+      {actions ? <div className="flex flex-wrap items-center gap-1.5">{actions}</div> : null}
     </div>
   )
 }
@@ -212,10 +212,12 @@ export function TabServiceBar({
                 PHP-FPM
               </Button>
             ) : null}
-            <Link to={`/runtimes?install=${name}`} className={linkButtonClass('secondary')}>
-              <Plus className="size-3.5" />
-              安装其他版本
-            </Link>
+            {name !== 'php' ? (
+              <Link to={`/runtimes?install=${name}`} className={linkButtonClass('secondary')}>
+                <Plus className="size-3.5" />
+                安装版本
+              </Link>
+            ) : null}
             <Link to={`/runtimes?name=${name}`} className={linkButtonClass('secondary')}>
               <Settings2 className="size-3.5" />
               管理
@@ -329,19 +331,18 @@ export function TabServiceBar({
           </>
         }
       >
-        <StatusDot tone={running ? 'blue' : 'slate'} pulse={running} />
+        <span title={running ? 'Nginx 运行中' : 'Nginx 已停止'}><StatusDot tone={running ? 'blue' : 'slate'} pulse={running} /></span>
         <BarTitle icon={Server}>Nginx</BarTitle>
         {nginxStatus.version ? (
           <span className="font-mono text-xs text-slate-500">{nginxStatus.version}</span>
         ) : null}
-        <Badge tone={running ? 'blue' : 'slate'}>{running ? '运行中' : '已停止'}</Badge>
       </BarRow>
     )
   }
 
   return (
     // key 随 tab 切换重挂载,内容淡入上移(lp-page-in,尊重 reduced-motion)
-    <div key={activeType} className="lp-page-in space-y-2 rounded-xl bg-surface px-4 py-2.5 shadow-xs">
+    <div key={activeType} className="lp-page-in flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
       {runtimeMeta ? (
         runtimeRow(runtimeMeta.name, runtimeMeta.label, runtimeMeta.icon)
       ) : (

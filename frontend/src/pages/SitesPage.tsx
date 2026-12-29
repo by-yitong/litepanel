@@ -496,28 +496,8 @@ export default function SitesPage() {
         </TabsList>
       </Tabs>
 
-      {/* ② tab 内容顶部管理条:按类型显示 Nginx 或对应运行时(状态/版本/操作) */}
-      <TabServiceBar
-        activeType={activeType}
-        nginxStatus={status}
-        nginxPending={statusQuery.isPending}
-        nginxError={statusQuery.isError}
-        nginxInstalling={nginxInstalling}
-        nginxPendingOp={nginxPendingOp}
-        onNginxOperation={(operation) => nginxOpMutation.mutate(operation)}
-        onNginxInstall={() => setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })}
-        onNginxInstallLog={() => setInstallDialog({ open: true, mode: 'log', taskId: null, replay: false })}
-        onNginxDetail={() => setNginxOpen(true)}
-        onNginxRetry={() => void statusQuery.refetch()}
-        runtimes={runtimesQuery.data}
-        runtimesPending={runtimesQuery.isPending}
-        runtimesError={runtimesQuery.isError}
-        onRuntimesRetry={() => void runtimesQuery.refetch()}
-        onOpenPhpFpm={() => setPhpFpmOpen(true)}
-      />
-
-      {/* ③ 工具栏:左新建,右搜索/筛选/刷新;移动端换行不挤压(Nginx/PHP-FPM 操作已移入上方管理条) */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* ② 工具栏一行:新建 + 服务/运行时管理(随 tab 变),右搜索/筛选/刷新;桌面一行,移动端换行 */}
+      <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
         <Button
           variant="primary"
           className="shrink-0"
@@ -528,7 +508,25 @@ export default function SitesPage() {
           <Plus className="size-4" />
           {activeType === 'all' ? '新建站点' : `新建${activeTypeLabel}`}
         </Button>
-        <div className="ms-auto flex min-w-0 flex-wrap items-center gap-2">
+        <TabServiceBar
+          activeType={activeType}
+          nginxStatus={status}
+          nginxPending={statusQuery.isPending}
+          nginxError={statusQuery.isError}
+          nginxInstalling={nginxInstalling}
+          nginxPendingOp={nginxPendingOp}
+          onNginxOperation={(operation) => nginxOpMutation.mutate(operation)}
+          onNginxInstall={() => setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })}
+          onNginxInstallLog={() => setInstallDialog({ open: true, mode: 'log', taskId: null, replay: false })}
+          onNginxDetail={() => setNginxOpen(true)}
+          onNginxRetry={() => void statusQuery.refetch()}
+          runtimes={runtimesQuery.data}
+          runtimesPending={runtimesQuery.isPending}
+          runtimesError={runtimesQuery.isError}
+          onRuntimesRetry={() => void runtimesQuery.refetch()}
+          onOpenPhpFpm={() => setPhpFpmOpen(true)}
+        />
+        <div className="ms-auto flex min-w-0 shrink-0 flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1 sm:flex-none">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
@@ -536,7 +534,7 @@ export default function SitesPage() {
             />
             <input
               type="search"
-              className="lp-input h-9 w-full pl-8 sm:w-56"
+              className="lp-input h-9 w-full pl-8 sm:w-44 2xl:w-56"
               placeholder="搜索域名 / 备注 / 上游"
               aria-label="搜索站点"
               value={searchText}
@@ -547,7 +545,7 @@ export default function SitesPage() {
             value={enabledFilter}
             onChange={(v) => setEnabledFilter(v as 'all' | 'enabled' | 'disabled')}
             ariaLabel="按启用状态筛选"
-            className="w-28 shrink-0"
+            className="w-24 shrink-0"
           >
             <option value="all">全部状态</option>
             <option value="enabled">已启用</option>
