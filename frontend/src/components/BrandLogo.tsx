@@ -9,7 +9,7 @@ export function BrandLogo({ size = 32, className }: { size?: number; className?:
       aria-hidden
       width={size}
       height={size}
-      className={cn('shrink-0 rounded-lg', className)}
+      className={cn('shrink-0', className)}
     />
   )
 }
