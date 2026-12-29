@@ -92,7 +92,7 @@ export function DataTable<T>({
     col.mobileLabel ?? (typeof col.header === 'string' || typeof col.header === 'number' ? String(col.header) : col.id)
 
   const mobileList = mobileCards ? (
-    <div className="space-y-2.5 p-3 sm:hidden">
+    <div className="space-y-5 p-3.5 sm:hidden">
       {loading ? (
         <p className="py-8 text-center text-sm text-slate-400">{loadingText}</p>
       ) : rows.length === 0 ? (
@@ -106,8 +106,8 @@ export function DataTable<T>({
             <div
               key={rowKey(original, row.index)}
               className={cn(
-                'rounded-xl bg-raised/60 p-3.5 transition-colors',
-                onRowClick && 'cursor-pointer active:bg-raised',
+                'transition-opacity',
+                onRowClick && 'cursor-pointer active:opacity-70',
                 typeof rowClassName === 'function' ? rowClassName(original) : rowClassName,
               )}
               onClick={onRowClick ? () => onRowClick(original) : undefined}
