@@ -39,6 +39,8 @@ export interface DataTableProps<T> {
   className?: string
   /** 移动端(<sm)改卡片式列表:首列为主行,其余列标签+值两列网格,操作列整行靠右;不横滚 */
   mobileCards?: boolean
+  /** 移动端卡片主行列 id(缺省首列) */
+  mobilePrimary?: string
   initialSorting?: SortingState
 }
 
@@ -53,6 +55,7 @@ export function DataTable<T>({
   rowClassName,
   className,
   mobileCards = false,
+  mobilePrimary,
   initialSorting,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting ?? [])
@@ -95,7 +98,8 @@ export function DataTable<T>({
       ) : (
         rows.map((row) => {
           const original = row.original
-          const [primary, ...rest] = columns
+          const primary = columns.find((c) => c.id === mobilePrimary) ?? columns[0]
+          const rest = columns.filter((c) => c !== primary)
           return (
             <div
               key={rowKey(original, row.index)}
