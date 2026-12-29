@@ -53,6 +53,7 @@ export default function CronsPage() {
   const cronsQuery = useQuery({
     queryKey: cronsQk.list,
     queryFn: cronApi.list,
+    staleTime: 0,
     // 有任务执行中时 5 秒轮询,让状态与下次执行时间跟进
     refetchInterval: (query) => {
       const jobs = query.state.data

@@ -49,6 +49,8 @@ export const filesQk = {
   allLists: ['files', 'list'] as const,
   content: (path: string) => ['files', 'content', path] as const,
   search: (root: string, q: string) => ['files', 'search', root, q] as const,
+  /** 前缀键:写操作后失效全部搜索结果(否则删/改名后搜索页仍显旧条目) */
+  allSearches: ['files', 'search'] as const,
 }
 
 function withPath(endpoint: string, path: string): string {

@@ -5,7 +5,7 @@
  * 「恢复面板生成」→ PUT {reset:true};显示配置文件绝对路径。
  * 无 manage 权限时只读(仅查看)。
  */
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, RotateCw, Save } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, qk } from '../../../api/client'
@@ -17,6 +17,7 @@ import { copyText } from '../../../lib/clipboard'
 
 export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const configQuery = useQuery({
     queryKey: qk.siteConfig(site.id),
     queryFn: () => api.getSiteConfig(site.id),
@@ -52,6 +53,9 @@ export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
     onMutate: (payload) => setPending('reset' in payload ? 'reset' : 'save'),
     onSuccess: (result) => {
       applyResult(result.rawMode, result.content)
+      // 同步失效配置与站点列表缓存,关弹窗再开不显旧内容/rawMode
+      void queryClient.invalidateQueries({ queryKey: qk.siteConfig(site.id) })
+      void queryClient.invalidateQueries({ queryKey: qk.sites })
       toast(result.rawMode && !site.rawMode ? '配置已保存,站点进入手改模式' : '配置已保存', 'success')
     },
     onError: (err) => {

@@ -100,6 +100,7 @@ export function CronRunsDrawer({ open, job, onClose }: CronRunsDrawerProps) {
       return cronApi.listRuns(job.id)
     },
     enabled: open && job !== null,
+    staleTime: 0,
     refetchInterval: (query) => {
       const items = query.state.data
       return items?.some((t) => t.status === 'running' || t.status === 'pending') ? 3000 : false

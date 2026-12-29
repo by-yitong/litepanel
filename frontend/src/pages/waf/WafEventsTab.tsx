@@ -183,6 +183,9 @@ export function WafEventsTab() {
   const eventsQuery = useQuery({
     queryKey: wafQk.events({ siteId, category, action, ip, page, pageSize: PAGE_SIZE }),
     queryFn: () => wafApi.events({ siteId, category, action, ip, page, pageSize: PAGE_SIZE }),
+    // 筛选/翻页保留上一页不闪空;事件为实时数据,不吃全局 30 秒 staleTime
+    placeholderData: (prev) => prev,
+    staleTime: 0,
     refetchInterval: 15_000,
   })
 

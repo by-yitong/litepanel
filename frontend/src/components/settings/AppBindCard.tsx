@@ -14,7 +14,7 @@ import { useToast } from '../ui/Toast'
 const POLL_MS = 2000
 
 /**
- * App 接入卡:生成一次性接入票据二维码,供 LitePanel App 扫码绑定面板。
+ * App 绑定卡(「账号」分区):生成一次性接入票据二维码,供 LitePanel App 扫码绑定面板。
  * 二维码内容(冻结契约):litepanel://bind?u=<origin>&t=<ticket>&n=<hostname>
  * v0.13:App 扫码后绑定请求挂起,本卡轮询并弹窗授权(允许/拒绝);决策即消费原 ticket,需重新生成。
  */
@@ -105,40 +105,45 @@ export function AppBindCard() {
     ? `litepanel://bind?u=${encodeURIComponent(window.location.origin)}&t=${ticket.ticket}&n=${window.location.hostname}`
     : ''
 
+  const generateButton = (
+    <Button
+      variant="primary"
+      loading={ticketMutation.isPending}
+      onClick={() => ticketMutation.mutate()}
+      className="shrink-0"
+    >
+      {ticket ? <RefreshCw className="size-4" /> : <ScanLine className="size-4" />}
+      {ticket ? '重新生成' : '生成二维码'}
+    </Button>
+  )
+
   return (
     <Card>
-      <CardHeader
-        title="App 接入"
-        actions={
-          <Button
-            variant="primary"
-            size="sm"
-            loading={ticketMutation.isPending}
-            onClick={() => ticketMutation.mutate()}
-          >
-            {ticket ? <RefreshCw className="size-3.5" /> : <ScanLine className="size-4" />}
-            {ticket ? '重新生成' : '生成二维码'}
-          </Button>
-        }
-      />
+      <CardHeader title="App 绑定" />
       <CardBody>
         {error ? <p className="mb-3 text-sm text-danger-ink">{error}</p> : null}
-        {consumed ? (
-          <p className="text-sm leading-relaxed text-slate-500">二维码已被使用,请重新生成。</p>
-        ) : ticket ? (
-          <div className="flex flex-col items-center gap-3">
+        {ticket ? (
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
             {/* 白底衬垫保证深色模式下二维码可扫 */}
-            <div className="rounded-xl bg-white p-3 shadow-xs">
+            <div className="shrink-0 rounded-xl bg-white p-3 shadow-xs">
               <QRCodeSVG value={qrValue} size={168} />
             </div>
-            <p className="text-center text-xs leading-relaxed text-slate-500">
-              5 分钟内有效,仅可用一次;扫码后在弹窗中确认绑定
-            </p>
+            <div className="min-w-0 space-y-3">
+              <p className="text-sm leading-relaxed text-slate-500">
+                用 LitePanel App 扫码绑定,扫码后在弹窗中确认。5 分钟内有效,仅可用一次。
+              </p>
+              {generateButton}
+            </div>
           </div>
         ) : (
-          <p className="text-sm leading-relaxed text-slate-500">
-            用 LitePanel App 扫码绑定。5 分钟内有效,仅可用一次。
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="min-w-0 text-sm leading-relaxed text-slate-500">
+              {consumed
+                ? '二维码已被使用,请重新生成。'
+                : '用 LitePanel App 扫码绑定。5 分钟内有效,仅可用一次。'}
+            </p>
+            {generateButton}
+          </div>
         )}
       </CardBody>
 

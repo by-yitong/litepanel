@@ -51,6 +51,7 @@ export function NginxInstallDialog({ open, mode, taskId, replay, onInstalled, on
     queryKey: qk.tasks({ type: 'component_install', page: 1, pageSize: 10 }),
     queryFn: () => api.tasks({ type: 'component_install', page: 1, pageSize: 10 }),
     enabled: open && mode === 'log' && taskId === null,
+    staleTime: 0,
     select: (page) => page.items[0] ?? null,
   })
 
@@ -60,6 +61,7 @@ export function NginxInstallDialog({ open, mode, taskId, replay, onInstalled, on
     queryKey: ['tasks', 'detail', activeTaskId],
     queryFn: () => api.task(activeTaskId as number),
     enabled: open && mode === 'log' && activeTaskId !== null,
+    staleTime: 0,
     refetchInterval: (query) => {
       const status = query.state.data?.status
       return status === 'pending' || status === 'running' ? 3000 : false

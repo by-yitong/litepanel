@@ -179,11 +179,15 @@ export function WafOverviewTab() {
   const statusQuery = useQuery({
     queryKey: wafQk.status,
     queryFn: wafApi.status,
+    staleTime: 0,
     refetchInterval: 15_000,
   })
   const statsQuery = useQuery({
     queryKey: wafQk.stats(days),
     queryFn: () => wafApi.stats(days),
+    // 切换 7/30 天保留上一档图表不闪空
+    placeholderData: (prev) => prev,
+    staleTime: 0,
     refetchInterval: 30_000,
   })
 

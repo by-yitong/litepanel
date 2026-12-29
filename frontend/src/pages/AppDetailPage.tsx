@@ -53,6 +53,7 @@ export default function AppDetailPage() {
     queryKey: qk.app(appId),
     queryFn: () => api.getApp(appId),
     enabled: Number.isInteger(appId),
+    staleTime: 0,
     refetchInterval: 5000,
   })
   const app = appQuery.data

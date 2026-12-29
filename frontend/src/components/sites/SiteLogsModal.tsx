@@ -2,7 +2,8 @@
  * 站点日志弹窗(SitesPage 行内「日志」入口,页面级单实例、按需挂载):
  * - 双标签:访问日志(GET /sites/:id/logs,Nginx JSON)/ PHP 错误(GET /sites/:id/php-logs,纯文本行);
  *   仅 PHP 类型站点显示标签栏,其他类型保持单视图无标签
- * - 打开/切换标签立即首拉,之后每 2s 轮询当前激活标签;切换即重置数据态;卸载即清理定时器
+ * - 打开/切换标签立即首拉,之后每 2s 轮询当前激活标签(React Query,staleTime 0);
+ *   切回已看过的标签先秒显缓存再后台刷新,不串另一标签数据
  * - 访问日志逐行 JSON.parse 渲染紧凑单行「HH:mm:ss METHOD uri status sizeB x.xms ip」,
  *   缺失字段跳过;解析失败按原文展示;status>=400 整行红色系
  * - PHP 错误按原文渲染,含 Warning/Fatal/error/Deprecated 关键词整行红色系;
@@ -10,6 +11,7 @@
  * - 日志区跟随滚底:用户上滚离开底部即暂停跟随(与 TaskLogModal 一致)
  * - 层级:外层 relative z-[55] 包裹,高于页面内 z-50 弹窗(与 TasksModal 同做法)
  */
+import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ScrollText } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, api } from '../../api/client'
@@ -97,39 +99,24 @@ export function SiteLogsModal({ site, onClose }: SiteLogsModalProps) {
   const [tab, setTab] = useState<LogTab>('access')
   const isPhpTab = tab === 'php'
 
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [loaded, setLoaded] = useState(false)
-
   // 轮询:打开/切换标签立即首拉,之后每 2s 针对当前激活标签;
-  // alive 拦截卸载/切换后在途请求的过期 setState
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
-      try {
-        const next =
-          tab === 'php' ? await api.sitePHPLogs(site.id, TAIL) : await api.siteLogs(site.id, TAIL)
-        if (!alive) return
-        setText(next)
-        setError(null)
-        setLoaded(true)
-      } catch (err) {
-        if (!alive) return
-        if (tab === 'php' && err instanceof ApiError && err.status === 404) {
-          setError('PHP 错误日志不可用(HTTP 404):仅 PHP 类型站点提供')
-        } else {
-          setError(err instanceof Error ? err.message : '日志获取失败')
-        }
-        setLoaded(true)
-      }
-    }
-    void load()
-    const timer = window.setInterval(() => void load(), 2000)
-    return () => {
-      alive = false
-      window.clearInterval(timer)
-    }
-  }, [site.id, tab])
+  // 日志为实时数据 staleTime 0,切回标签先显缓存再后台刷新;失败不重试、靠下个轮询周期恢复
+  const logsQuery = useQuery({
+    queryKey: ['sites', site.id, 'logs', tab] as const,
+    queryFn: () => (tab === 'php' ? api.sitePHPLogs(site.id, TAIL) : api.siteLogs(site.id, TAIL)),
+    staleTime: 0,
+    refetchInterval: 2000,
+    retry: false,
+  })
+  const text = logsQuery.data ?? ''
+  const loaded = !logsQuery.isPending
+  const error = logsQuery.isError
+    ? tab === 'php' && logsQuery.error instanceof ApiError && logsQuery.error.status === 404
+      ? 'PHP 错误日志不可用(HTTP 404):仅 PHP 类型站点提供'
+      : logsQuery.error instanceof Error
+        ? logsQuery.error.message
+        : '日志获取失败'
+    : null
 
   // 跟随滚底:用户上滚离开底部即暂停跟随
   const boxRef = useRef<HTMLDivElement>(null)
@@ -153,14 +140,11 @@ export function SiteLogsModal({ site, onClose }: SiteLogsModalProps) {
       : rows.map(parseAccessLine)
   }, [text, tab])
 
-  // 切换标签:重置数据态回到加载中,轮询 effect 因 tab 变化立即重拉一次
+  // 切换标签:查询键随 tab 变化,未看过的标签回到加载中,看过的先显缓存后台刷新
   const handleTabChange = useCallback(
     (next: LogTab) => {
       if (tab === next) return
       setTab(next)
-      setText('')
-      setError(null)
-      setLoaded(false)
     },
     [tab],
   )

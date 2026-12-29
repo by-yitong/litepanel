@@ -75,11 +75,14 @@ const FileTreePanel = memo(function FileTreePanel({
   const listQuery = useQuery({
     queryKey: filesQk.list(cwd),
     queryFn: () => filesApi.list(cwd),
+    // 进/退目录保留上一目录列表不闪空
+    placeholderData: (prev) => prev,
   })
   const entries = listQuery.data?.entries ?? []
 
   const invalidateLists = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: filesQk.allLists })
+    void queryClient.invalidateQueries({ queryKey: filesQk.allSearches })
   }, [queryClient])
 
   const createMutation = useMutation({

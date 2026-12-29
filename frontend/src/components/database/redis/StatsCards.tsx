@@ -67,6 +67,8 @@ export function RedisStatsCards({ serverId }: RedisStatsCardsProps) {
   const statsQuery = useQuery({
     queryKey: redisQk.stats(serverId),
     queryFn: () => redisApi.stats(serverId),
+    // INFO 指标为实时数据,打开即后台刷新
+    staleTime: 0,
   })
 
   if (statsQuery.isPending) {

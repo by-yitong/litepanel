@@ -362,6 +362,7 @@ export function FileEditorModal({
       })
       toast('已保存', 'success')
       void queryClient.invalidateQueries({ queryKey: filesQk.allLists })
+      void queryClient.invalidateQueries({ queryKey: filesQk.allSearches })
       // 同步内容缓存,关闭再开不闪旧值
       void queryClient.invalidateQueries({ queryKey: filesQk.content(vars.path) })
     },

@@ -43,7 +43,13 @@ export default function LogsPage() {
   // 用户下拉仅 admin 需要(GET /users 为 admin-only)
   const usersQuery = useQuery({ queryKey: qk.users, queryFn: api.listUsers, enabled: isAdmin === true })
 
-  const logsQuery = useQuery({ queryKey: qk.logs(query), queryFn: () => api.logs(query) })
+  const logsQuery = useQuery({
+    queryKey: qk.logs(query),
+    queryFn: () => api.logs(query),
+    // 筛选/翻页保留上一页不闪空;日志为实时数据,切回页面立即后台刷新
+    placeholderData: (prev) => prev,
+    staleTime: 0,
+  })
 
   const logs = logsQuery.data?.items ?? []
   const hasFilter = userId !== '' || action !== ''

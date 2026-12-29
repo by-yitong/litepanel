@@ -15,7 +15,7 @@ import { useToast } from '../ui/Toast'
 import { formatRelativeTime } from '../../lib/format'
 import { DeviceIcon } from './DeviceIcon'
 
-/** 全部设备面板(admin-only,设置页「用户管理」Tab):全站用户会话列表 + 吊销 */
+/** 全部会话面板(admin-only,设置页「用户管理」分区):全站用户会话列表 + 吊销 */
 export function AllSessionsPanel() {
   const queryClient = useQueryClient()
   const { toast } = useToast()
@@ -40,10 +40,7 @@ export function AllSessionsPanel() {
 
   return (
     <Card className="overflow-hidden">
-      <CardHeader
-        title="全部设备"
-        description="吊销后该设备立即退出登录"
-      />
+      <CardHeader title="全部会话" />
       {sessionsQuery.isPending ? (
         <SkeletonRows rows={4} />
       ) : sessionsQuery.isError ? (
@@ -54,7 +51,7 @@ export function AllSessionsPanel() {
       ) : sessions.length === 0 ? (
         <EmptyState
           icon={MonitorSmartphone}
-          title="暂无登录设备"
+          title="暂无登录会话"
         />
       ) : (
         <div className="overflow-x-auto">

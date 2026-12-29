@@ -17,6 +17,7 @@ function useActiveCount(status: 'pending' | 'running') {
     queryKey: qk.tasks({ status, page: 1, pageSize: 1 }),
     queryFn: () => api.tasks({ status, page: 1, pageSize: 1 }),
     select: (page) => page.total,
+    staleTime: 0,
     refetchInterval: POLL_MS,
   })
   return query.data ?? 0

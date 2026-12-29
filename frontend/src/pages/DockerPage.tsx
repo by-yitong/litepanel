@@ -1,18 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 import { Container } from 'lucide-react'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, qk } from '../api/client'
 import { ComposeTab } from '../components/docker/ComposeTab'
 import { ContainersTab } from '../components/docker/ContainersTab'
 import { DockerSitesTab } from '../components/docker/DockerSitesTab'
 import { DockerInfoTab } from '../components/docker/DockerInfoTab'
+import { DockerInstallDialog } from '../components/docker/DockerInstallDialog'
 import { ImagesTab } from '../components/docker/ImagesTab'
 import { NetworksTab } from '../components/docker/NetworksTab'
 import { RegistriesTab } from '../components/docker/RegistriesTab'
 import { VolumesTab } from '../components/docker/VolumesTab'
 import { DockerStoreSection } from '../components/store/DockerStoreSection'
 import { StoreAdminSection } from '../components/store/StoreAdminSection'
+import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
@@ -64,6 +66,9 @@ export default function DockerPage() {
 
   // /system/info admin-only:仅 admin 用于整页「未装 Docker」门控与版本展示
   const systemQuery = useQuery({ queryKey: qk.system, queryFn: api.systemInfo, enabled: isAdmin })
+  // Docker 可用性(登录即可):普通用户据此显示「联系管理员」,不给安装按钮
+  const dockerStatusQuery = useQuery({ queryKey: qk.dockerStatus, queryFn: api.dockerStatus })
+  const [installOpen, setInstallOpen] = useState(false)
   const dockerVersion = systemQuery.data?.docker.version
 
   // me 未就绪时先骨架,避免普通用户闪一帧 admin 视图
@@ -99,11 +104,16 @@ export default function DockerPage() {
           <EmptyState
             icon={Container}
             title="未检测到 Docker"
-            description="安装 Docker 并重启面板后可用。"
+            action={
+              <Button variant="primary" onClick={() => setInstallOpen(true)}>
+                安装 Docker
+              </Button>
+            }
           />
         </Card>
         {/* Docker 未装时存量绑定域名仍须可见可管,不随整页门控隐藏 */}
         <DockerSitesTab />
+        <DockerInstallDialog open={installOpen} onClose={() => setInstallOpen(false)} />
       </div>
     )
   }
@@ -118,6 +128,12 @@ export default function DockerPage() {
           ) : null}
         </div>
       </header>
+
+      {!isAdmin && dockerStatusQuery.data?.installed !== true ? (
+        <p className="rounded-xl bg-surface px-4 py-3 text-sm text-slate-600 shadow-xs">
+          未检测到 Docker,请联系管理员安装。
+        </p>
+      ) : null}
 
       <Tabs value={activeTab} onValueChange={switchTab}>
         <TabsList aria-label="Docker 功能分区">

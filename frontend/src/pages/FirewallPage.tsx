@@ -78,6 +78,7 @@ export default function FirewallPage() {
   const statusQuery = useQuery({
     queryKey: firewallQk.status,
     queryFn: firewallApi.status,
+    staleTime: 0,
     refetchInterval: 10_000,
   })
 

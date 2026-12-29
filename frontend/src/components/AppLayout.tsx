@@ -1,5 +1,5 @@
 import { Dialog as DialogPrimitive, DropdownMenu } from 'radix-ui'
-import { ChevronDown, LogOut, Menu, Moon, Sun } from 'lucide-react'
+import { ChevronDown, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
 import { Suspense, useCallback, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, clearToken } from '../api/client'
@@ -12,6 +12,7 @@ import { Badge } from './ui/Badge'
 import { Button } from './ui/Button'
 import { Spinner } from './ui/Spinner'
 import { useTheme } from './ui/ThemeProvider'
+import { Tip } from './ui/Tooltip'
 
 /** adminOnly 语义:仅管理员可见的导航项(如 /processes),非 admin 在 AppLayout 过滤 */
 type NavItemMaybeAdmin = NavItem & { adminOnly?: boolean }
@@ -19,15 +20,28 @@ type NavItemMaybeAdmin = NavItem & { adminOnly?: boolean }
 /** 抽屉退场动画 200ms,跳转延到动画结束后,避免滑出期间页面已切换的闪变 */
 const NAV_EXIT_MS = 220
 
-/** 侧栏导航项(桌面侧栏与移动抽屉共用):active 实底填充,hover 走 on-chrome 系令牌 */
+/** 桌面侧栏收起状态持久化键:'1'=收起为图标栏,刷新保持 */
+const SIDEBAR_COLLAPSED_KEY = 'litepanel-sidebar-collapsed'
+
+function initialSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** 侧栏导航项(桌面侧栏与移动抽屉共用):active 实底填充,hover 走 on-chrome 系令牌;
+ *  collapsed(仅桌面图标栏)只显图标居中,悬停 tooltip 显示名称,选中态不变 */
 function SidebarNavLink({
   id,
   label,
   icon: Icon,
   end,
+  collapsed = false,
   onNavigate,
-}: NavItemMaybeAdmin & { onNavigate?: (to: string) => void }) {
-  return (
+}: NavItemMaybeAdmin & { collapsed?: boolean; onNavigate?: (to: string) => void }) {
+  const link = (
     <NavLink
       to={id}
       end={end}
@@ -44,7 +58,8 @@ function SidebarNavLink({
       }
       className={({ isActive }) =>
         cn(
-          'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+          'flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors',
+          collapsed ? 'justify-center px-0' : 'px-3',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
           isActive
             ? 'bg-blue-600 text-white'
@@ -53,8 +68,15 @@ function SidebarNavLink({
       }
     >
       <Icon className="size-4 shrink-0" aria-hidden />
-      <span>{label}</span>
+      {collapsed ? null : <span className="whitespace-nowrap">{label}</span>}
     </NavLink>
+  )
+  return collapsed ? (
+    <Tip side="right" content={label}>
+      {link}
+    </Tip>
+  ) : (
+    link
   )
 }
 
@@ -64,6 +86,18 @@ export function AppLayout() {
   const { me, isAdmin } = useMe()
   const { theme, toggle } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed)
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, prev ? '0' : '1')
+      } catch {
+        /* 存储不可用时仅当前会话生效 */
+      }
+      return !prev
+    })
+  }, [])
 
   const navItems = (mergeNav(me?.navPrefs) as NavItemMaybeAdmin[]).filter(
     (item) => !item.adminOnly || isAdmin,
@@ -87,19 +121,77 @@ export function AppLayout() {
 
   return (
     <div className="flex h-full">
-      {/* 桌面侧栏(墨色,≥lg 展开单态);<lg 隐藏,导航由顶栏汉堡 + 抽屉接管 */}
-      <aside className="hidden w-60 shrink-0 flex-col bg-chrome lg:flex">
-        <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+      {/* 桌面侧栏(墨色,≥lg);<lg 隐藏,导航由顶栏汉堡 + 抽屉接管。
+          可收起为图标栏(w-60↔w-16,200ms 宽度过渡,内容区 flex 随之伸缩);
+          overflow-hidden 防过渡期间文字溢出/换行跳动(tooltip 走 Portal 不受裁剪) */}
+      <aside
+        className={cn(
+          'hidden shrink-0 flex-col overflow-hidden bg-chrome lg:flex',
+          'transition-[width] duration-200 ease-out motion-reduce:transition-none',
+          sidebarCollapsed ? 'w-16' : 'w-60',
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-14 shrink-0 items-center gap-2.5',
+            sidebarCollapsed ? 'justify-center px-0' : 'px-4',
+          )}
+        >
           <BrandLogo size={32} />
-          <span className="text-sm font-semibold tracking-wide text-white">LitePanel</span>
-          {/* 任务徽标:点击弹任务列表 */}
-          <TasksBadge />
+          {sidebarCollapsed ? null : (
+            <>
+              <span className="whitespace-nowrap text-sm font-semibold tracking-wide text-white">
+                LitePanel
+              </span>
+              {/* 任务徽标:点击弹任务列表;收起时移到底部图标列,入口不丢 */}
+              <TasksBadge />
+            </>
+          )}
         </div>
         <nav className="lp-scroll flex-1 space-y-1 overflow-y-auto px-2 py-3" aria-label="主导航">
           {navItems.map(({ id, label, icon, end }) => (
-            <SidebarNavLink key={id} id={id} label={label} icon={icon} end={end} />
+            <SidebarNavLink
+              key={id}
+              id={id}
+              label={label}
+              icon={icon}
+              end={end}
+              collapsed={sidebarCollapsed}
+            />
           ))}
         </nav>
+        {/* 侧栏底部:收起时任务徽标 + 展开按钮竖排居中;展开时收起按钮靠右 */}
+        <div
+          className={cn(
+            'flex shrink-0 flex-col gap-1 px-2 py-3',
+            sidebarCollapsed ? 'items-center' : 'items-end',
+          )}
+        >
+          {sidebarCollapsed ? (
+            <div className="flex">
+              <TasksBadge />
+            </div>
+          ) : null}
+          <Tip side="right" content={sidebarCollapsed ? '展开菜单' : '收起菜单'}>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? '展开菜单' : '收起菜单'}
+              aria-expanded={!sidebarCollapsed}
+              className={cn(
+                'lp-icon-btn flex size-9 items-center justify-center rounded-lg transition-colors',
+                'text-on-chrome-muted hover:bg-white/5 hover:text-on-chrome',
+                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+              )}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="size-4" aria-hidden />
+              ) : (
+                <PanelLeftClose className="size-4" aria-hidden />
+              )}
+            </button>
+          </Tip>
+        </div>
       </aside>
 
       {/* 移动导航抽屉(<lg):左滑面板,Esc / 遮罩点击 / 选中导航项后关闭 */}

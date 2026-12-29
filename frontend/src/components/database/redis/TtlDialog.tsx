@@ -36,6 +36,7 @@ export function RedisTtlDialog({ open, serverId, name, currentTtl, onClose }: Re
     mutationFn: (ttlSeconds: number) => redisApi.setKeyTtl(serverId, { name, ttlSeconds }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: redisQk.keysAll(serverId) })
+      void queryClient.invalidateQueries({ queryKey: redisQk.key(serverId, name) })
       onClose()
     },
     onError: (err) => toast(err instanceof Error ? err.message : '修改失败,请重试', 'error'),

@@ -234,6 +234,8 @@ export default function FilesPage() {
     queryKey: filesQk.list(path),
     queryFn: () => filesApi.list(path),
     enabled: path !== '',
+    // 进/退目录保留上一目录列表不闪空
+    placeholderData: (prev) => prev,
   })
 
   const searchActive = searchSubmitted !== null
@@ -241,6 +243,8 @@ export default function FilesPage() {
     queryKey: filesQk.search(path, searchSubmitted ?? ''),
     queryFn: () => filesApi.search(path, searchSubmitted as string),
     enabled: searchActive && path !== '',
+    // 换关键词重搜保留上次结果不闪空
+    placeholderData: (prev) => prev,
   })
 
   // v0.7:我被共享的资源中带挂载前缀的(仅 static/php 站点),作为「共享目录」入口
@@ -266,6 +270,7 @@ export default function FilesPage() {
 
   const invalidateLists = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: filesQk.allLists })
+    void queryClient.invalidateQueries({ queryKey: filesQk.allSearches })
   }, [queryClient])
 
   // ---- 变更类操作:成功后失效列表;对话框类成功后关闭;错误一律 toast ----

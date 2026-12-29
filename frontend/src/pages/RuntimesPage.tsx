@@ -84,6 +84,7 @@ function InstallRuntimeDialog({
 }) {
   const { openLog } = useTaskLog()
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const [name, setName] = useState<RuntimeName | null>(initialName)
   const [version, setVersion] = useState('')
   // 仅 php 出现安装方式选择,源码编译为推荐默认;其他环境不传 flavor,行为不变
@@ -95,6 +96,8 @@ function InstallRuntimeDialog({
     queryKey: qk.remoteVersions(name ?? '', withFlavor ? flavor : undefined),
     queryFn: () => api.remoteVersions(name as RuntimeName, withFlavor ? flavor : undefined),
     enabled: open && name !== null,
+    // 切换环境/安装方式保留上一份版本列表不闪空
+    placeholderData: (prev) => prev,
     staleTime: 5 * 60_000,
     retry: 1,
   })
@@ -106,6 +109,8 @@ function InstallRuntimeDialog({
     },
     onSuccess: (result) => {
       toast(`${result.runtime.name} ${result.runtime.version} 安装任务已创建`, 'success')
+      void queryClient.invalidateQueries({ queryKey: qk.runtimes })
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
       // 自动弹出任务日志,实时跟随下载与解包进度
       openLog(result.taskId)
       onClose()
@@ -280,6 +285,7 @@ function DependencyDialog({
 }) {
   const { openLog } = useTaskLog()
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const [workdir, setWorkdir] = useState('')
   const [mode, setMode] = useState<'args' | 'command'>('args')
   const [args, setArgs] = useState('')
@@ -297,6 +303,7 @@ function DependencyDialog({
     },
     onSuccess: (result) => {
       toast('依赖安装任务已创建', 'success')
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
       // 自动弹出任务日志,实时跟随依赖安装输出
       openLog(result.taskId)
       onClose()
@@ -434,6 +441,8 @@ export default function RuntimesPage() {
   const runtimesQuery = useQuery({
     queryKey: qk.runtimes,
     queryFn: api.listRuntimes,
+    // 安装/卸载状态实时跟进,不吃全局 30 秒 staleTime
+    staleTime: 0,
     refetchInterval: 5000,
   })
 
@@ -488,12 +497,14 @@ export default function RuntimesPage() {
     queryKey: qk.tasks({ type: 'runtime_install', page: 1, pageSize: 50 }),
     queryFn: () => api.tasks({ type: 'runtime_install', page: 1, pageSize: 50 }),
     enabled: hasInstallLogRows,
+    staleTime: 0,
     refetchInterval: 5000,
   })
   const uninstallTasksQuery = useQuery({
     queryKey: qk.tasks({ type: 'runtime_uninstall', page: 1, pageSize: 50 }),
     queryFn: () => api.tasks({ type: 'runtime_uninstall', page: 1, pageSize: 50 }),
     enabled: hasUninstallRows,
+    staleTime: 0,
     refetchInterval: 5000,
   })
 

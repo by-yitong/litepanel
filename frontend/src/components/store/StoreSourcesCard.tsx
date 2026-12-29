@@ -38,6 +38,7 @@ export function StoreSourcesCard() {
   const sourcesQuery = useQuery({
     queryKey: storeAdminQk.sources,
     queryFn: storeSourceApi.list,
+    staleTime: 0,
     // 仅存在同步中的源时轮询,全部结束自动停止
     refetchInterval: (query) =>
       query.state.data?.some((s) => s.status === 'syncing') ? SYNC_POLL_MS : false,

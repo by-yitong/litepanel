@@ -82,6 +82,7 @@ export function ModulesTab({ runtimeId }: { runtimeId: number }) {
   const extQuery = useQuery({
     queryKey: qk.phpExtensions(runtimeId),
     queryFn: () => api.phpExtensions(runtimeId),
+    staleTime: 0,
     refetchInterval: (query) => (query.state.data?.busy ? 5000 : false),
   })
 

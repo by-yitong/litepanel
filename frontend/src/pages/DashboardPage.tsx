@@ -262,6 +262,8 @@ function AdminDashboard() {
   const overview = useQuery({
     queryKey: qk.overview,
     queryFn: api.overview,
+    // 概览监控为实时数据:切回页面立即后台刷新,不吃全局 30 秒 staleTime
+    staleTime: 0,
     refetchInterval: 5000,
   })
   const system = useQuery({ queryKey: qk.system, queryFn: api.systemInfo })
@@ -359,11 +361,14 @@ function AdminDashboard() {
 /** 普通用户概览:系统指标(与 admin 同款)+ 个人资源统计(GET /dashboard/mine) */
 function MineDashboard() {
   const navigate = useNavigate()
-  const mineQuery = useQuery({ queryKey: qk.mine, queryFn: api.mineOverview })
+  // 个人资源计数随各页增删变化,切回概览立即后台刷新(缓存先秒显)
+  const mineQuery = useQuery({ queryKey: qk.mine, queryFn: api.mineOverview, staleTime: 0 })
   // 系统指标与 admin 共用查询键(admin 与用户不会同时登录)
   const overviewQuery = useQuery({
     queryKey: qk.overview,
     queryFn: api.overview,
+    // 概览监控为实时数据:切回页面立即后台刷新,不吃全局 30 秒 staleTime
+    staleTime: 0,
     refetchInterval: 5000,
   })
   const history = useOverviewHistory(overviewQuery.data)

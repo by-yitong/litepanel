@@ -75,6 +75,14 @@ func (d *DockerService) Info() DockerInfo {
 	return d.cached
 }
 
+// Invalidate 清除可用性缓存(安装/启停后立即重新探测)。
+func (d *DockerService) Invalidate() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cached = DockerInfo{}
+	d.checked = time.Time{}
+}
+
 func (d *DockerService) detect() DockerInfo {
 	info := DockerInfo{}
 	if _, err := exec.LookPath("docker"); err != nil {

@@ -39,6 +39,22 @@ type dockerRegistryCreateRequest struct {
 	Auth     bool   `json:"auth"`
 }
 
+// GET /api/v1/docker/status(登录即可:installed/version/compose)
+func (s *Server) dockerStatus(c *gin.Context) {
+	ok(c, s.Panel.Docker.Info())
+}
+
+// POST /api/v1/docker/install(admin-only:可视化安装 Docker Engine + Compose)
+func (s *Server) dockerInstall(c *gin.Context) {
+	task, err := s.Panel.DockerExtra.Install(viewerFrom(c))
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	s.audit(c, "docker.install", "component", nil, "docker", "")
+	ok(c, gin.H{"taskId": task.ID})
+}
+
 // GET /api/v1/docker/images
 func (s *Server) dockerImages(c *gin.Context) {
 	installed, compose, items, err := s.Panel.DockerExtra.ListImages()

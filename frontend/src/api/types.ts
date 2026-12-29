@@ -998,6 +998,12 @@ export interface DockerRegistryPayload {
 }
 
 /** GET /docker/info 响应(只读信息聚合) */
+export interface DockerStatus {
+  installed: boolean
+  version: string
+  compose: boolean
+}
+
 export interface DockerInfoData {
   installed: boolean
   version: string

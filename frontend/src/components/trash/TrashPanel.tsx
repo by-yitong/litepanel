@@ -74,6 +74,7 @@ export function TrashPanel({ tab, onTabChange }: TrashPanelProps) {
     onSuccess: (result) => {
       invalidateTrash()
       void queryClient.invalidateQueries({ queryKey: filesQk.allLists })
+      void queryClient.invalidateQueries({ queryKey: filesQk.allSearches })
       toast(`已恢复到 ${result.path}`, 'success')
     },
     onError: (err) => toast(err instanceof Error ? err.message : '恢复失败', 'error'),

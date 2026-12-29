@@ -321,9 +321,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 .textTheme
                 .displaySmall
                 ?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text('轻量服务器管理面板',
-            style: TextStyle(fontSize: 13, color: context.panel.textMuted)),
       ],
     );
   }

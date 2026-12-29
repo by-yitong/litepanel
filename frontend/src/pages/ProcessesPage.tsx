@@ -176,6 +176,8 @@ export default function ProcessesPage() {
   const listQuery = useQuery({
     queryKey: processesQk.list,
     queryFn: processesApi.list,
+    // 进程为实时数据:切回页面立即后台刷新,不吃全局 30 秒 staleTime
+    staleTime: 0,
     refetchInterval: autoRefresh ? POLL_INTERVAL : false,
   })
 

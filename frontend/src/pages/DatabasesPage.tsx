@@ -111,6 +111,7 @@ function MySqlTab() {
     queryKey: sysstoreQk.apps,
     queryFn: sysstoreApi.list,
     enabled: guideCandidate && portClosed,
+    staleTime: 0,
     refetchInterval: (query) =>
       query.state.data?.some((a) => a.installed?.status === 'installing') ? 3000 : false,
   })

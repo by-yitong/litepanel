@@ -319,6 +319,8 @@ export function TableManager({ title, description, adapter, onBack }: TableManag
     queryKey: [...baseKey, 'rows', selectedTable, page, sort?.column ?? null, sort?.order ?? null],
     queryFn: () => adapter.getRows(selectedTable as string, page, PAGE_SIZE, sort ?? undefined),
     enabled: selectedTable !== null,
+    // 翻页/排序保留上一页行不闪空
+    placeholderData: (prev) => prev,
   })
 
   const tables = tablesQuery.data ?? null

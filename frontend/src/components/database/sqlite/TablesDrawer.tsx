@@ -11,6 +11,8 @@ function TablesBody({ fileId }: { fileId: number }) {
   const tablesQuery = useQuery({
     queryKey: sqliteQk.tables(fileId),
     queryFn: () => sqliteApi.listTables(fileId),
+    // 切换文件保留上一份表清单不闪空
+    placeholderData: (prev) => prev,
   })
 
   if (tablesQuery.isPending) return <SkeletonRows rows={4} />

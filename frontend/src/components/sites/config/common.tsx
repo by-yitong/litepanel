@@ -23,6 +23,8 @@ export function usePaneSave(site: Site, onSaved: (site: Site) => void) {
     onSuccess: (updated) => {
       toast('已保存,Nginx 配置已更新', 'success')
       void queryClient.invalidateQueries({ queryKey: qk.sites })
+      // 表单保存会重新生成 .conf,配置文件页缓存同步失效
+      void queryClient.invalidateQueries({ queryKey: qk.siteConfig(site.id) })
       onSaved(updated)
     },
     onError: (err) => toast(err instanceof Error ? err.message : '保存失败,请重试', 'error'),

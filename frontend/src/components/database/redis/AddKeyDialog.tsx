@@ -261,6 +261,7 @@ export function RedisAddKeyDialog({ open, serverId, onClose }: RedisAddKeyDialog
     onSuccess: (_result, payload) => {
       void queryClient.invalidateQueries({ queryKey: redisQk.keysAll(serverId) })
       void queryClient.invalidateQueries({ queryKey: redisQk.stats(serverId) })
+      void queryClient.invalidateQueries({ queryKey: redisQk.key(serverId, payload.key) })
       toast(`键「${payload.key}」已创建`, 'success')
       onClose()
     },

@@ -30,6 +30,7 @@ export function SysStoreSection() {
   const appsQuery = useQuery({
     queryKey: sysstoreQk.apps,
     queryFn: sysstoreApi.list,
+    staleTime: 0,
     // 存在安装中的软件时 3 秒轮询,结束后自动停止
     refetchInterval: (query) =>
       query.state.data?.some((a) => a.installed?.status === 'installing') ? 3000 : false,

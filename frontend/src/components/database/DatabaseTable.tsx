@@ -253,7 +253,12 @@ export function DatabaseTable({
   const queryClient = useQueryClient()
   const { toast } = useToast()
 
-  const listQuery = useQuery({ queryKey, queryFn: () => listDatabases(serverId) })
+  const listQuery = useQuery({
+    queryKey,
+    queryFn: () => listDatabases(serverId),
+    // 切换服务器保留上一份库列表不闪空
+    placeholderData: (prev) => prev,
+  })
 
   const [passwordTarget, setPasswordTarget] = useState<DatabaseRow | null>(null)
   const [dropTarget, setDropTarget] = useState<DatabaseRow | null>(null)

@@ -112,6 +112,8 @@ export const ShareDialog = memo(function ShareDialog({
     queryKey: sharesQk.grants(resourceType, resourceKey),
     queryFn: () => sharesApi.list(resourceType, resourceKey),
     enabled: open,
+    // 切换资源保留上一份授权列表不闪空
+    placeholderData: (prev) => prev,
   })
   const usersQuery = useQuery({
     queryKey: sharesQk.userOptions,
@@ -124,6 +126,8 @@ export const ShareDialog = memo(function ShareDialog({
 
   const invalidateGrants = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: sharesQk.grants(resourceType, resourceKey) })
+    // 「我被共享的」同步失效,共享目录/容器权限不显过期授权
+    void queryClient.invalidateQueries({ queryKey: sharesQk.mine })
   }, [queryClient, resourceType, resourceKey])
 
   const upsertMutation = useMutation({

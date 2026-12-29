@@ -56,6 +56,9 @@ export function TasksPanel() {
   const tasksQuery = useQuery({
     queryKey: qk.tasks({ status, type, page, pageSize: PAGE_SIZE }),
     queryFn: () => api.tasks({ status, type, page, pageSize: PAGE_SIZE }),
+    // 筛选/翻页保留上一页不闪空;任务进度为实时数据,不吃全局 30 秒 staleTime
+    placeholderData: (prev) => prev,
+    staleTime: 0,
     // 弹窗打开期间 5s 自动刷新,运行中任务的状态徽标随之更新
     refetchInterval: 5000,
   })

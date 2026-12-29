@@ -27,6 +27,7 @@ export function TaskLogModal({ taskId, onClose }: TaskLogModalProps) {
     queryKey: ['tasks', 'detail', taskId],
     queryFn: () => api.task(taskId as number),
     enabled,
+    staleTime: 0,
     refetchInterval: (query) => {
       const status = query.state.data?.status
       return status === 'pending' || status === 'running' ? 2000 : false
@@ -40,6 +41,7 @@ export function TaskLogModal({ taskId, onClose }: TaskLogModalProps) {
     queryKey: ['tasks', 'logs', taskId],
     queryFn: () => apiText(api.taskLogsUrl(taskId as number, 500, 0)),
     enabled,
+    staleTime: 0,
     // 任务进行中随详情同频轮询;终态由下方 effect 补最后一次拉取
     refetchInterval: () => (active ? 2000 : false),
   })

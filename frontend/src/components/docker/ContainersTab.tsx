@@ -52,6 +52,7 @@ export function ContainersTab() {
   const containersQuery = useQuery({
     queryKey: qk.containers,
     queryFn: api.containers,
+    staleTime: 0,
     refetchInterval: 8000,
   })
 

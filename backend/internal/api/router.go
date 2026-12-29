@@ -98,6 +98,7 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	authed.DELETE("/sites/:id", s.deleteSite)
 	authed.POST("/settings/password", s.changePassword)
 	authed.GET("/logs", s.listLogs)
+	authed.GET("/docker/status", s.dockerStatus) // Docker 可用性(登录即可,普通用户据此提示联系管理员)
 	authed.GET("/containers", s.listContainers)
 	authed.POST("/containers/:id/operations", s.operateContainer)
 	authed.GET("/containers/:id/logs", s.containerLogs)
@@ -172,6 +173,7 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	admin.POST("/docker/registries", s.dockerRegistryCreate)
 	admin.DELETE("/docker/registries/:id", s.dockerRegistryDelete)
 	admin.GET("/docker/info", s.dockerInfo)
+	admin.POST("/docker/install", s.dockerInstall)
 
 	// v0.2 六大功能(v0.6 开放):文件管理器(jail)/计划任务(归属)/终端(cwd)/全部登录用户;
 	// MySQL 库操作开放、服务器与控制台 admin-only;防火墙只读开放;商店归属当前用户。

@@ -339,3 +339,15 @@ Docker 信息总览:`docker info --format '{{json .}}'` 取 Driver/CgroupDriver/
 // 200(未安装)
 { "code": 0, "message": "success", "data": { "installed": false, "version": "", "composeVersion": "", "driver": "", "cgroupDriver": "", "rootDir": "", "containersRunning": 0, "containersPaused": 0, "containersStopped": 0, "imagesCount": 0, "mirrors": [] } }
 ```
+
+### GET /api/v1/docker/status
+
+Docker 可用性(登录即可):`{ installed, version, compose }`。普通用户据此提示联系管理员。
+
+### POST /api/v1/docker/install
+
+可视化安装 Docker(admin-only):创建 `component_install` 任务异步执行,优先官方 Docker 仓库安装
+`docker-ce/docker-ce-cli/containerd.io/docker-buildx-plugin/docker-compose-plugin`,
+官方源不可达时回退发行版包(apt: `docker.io`+`docker-compose-v2`;dnf/yum: `docker`/`moby-engine`;
+apk: `docker`+`docker-cli-compose`),装后 `systemctl enable --now docker`(Alpine 走 OpenRC),
+校验 `docker version` 与 `docker compose version`。已安装时 400。返回 `{ taskId }`,进度看任务日志。

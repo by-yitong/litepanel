@@ -89,6 +89,7 @@ export function RedisTab() {
     queryKey: redisQk.stats(statsServerId ?? 0),
     queryFn: () => redisApi.stats(statsServerId as number),
     enabled: statsServerId !== null,
+    staleTime: 0,
   })
   /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(blue + 版本) */
   const chipState = statsQuery.isPending
@@ -118,6 +119,7 @@ export function RedisTab() {
     queryKey: sysstoreQk.apps,
     queryFn: sysstoreApi.list,
     enabled: guideCandidate && portClosed,
+    staleTime: 0,
     refetchInterval: (query) =>
       query.state.data?.some((a) => a.installed?.status === 'installing') ? 3000 : false,
   })

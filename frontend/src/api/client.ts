@@ -32,6 +32,7 @@ import type {
   DnsCheck,
   DockerImageList,
   DockerInfoData,
+  DockerStatus,
   DockerNetwork,
   DockerNetworkPayload,
   DockerPullPayload,
@@ -329,6 +330,7 @@ export const qk = {
   dockerCompose: ['docker-compose'] as const,
   dockerRegistries: ['docker-registries'] as const,
   dockerInfo: ['docker-info'] as const,
+  dockerStatus: ['docker-status'] as const,
 }
 
 export const api = {
@@ -501,6 +503,9 @@ export const api = {
   deleteDockerRegistry: (id: number) =>
     request<unknown>(`/docker/registries/${id}`, { method: 'DELETE' }),
   dockerInfo: () => request<DockerInfoData>('/docker/info'),
+  dockerStatus: () => request<DockerStatus>('/docker/status'),
+  /** 可视化安装 Docker Engine + Compose 插件(admin-only,异步任务) */
+  installDocker: () => post('/docker/install') as Promise<TaskRef>,
 
   // Settings
   settings: () => request<Settings>('/settings'),

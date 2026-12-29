@@ -122,7 +122,7 @@ export function MenuSettingsCard() {
                 <li
                   key={item.id}
                   className={cn(
-                    'flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-slate-50',
+                    'flex items-center gap-3 rounded-lg px-2 py-2 transition-[color,background-color,opacity] duration-150 ease-out hover:bg-slate-50',
                     hiddenRow && 'opacity-60',
                   )}
                 >

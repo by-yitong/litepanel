@@ -48,9 +48,10 @@ export function RedisKeysCard({ serverId }: RedisKeysCardProps) {
 
   const deleteMutation = useMutation({
     mutationFn: (name: string) => redisApi.deleteKey(serverId, name),
-    onSuccess: () => {
+    onSuccess: (_data, name) => {
       void queryClient.invalidateQueries({ queryKey: redisQk.keysAll(serverId) })
       void queryClient.invalidateQueries({ queryKey: redisQk.stats(serverId) })
+      void queryClient.invalidateQueries({ queryKey: redisQk.key(serverId, name) })
       setDeleteTarget(null)
     },
     onError: (err) => toast(err instanceof Error ? err.message : '删除失败', 'error'),

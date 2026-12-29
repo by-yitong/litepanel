@@ -1,10 +1,11 @@
 /**
  * 日志查看器:
  * - mode="sse":EventSource 流式,初始 tail=200,自动滚底,可暂停/继续
- * - mode="text":普通 fetch 拉取(text/plain),手动刷新
+ * - mode="text":React Query 拉取(text/plain,staleTime 0),手动刷新;重开先显缓存再后台刷新
  */
+import { useQuery } from '@tanstack/react-query'
 import { Pause, Play, RefreshCw, Terminal } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { apiText } from '../api/client'
 import { useLogStream } from '../api/sse'
 import { cn } from '../lib/format'
@@ -20,28 +21,24 @@ export interface LogViewerProps {
 export function LogViewer({ mode, url, heightClass = 'h-96' }: LogViewerProps) {
   const stream = useLogStream(mode === 'sse' ? url : null)
 
-  const [text, setText] = useState<string | null>(null)
-  const [textLoading, setTextLoading] = useState(false)
-  const [textError, setTextError] = useState<string | null>(null)
-
-  const fetchText = useCallback(async () => {
-    setTextLoading(true)
-    setTextError(null)
-    try {
-      const result = await apiText(url)
-      setText(result)
-    } catch (err) {
-      setTextError(err instanceof Error ? err.message : '日志获取失败')
-    } finally {
-      setTextLoading(false)
-    }
-  }, [url])
-
-  useEffect(() => {
-    if (mode === 'text') {
-      void fetchText()
-    }
-  }, [mode, fetchText])
+  // text 模式走 React Query:日志为实时数据 staleTime 0,重开先秒显缓存再后台刷新;
+  // 失败不重试(手动刷新按钮即重试入口),与原直拉行为一致
+  const textQuery = useQuery({
+    queryKey: ['log-text', url] as const,
+    queryFn: () => apiText(url),
+    enabled: mode === 'text',
+    staleTime: 0,
+    retry: false,
+  })
+  const text = textQuery.data ?? null
+  const textLoading = textQuery.isFetching
+  const textError = textQuery.isError
+    ? textQuery.error instanceof Error
+      ? textQuery.error.message
+      : '日志获取失败'
+    : null
+  const { refetch: refetchText } = textQuery
+  const fetchText = useCallback(() => refetchText(), [refetchText])
 
   // 自动滚底(用户手动上滚则暂停跟随)
   const boxRef = useRef<HTMLDivElement>(null)

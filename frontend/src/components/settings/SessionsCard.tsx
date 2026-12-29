@@ -15,7 +15,7 @@ import { useToast } from '../ui/Toast'
 import { formatRelativeTime } from '../../lib/format'
 import { DeviceIcon } from './DeviceIcon'
 
-/** 登录设备卡(所有登录用户):本人会话列表,可吊销(含当前会话) */
+/** 登录会话卡(所有登录用户,「账号」分区):本人会话列表,可吊销(含当前会话) */
 export function SessionsCard() {
   const queryClient = useQueryClient()
   const { toast } = useToast()
@@ -41,7 +41,7 @@ export function SessionsCard() {
   return (
     <Card className="overflow-hidden">
       <CardHeader
-        title="登录设备"
+        title="登录会话"
       />
       {sessionsQuery.isPending ? (
         <SkeletonRows rows={3} />
@@ -53,7 +53,7 @@ export function SessionsCard() {
       ) : sessions.length === 0 ? (
         <EmptyState
           icon={Smartphone}
-          title="暂无登录设备"
+          title="暂无登录会话"
         />
       ) : (
         <div className="overflow-x-auto">
