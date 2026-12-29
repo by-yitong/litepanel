@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -450,11 +451,32 @@ func (s *ApplyService) Apply(viewer *Viewer, req ApplyRequest) (*ApplyResponse, 
 			steps = append(steps, planStep{
 				item: PlanItem{Action: "create", Kind: "app", Name: spec.Name, Changes: changes},
 				execute: func() ApplyResultItem {
+					// local 应用 workdir 相对路径按家目录解析并建目录(清单示例即相对写法),
+					// 否则应用建得出却启动不了(工作目录不存在)。
+					if createSpec.Mode == model.AppModeLocal && createSpec.Workdir != "" {
+						wd := createSpec.Workdir
+						if !filepath.IsAbs(wd) {
+							wd = filepath.Join(s.Websites.HomeDir(viewer), wd)
+						}
+						if err := os.MkdirAll(wd, 0o755); err != nil {
+							return ApplyResultItem{Action: "create", Kind: "app", Name: spec.Name, Error: fmt.Sprintf("创建工作目录失败: %v", err)}
+						}
+						if sysGeteuid() == 0 {
+							uid := int(PanelUID(viewer.ID))
+							_ = os.Lchown(wd, uid, uid)
+						}
+						createSpec.Workdir = wd
+					}
 					app, task, err := s.Apps.CreateFor(viewer, createSpec)
 					if err != nil {
 						return ApplyResultItem{Action: "create", Kind: "app", Name: spec.Name, Error: err.Error()}
 					}
 					res := ApplyResultItem{Action: "create", Kind: "app", Name: spec.Name, OK: true, ID: app.ID}
+					if createSpec.Mode == model.AppModeLocal && createSpec.AutoStart {
+						if _, _, serr := s.Apps.Operate(viewer, app, "start"); serr != nil {
+							res.Message = fmt.Sprintf("应用已创建但启动失败: %v", serr)
+						}
+					}
 					if task != nil {
 						res.TaskID = task.ID
 						res.Message = "docker 应用异步安装中,见任务日志"
