@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HardDrive, Plus, Sparkles, Table2, Trash2 } from 'lucide-react'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { useMe } from '../../../hooks/useMe'
 import { sqliteApi, sqliteQk, type DbTableInfo, type SqliteFileInfo } from '../../../api/database-sqlite'
@@ -9,6 +9,7 @@ import { Badge } from '../../ui/Badge'
 import { Button, IconButton } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { DataTable } from '../../ui/DataTable'
 import { DeleteToTrashDialog } from '../../ui/DeleteToTrashDialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { ErrorState } from '../../ui/ErrorState'
@@ -17,62 +18,6 @@ import { useToast } from '../../ui/Toast'
 import { TableManager, type DbTableAdapter } from '../tables/TableManager'
 import { SqliteCreateFileDialog } from './CreateFileDialog'
 import { SqliteTablesDrawer } from './TablesDrawer'
-
-interface FileRowProps {
-  file: SqliteFileInfo
-  showOwner: boolean
-  /** 该行 VACUUM 执行中 */
-  vacuuming: boolean
-  onManage: (file: SqliteFileInfo) => void
-  onTables: (file: SqliteFileInfo) => void
-  onVacuum: (file: SqliteFileInfo) => void
-  onDelete: (file: SqliteFileInfo) => void
-}
-
-/** 文件行:memo 化,props 为原始值/稳定回调,避免整理等状态引发整表重渲染 */
-const FileRow = memo(function FileRow({
-  file,
-  showOwner,
-  vacuuming,
-  onManage,
-  onTables,
-  onVacuum,
-  onDelete,
-}: FileRowProps) {
-  return (
-    <tr>
-      <td className="max-w-48 truncate font-mono text-xs font-medium text-slate-900" title={file.name}>
-        {file.name}
-      </td>
-      <td className="whitespace-nowrap text-xs tabular-nums text-slate-600">{formatBytes(file.sizeBytes)}</td>
-      <td className="text-xs tabular-nums text-slate-600">{file.tables}</td>
-      {showOwner ? (
-        <td>
-          <Badge tone="slate">{file.ownerName || '—'}</Badge>
-        </td>
-      ) : null}
-      <td className="whitespace-nowrap text-xs text-slate-600">{formatDateTime(file.createdAt)}</td>
-      <td>
-        <div className="flex justify-end gap-1">
-          <Button size="sm" variant="secondary" onClick={() => onManage(file)}>
-            <Table2 className="size-3.5" />
-            查询数据
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => onTables(file)}>
-            <Table2 className="size-3.5" />
-            表结构
-          </Button>
-          <IconButton label={`整理 ${file.name}(VACUUM)`} loading={vacuuming} onClick={() => onVacuum(file)}>
-            <Sparkles className="size-4" />
-          </IconButton>
-          <IconButton label={`删除 ${file.name}`} tone="danger" onClick={() => onDelete(file)}>
-            <Trash2 className="size-4" />
-          </IconButton>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 /**
  * SQLite tab:文件库表格(名称/大小/表数/归属(admin)/创建时间/操作)
@@ -235,32 +180,79 @@ export function SqliteTab() {
           />
         ) : (
           <div className="lp-scroll overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th className="text-right">大小</th>
-                  <th className="text-right">表数</th>
-                  {showOwnerColumn ? <th>归属</th> : null}
-                  <th>创建时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {files.map((file) => (
-                  <FileRow
-                    key={file.id}
-                    file={file}
-                    showOwner={showOwnerColumn}
-                    vacuuming={vacuumingId === file.id}
-                    onManage={setManageTarget}
-                    onTables={setTablesTarget}
-                    onVacuum={openVacuum}
-                    onDelete={openDelete}
-                  />
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              data={files}
+              rowKey={(file) => file.id}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (file) => file.name,
+                  cellClassName: 'max-w-48 truncate font-mono text-xs font-medium text-slate-900',
+                  cell: (file) => <span title={file.name}>{file.name}</span>,
+                },
+                {
+                  id: 'size',
+                  header: '大小',
+                  accessor: (file) => file.sizeBytes,
+                  headerClassName: 'text-right',
+                  cellClassName: 'whitespace-nowrap text-xs tabular-nums text-slate-600',
+                  cell: (file) => formatBytes(file.sizeBytes),
+                },
+                {
+                  id: 'tables',
+                  header: '表数',
+                  accessor: (file) => file.tables,
+                  headerClassName: 'text-right',
+                  cellClassName: 'text-xs tabular-nums text-slate-600',
+                  cell: (file) => file.tables,
+                },
+                ...(showOwnerColumn
+                  ? [
+                      {
+                        id: 'owner',
+                        header: '归属',
+                        accessor: (file: SqliteFileInfo) => file.ownerName,
+                        cell: (file: SqliteFileInfo) => <Badge tone="slate">{file.ownerName || '—'}</Badge>,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'createdAt',
+                  header: '创建时间',
+                  accessor: (file) => file.createdAt,
+                  cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                  cell: (file) => formatDateTime(file.createdAt),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (file) => (
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="secondary" onClick={() => setManageTarget(file)}>
+                        <Table2 className="size-3.5" />
+                        查询数据
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => setTablesTarget(file)}>
+                        <Table2 className="size-3.5" />
+                        表结构
+                      </Button>
+                      <IconButton
+                        label={`整理 ${file.name}(VACUUM)`}
+                        loading={vacuumingId === file.id}
+                        onClick={() => openVacuum(file)}
+                      >
+                        <Sparkles className="size-4" />
+                      </IconButton>
+                      <IconButton label={`删除 ${file.name}`} tone="danger" onClick={() => openDelete(file)}>
+                        <Trash2 className="size-4" />
+                      </IconButton>
+                    </div>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

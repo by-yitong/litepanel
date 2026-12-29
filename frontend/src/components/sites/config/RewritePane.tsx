@@ -78,7 +78,7 @@ export function RewritePane({ site, canManage, onSaved }: PaneProps) {
               : selectedTemplate
                 ? selectedTemplate.description
                 : isCustom
-                  ? '直接书写 Caddy 重写指令,逐行缩进注入站点块'
+                  ? '直接书写 Nginx 重写指令,逐行缩进注入站点块'
                   : '不使用伪静态'
           }
           disabled={!canManage}
@@ -105,12 +105,12 @@ export function RewritePane({ site, canManage, onSaved }: PaneProps) {
               rows={8}
               spellCheck={false}
               disabled={!canManage}
-              placeholder={'如:\n@fallback {\n\tnot path /index.php*\n\tnot file\n}\nrewrite @fallback /index.php'}
+              placeholder={'Nginx server 块内指令,如:\nlocation / {\n    try_files $uri $uri/ /index.php?$query_string;\n}'}
               value={rewriteCustom}
               onChange={(e) => setRewriteCustom(e.target.value)}
             />
             <p className="mt-1.5 text-xs text-slate-400">
-              {rewriteCustom.length}/{REWRITE_CUSTOM_MAX} 字符;保存时会经 caddy validate 校验,不合法将被拒绝
+              {rewriteCustom.length}/{REWRITE_CUSTOM_MAX} 字符;保存时会经 nginx -t 校验,不合法将被拒绝
             </p>
           </div>
         ) : selectedTemplate ? (

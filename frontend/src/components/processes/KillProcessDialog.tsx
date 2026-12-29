@@ -90,7 +90,7 @@ export function KillProcessDialog({ open, process, loading, onConfirm, onClose }
                   key={option.value}
                   className={cn(
                     'flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 transition-colors',
-                    'focus-within:ring-2 focus-within:ring-blue-500/40',
+                    'focus-within:bg-raised-hover',
                     selected
                       ? danger
                         ? 'border-red-500/50 bg-red-500/10'

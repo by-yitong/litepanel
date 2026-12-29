@@ -14,9 +14,9 @@ export type WafEventAction = 'blocked' | 'detected'
 
 /** GET /waf/status:引擎可用性与全局生效概况 */
 export interface WafStatus {
-  /** Caddy 是否含 WAF 插件 */
+  /** Nginx 是否已安装(WAF 内置规则前提) */
   available: boolean
-  caddyRunning: boolean
+  nginxRunning: boolean
   /** WAF 生效站点数 */
   activeSites: number
   globalEnabled: boolean

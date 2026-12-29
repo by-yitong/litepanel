@@ -6,7 +6,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Globe, Info, Search, TriangleAlert } from 'lucide-react'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   wafApi,
@@ -20,6 +20,7 @@ import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../../components/ui/Card'
 import { Checkbox } from '../../components/ui/Checkbox'
+import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { SkeletonRows } from '../../components/ui/Skeleton'
@@ -46,81 +47,6 @@ function batchTarget(action: 'enable' | 'disable' | 'blocking' | 'detection', de
       return { enabled: true, mode: 'detection' as const }
   }
 }
-
-/** 行组件:props 为原始值/稳定引用 + 数据对象,查询数据不变时行不重渲染 */
-const WafSiteRow = memo(function WafSiteRow({
-  site,
-  selected,
-  busy,
-  onToggle,
-  onSelect,
-}: {
-  site: WafSiteProtection
-  selected: boolean
-  busy: boolean
-  onToggle: (site: WafSiteProtection, next: boolean) => void
-  onSelect: (id: number, checked: boolean) => void
-}) {
-  const modeMeta = wafSiteModeMeta(site.waf)
-  return (
-    <tr className={cn(!site.siteEnabled && 'opacity-60')}>
-      <td className="w-10">
-        <Checkbox
-          checked={selected}
-          disabled={!site.canManage}
-          ariaLabel={`选择站点 ${site.name}`}
-          onChange={(checked) => onSelect(site.id, checked)}
-        />
-      </td>
-      <td className="max-w-56">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="min-w-0 truncate font-medium text-slate-900" title={site.name}>
-            {site.name}
-          </span>
-          {site.shared ? <Badge tone="cyan">共享</Badge> : null}
-          {!site.siteEnabled ? <Badge tone="slate">已停用</Badge> : null}
-        </div>
-        <p className="mt-0.5 truncate text-xs text-slate-400" title={site.domains.join('、')}>
-          {site.domains[0] ?? `#${site.id}`}
-        </p>
-      </td>
-      <td className="hidden sm:table-cell">
-        <span
-          className={cn(
-            'tabular-nums',
-            site.blockedCount > 0 ? 'font-medium text-danger-ink' : 'text-slate-500',
-          )}
-        >
-          {site.blockedCount}
-        </span>
-      </td>
-      <td className="hidden md:table-cell">
-        <span className="tabular-nums text-slate-500">{site.eventCount}</span>
-      </td>
-      <td>
-        <Badge tone={modeMeta.tone}>{modeMeta.label}</Badge>
-      </td>
-      <td>
-        <span title={site.canManage ? undefined : '无该站点的管理权限'}>
-          <Switch
-            checked={site.waf?.enabled ?? false}
-            disabled={!site.canManage || busy}
-            label={`站点 ${site.name} WAF 防护开关`}
-            onChange={(checked) => onToggle(site, checked)}
-          />
-        </span>
-      </td>
-      <td>
-        <Link
-          to={`/waf?tab=events&siteId=${site.id}`}
-          className="inline-flex whitespace-nowrap rounded text-xs font-medium text-accent-ink transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
-        >
-          拦截记录
-        </Link>
-      </td>
-    </tr>
-  )
-})
 
 export function WafSitesTab({ onGoSettings }: { onGoSettings: () => void }) {
   const { toast } = useToast()
@@ -251,7 +177,7 @@ export function WafSitesTab({ onGoSettings }: { onGoSettings: () => void }) {
             >
               <Info className="mt-0.5 size-3.5 shrink-0 text-accent-ink" aria-hidden />
               <p className="min-w-0 flex-1">
-                当前 Caddy 未包含 WAF 引擎,请通过部署脚本更新为 WAF 增强版,更新完成后此页自动恢复防护数据。
+                Nginx 尚未安装,WAF 内置规则不可用;请先在「站点」页安装 Nginx。
               </p>
             </div>
           </CardBody>
@@ -336,38 +262,118 @@ export function WafSitesTab({ onGoSettings }: { onGoSettings: () => void }) {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th className="w-10">
+            <DataTable
+              data={filtered}
+              rowKey={(site) => site.id}
+              rowClassName={(site) => (!site.siteEnabled ? 'opacity-60' : undefined)}
+              columns={[
+                {
+                  id: 'select',
+                  header: (
                     <Checkbox
                       checked={allSelected ? true : someSelected ? 'indeterminate' : false}
                       disabled={manageable.length === 0}
                       ariaLabel="全选可管理站点"
                       onChange={toggleAll}
                     />
-                  </th>
-                  <th>站点</th>
-                  <th className="hidden sm:table-cell">拦截次数</th>
-                  <th className="hidden md:table-cell">事件总数</th>
-                  <th>模式</th>
-                  <th>状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((site) => (
-                  <WafSiteRow
-                    key={site.id}
-                    site={site}
-                    selected={selected.has(site.id)}
-                    busy={batchPending && (setSitesMutation.variables?.ids.includes(site.id) ?? false)}
-                    onToggle={toggleSite}
-                    onSelect={handleSelect}
-                  />
-                ))}
-              </tbody>
-            </table>
+                  ),
+                  headerClassName: 'w-10',
+                  cellClassName: 'w-10',
+                  cell: (site) => (
+                    <Checkbox
+                      checked={selected.has(site.id)}
+                      disabled={!site.canManage}
+                      ariaLabel={`选择站点 ${site.name}`}
+                      onChange={(checked) => handleSelect(site.id, checked)}
+                    />
+                  ),
+                },
+                {
+                  id: 'name',
+                  header: '站点',
+                  accessor: (site) => site.name,
+                  cellClassName: 'max-w-56',
+                  cell: (site) => (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="min-w-0 truncate font-medium text-slate-900" title={site.name}>
+                          {site.name}
+                        </span>
+                        {site.shared ? <Badge tone="cyan">共享</Badge> : null}
+                        {!site.siteEnabled ? <Badge tone="slate">已停用</Badge> : null}
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-slate-400" title={site.domains.join('、')}>
+                        {site.domains[0] ?? `#${site.id}`}
+                      </p>
+                    </>
+                  ),
+                },
+                {
+                  id: 'blockedCount',
+                  header: '拦截次数',
+                  accessor: (site) => site.blockedCount,
+                  headerClassName: 'hidden sm:table-cell',
+                  cellClassName: 'hidden sm:table-cell',
+                  cell: (site) => (
+                    <span
+                      className={cn(
+                        'tabular-nums',
+                        site.blockedCount > 0 ? 'font-medium text-danger-ink' : 'text-slate-500',
+                      )}
+                    >
+                      {site.blockedCount}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'eventCount',
+                  header: '事件总数',
+                  accessor: (site) => site.eventCount,
+                  headerClassName: 'hidden md:table-cell',
+                  cellClassName: 'hidden md:table-cell',
+                  cell: (site) => <span className="tabular-nums text-slate-500">{site.eventCount}</span>,
+                },
+                {
+                  id: 'mode',
+                  header: '模式',
+                  accessor: (site) => wafSiteModeMeta(site.waf).label,
+                  cell: (site) => {
+                    const modeMeta = wafSiteModeMeta(site.waf)
+                    return <Badge tone={modeMeta.tone}>{modeMeta.label}</Badge>
+                  },
+                },
+                {
+                  id: 'enabled',
+                  header: '状态',
+                  accessor: (site) => Number(site.waf?.enabled ?? false),
+                  cell: (site) => (
+                    <span title={site.canManage ? undefined : '无该站点的管理权限'}>
+                      <Switch
+                        checked={site.waf?.enabled ?? false}
+                        disabled={
+                          !site.canManage ||
+                          (batchPending && (setSitesMutation.variables?.ids.includes(site.id) ?? false))
+                        }
+                        label={`站点 ${site.name} WAF 防护开关`}
+                        onChange={(checked) => toggleSite(site, checked)}
+                      />
+                    </span>
+                  ),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  cell: (site) => (
+                    <Link
+                      to={`/waf?tab=events&siteId=${site.id}`}
+                      className="inline-flex whitespace-nowrap rounded text-xs font-medium text-accent-ink transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                    >
+                      拦截记录
+                    </Link>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

@@ -8,6 +8,7 @@ import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { DataTable } from '../components/ui/DataTable'
 import { Dialog } from '../components/ui/Dialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
@@ -490,49 +491,56 @@ export default function RuntimesPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-                <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>环境</th>
-                  <th>版本</th>
-                  <th>命令行</th>
-                  <th>状态</th>
-                  <th>安装路径</th>
-                  <th>安装时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runtimes.map((runtime) => {
-                  const status = runtimeStatusMeta(runtime.status)
-                  const Icon = runtimeIcon(runtime.name)
-                  const busy = runtime.status === 'installing' || runtime.status === 'uninstalling'
-                  const logTaskId = runtime.status === 'uninstalling'
-                    ? latestRuntimeTaskId(uninstallTasksQuery.data, 'runtime_uninstall', runtime.id)
-                    : latestRuntimeTaskId(installTasksQuery.data, 'runtime_install', runtime.id)
-                  return (
-                    <tr key={runtime.id}>
-                      <td>
-                        <span className="flex items-center gap-2 font-medium text-slate-900">
-                          <Icon className="size-4 text-accent-ink" aria-hidden />
-                          {runtime.name}
-                        </span>
-                      </td>
-                      <td className="font-mono text-xs">{runtime.version}</td>
-                      <td>
-                        {runtime.isDefault ? (
-                          <span
-                            className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink-hi"
-                            title="php/node 等命令当前指向该版本"
-                          >
-                            <Star className="size-3.5 fill-accent-ink text-accent-ink" aria-hidden />
-                            已配置
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td>
+            <DataTable
+              data={runtimes}
+              rowKey={(runtime) => runtime.id}
+              columns={[
+                {
+                  id: 'name',
+                  header: '环境',
+                  accessor: (runtime) => runtime.name,
+                  cell: (runtime) => {
+                    const Icon = runtimeIcon(runtime.name)
+                    return (
+                      <span className="flex items-center gap-2 font-medium text-slate-900">
+                        <Icon className="size-4 text-accent-ink" aria-hidden />
+                        {runtime.name}
+                      </span>
+                    )
+                  },
+                },
+                {
+                  id: 'version',
+                  header: '版本',
+                  accessor: (runtime) => runtime.version,
+                  cellClassName: 'font-mono text-xs',
+                  cell: (runtime) => runtime.version,
+                },
+                {
+                  id: 'isDefault',
+                  header: '命令行',
+                  accessor: (runtime) => Number(runtime.isDefault),
+                  cell: (runtime) =>
+                    runtime.isDefault ? (
+                      <span
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink-hi"
+                        title="php/node 等命令当前指向该版本"
+                      >
+                        <Star className="size-3.5 fill-accent-ink text-accent-ink" aria-hidden />
+                        已配置
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    ),
+                },
+                {
+                  id: 'status',
+                  header: '状态',
+                  accessor: (runtime) => runtime.status,
+                  cell: (runtime) => {
+                    const status = runtimeStatusMeta(runtime.status)
+                    return (
+                      <>
                         <Badge tone={status.tone}>
                           <StatusDot tone={status.tone} pulse={runtime.status === 'installing'} />
                           {status.label}
@@ -542,104 +550,128 @@ export default function RuntimesPage() {
                             {runtime.message}
                           </p>
                         ) : null}
-                      </td>
-                      <td className="max-w-56 truncate font-mono text-xs" title={runtime.installPath}>
-                        {runtime.installPath}
-                      </td>
-                      <td className="whitespace-nowrap text-xs">{formatDateTime(runtime.createdAt)}</td>
-                      <td>
-                        <div className="flex justify-end gap-1.5">
-                          {isAdmin ? (
-                            <>
-                          {runtime.status === 'installing' || runtime.status === 'uninstalling' || runtime.status === 'error' ? (
+                      </>
+                    )
+                  },
+                },
+                {
+                  id: 'installPath',
+                  header: '安装路径',
+                  accessor: (runtime) => runtime.installPath,
+                  cellClassName: 'max-w-56 truncate font-mono text-xs',
+                  cell: (runtime) => <span title={runtime.installPath}>{runtime.installPath}</span>,
+                },
+                {
+                  id: 'createdAt',
+                  header: '安装时间',
+                  accessor: (runtime) => runtime.createdAt,
+                  cellClassName: 'whitespace-nowrap text-xs',
+                  cell: (runtime) => formatDateTime(runtime.createdAt),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (runtime) => {
+                    const busy = runtime.status === 'installing' || runtime.status === 'uninstalling'
+                    const logTaskId =
+                      runtime.status === 'uninstalling'
+                        ? latestRuntimeTaskId(uninstallTasksQuery.data, 'runtime_uninstall', runtime.id)
+                        : latestRuntimeTaskId(installTasksQuery.data, 'runtime_install', runtime.id)
+                    return (
+                      <div className="flex justify-end gap-1.5">
+                        {isAdmin ? (
+                          <>
+                            {runtime.status === 'installing' ||
+                            runtime.status === 'uninstalling' ||
+                            runtime.status === 'error' ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                title="查看该环境最近一次安装/卸载任务的日志"
+                                disabled={logTaskId === null}
+                                onClick={() => {
+                                  if (logTaskId !== null) openLog(logTaskId)
+                                }}
+                              >
+                                <ScrollText className="size-3.5" />
+                                查看日志
+                              </Button>
+                            ) : null}
+                            {runtime.isDefault ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                title="删除命令软链,php/node 等命令不再指向该版本"
+                                disabled={busy}
+                                loading={unlinkMutation.isPending && unlinkMutation.variables === runtime.id}
+                                onClick={() => unlinkMutation.mutate(runtime.id)}
+                              >
+                                <Unlink className="size-3.5" />
+                                取消配置
+                              </Button>
+                            ) : runtime.status === 'ready' ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                title="配置后 php/node 等命令将指向该版本"
+                                loading={defaultMutation.isPending && defaultMutation.variables === runtime.id}
+                                onClick={() => defaultMutation.mutate(runtime.id)}
+                              >
+                                配置到命令行
+                              </Button>
+                            ) : null}
+                            {/* php 的依赖/命令操作由「管理」弹窗承接,列表不再放依赖安装入口 */}
+                            {runtime.name !== 'php' && runtime.status === 'ready' ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setDepTarget(runtime)}
+                              >
+                                <Terminal className="size-3.5" />
+                                依赖安装
+                              </Button>
+                            ) : null}
+                            {runtime.name === 'php' && runtime.status === 'ready' ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                title="管理 PHP 服务、配置、扩展与日志"
+                                onClick={() => setPhpTarget(runtime)}
+                              >
+                                <Settings2 className="size-3.5" />
+                                管理
+                              </Button>
+                            ) : null}
+                            {runtime.status === 'error' ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                title="按原安装方式重跑安装任务"
+                                loading={reinstallMutation.isPending && reinstallMutation.variables === runtime.id}
+                                onClick={() => reinstallMutation.mutate(runtime.id)}
+                              >
+                                <RefreshCw className="size-3.5" />
+                                重新安装
+                              </Button>
+                            ) : null}
                             <Button
                               size="sm"
-                              variant="secondary"
-                              title="查看该环境最近一次安装/卸载任务的日志"
-                              disabled={logTaskId === null}
-                              onClick={() => {
-                                if (logTaskId !== null) openLog(logTaskId)
-                              }}
-                            >
-                              <ScrollText className="size-3.5" />
-                              查看日志
-                            </Button>
-                          ) : null}
-                          {runtime.isDefault ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              title="删除命令软链,php/node 等命令不再指向该版本"
+                              variant="danger"
                               disabled={busy}
-                              loading={unlinkMutation.isPending && unlinkMutation.variables === runtime.id}
-                              onClick={() => unlinkMutation.mutate(runtime.id)}
+                              onClick={() => setUninstallTarget(runtime)}
                             >
-                              <Unlink className="size-3.5" />
-                              取消配置
+                              <Trash2 className="size-3.5" />
+                              卸载
                             </Button>
-                          ) : runtime.status === 'ready' ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              title="配置后 php/node 等命令将指向该版本"
-                              loading={defaultMutation.isPending && defaultMutation.variables === runtime.id}
-                              onClick={() => defaultMutation.mutate(runtime.id)}
-                            >
-                              配置到命令行
-                            </Button>
-                          ) : null}
-                          {/* php 的依赖/命令操作由「管理」弹窗承接,列表不再放依赖安装入口 */}
-                          {runtime.name !== 'php' && runtime.status === 'ready' ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setDepTarget(runtime)}
-                            >
-                              <Terminal className="size-3.5" />
-                              依赖安装
-                            </Button>
-                          ) : null}
-                          {runtime.name === 'php' && runtime.status === 'ready' ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              title="管理 PHP 服务、配置、扩展与日志"
-                              onClick={() => setPhpTarget(runtime)}
-                            >
-                              <Settings2 className="size-3.5" />
-                              管理
-                            </Button>
-                          ) : null}
-                          {runtime.status === 'error' ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              title="按原安装方式重跑安装任务"
-                              loading={reinstallMutation.isPending && reinstallMutation.variables === runtime.id}
-                              onClick={() => reinstallMutation.mutate(runtime.id)}
-                            >
-                              <RefreshCw className="size-3.5" />
-                              重新安装
-                            </Button>
-                          ) : null}
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            disabled={busy}
-                            onClick={() => setUninstallTarget(runtime)}
-                          >
-                            <Trash2 className="size-3.5" />
-                            卸载
-                          </Button>
-                            </>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                          </>
+                        ) : null}
+                      </div>
+                    )
+                  },
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

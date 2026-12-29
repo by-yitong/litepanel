@@ -90,12 +90,12 @@ export function RedisTab() {
     queryFn: () => redisApi.stats(statsServerId as number),
     enabled: statsServerId !== null,
   })
-  /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(emerald + 版本) */
+  /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(blue + 版本) */
   const chipState = statsQuery.isPending
     ? { tone: 'slate' as const, pulse: false, version: undefined }
     : statsQuery.isError
       ? { tone: 'red' as const, pulse: false, version: '未连接' }
-      : { tone: 'emerald' as const, pulse: true, version: statsQuery.data?.version || undefined }
+      : { tone: 'blue' as const, pulse: true, version: statsQuery.data?.version || undefined }
   /** 切换器选项:本机置顶,其余按列表顺序 */
   const switcherServers = useMemo(
     () => [...servers.filter((s) => s.kind === 'local'), ...servers.filter((s) => s.kind !== 'local')],

@@ -11,7 +11,7 @@ import { useToast } from '../ui/Toast'
 /** 状态徽标:syncing=蓝(转圈)/ ok=正常 / error=红 */
 const STATUS_META: Record<StoreSourceStatus, { label: string; tone: BadgeTone }> = {
   syncing: { label: '同步中', tone: 'blue' },
-  ok: { label: '正常', tone: 'emerald' },
+  ok: { label: '正常', tone: 'blue' },
   error: { label: '同步失败', tone: 'red' },
 }
 const STATUS_FALLBACK = { label: '未知', tone: 'slate' as const }

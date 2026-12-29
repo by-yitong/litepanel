@@ -94,11 +94,6 @@ type websiteOperationRequest struct {
 	Operation string `json:"operation" binding:"required"`
 }
 
-// websiteInstallRequest POST /websites/install 请求体(可选,缺省 standard)。
-type websiteInstallRequest struct {
-	Variant string `json:"variant"` // standard(官方原版)| waf(WAF 增强版);其他值 400
-}
-
 // phpFPMOperateRequest POST /websites/php-fpm/operations 请求体:
 // v0.16 多实例起 version(minor)必填,操作只作用于该版本实例。
 type phpFPMOperateRequest struct {

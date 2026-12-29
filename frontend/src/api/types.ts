@@ -551,15 +551,9 @@ export interface PasswordPayload {
   newPassword: string
 }
 
-// ---------- Websites (Caddy) ----------
+// ---------- Websites (Nginx) ----------
 
-/** Caddy 来源:standard=官方原版;waf=LitePanel WAF 版(内置 OWASP CRS);空串=未安装或存量未知 */
-export type CaddyVariant = 'standard' | 'waf' | ''
-
-/** POST /websites/install 请求的 variant(可安装版本二选一;body 省略时后端按 standard 处理) */
-export type CaddyInstallVariant = Exclude<CaddyVariant, ''>
-
-export interface CaddyStatus {
+export interface NginxStatus {
   installed: boolean
   version: string
   running: boolean
@@ -567,17 +561,17 @@ export interface CaddyStatus {
   httpsPort: number
   binaryPath: string
   configPath: string
-  /** 安装来源;空串 = 未安装或存量安装未知(WAF 引擎真伪另看 GET /waf/status 的 available) */
-  variant: CaddyVariant
+  /** certbot 是否可用(auto HTTPS 前提) */
+  certbot: boolean
 }
 
-export type CaddyOperation = 'start' | 'stop' | 'restart'
+export type NginxOperation = 'start' | 'stop' | 'restart'
 
-export interface CaddyOpResult {
+export interface NginxOpResult {
   ok: boolean
 }
 
-export interface CaddyConfig {
+export interface NginxConfig {
   content: string
 }
 
@@ -725,7 +719,7 @@ export interface Site {
   indexDocs: string[]
   /** v0.8:''|generic|wordpress|thinkphp|laravel|typecho|discuz_x3|custom */
   rewriteName: string
-  /** v0.8:rewriteName=custom 时的自定义 Caddy 指令(≤2000 字符) */
+  /** v0.8:rewriteName=custom 时的自定义 Nginx 指令(≤2000 字符) */
   rewriteCustom: string
   /** v0.8:重定向规则(≤20 条) */
   redirects: SiteRedirect[]

@@ -403,8 +403,8 @@ class _SiteFormPageState extends ConsumerState<SiteFormPage> {
         await ref.read(apiClientProvider).post('/sites', body: body);
       }
     } on ApiError catch (e) {
-      // 契约:500「Caddy 热加载失败」时站点已保存,按成功处理并黄条提示
-      if (e.code == 500 && e.message.startsWith('Caddy 热加载失败')) {
+      // 契约:500「Nginx 热加载失败」时站点已保存,按成功处理并黄条提示
+      if (e.code == 500 && e.message.startsWith('Nginx 热加载失败')) {
         reloadWarn = e.message;
       } else {
         setState(() {
@@ -427,7 +427,7 @@ class _SiteFormPageState extends ConsumerState<SiteFormPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(reloadWarn != null
-            ? '站点已保存,但 Caddy 热加载失败:$reloadWarn'
+            ? '站点已保存,但 Nginx 热加载失败:$reloadWarn'
             : (_isEdit ? '站点已保存' : '站点已创建')),
       ));
   }

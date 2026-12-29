@@ -12,7 +12,7 @@ import {
   Search,
   SearchX,
 } from 'lucide-react'
-import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import {
   processesApi,
   processesQk,
@@ -24,6 +24,7 @@ import { KillProcessDialog } from '../components/processes/KillProcessDialog'
 import { Badge, type BadgeTone } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card, CardHeader } from '../components/ui/Card'
+import { DataTable } from '../components/ui/DataTable'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { Select } from '../components/ui/Select'
@@ -158,94 +159,6 @@ function SortHeaderButton({
   )
 }
 
-interface ProcessRowProps {
-  process: ProcessInfo
-  canKill: boolean
-  /** 本行正在被结束(对话框未关闭期间) */
-  killing: boolean
-  /** 任一结束请求进行中时禁用全部行操作 */
-  actionsDisabled: boolean
-  onKill: (process: ProcessInfo) => void
-}
-
-/**
- * 行组件 memo 化:5s 轮询产生新数组时,react-query 结构共享使未变化的行保持同一引用,
- * 配合 memo 跳过这些行的重渲染;key=pid 天然稳定。
- */
-const ProcessRow = memo(function ProcessRow({
-  process,
-  canKill,
-  killing,
-  actionsDisabled,
-  onKill,
-}: ProcessRowProps) {
-  const status = statusMeta[process.status]
-  const barPercent = Math.min(100, Math.max(0, process.cpuPercent))
-  return (
-    <tr>
-      <td className="font-mono text-sm tabular-nums text-slate-900">{process.pid}</td>
-      <td>
-        {/* command 截断展示,完整内容 Tooltip;内核线程 command === name,不重复展示 */}
-        <Tip content={<span className="block max-w-sm break-all">{process.command}</span>}>
-          <span className="block max-w-56 truncate font-mono text-xs text-slate-700 sm:max-w-72 lg:max-w-96">
-            {process.command}
-          </span>
-        </Tip>
-      </td>
-      <td className="text-slate-700">{process.user || '—'}</td>
-      <td>
-        <Badge tone={status.tone}>{status.label}</Badge>
-      </td>
-      <td>
-        <div className="flex items-center gap-2">
-          <span className="w-14 text-right font-mono text-xs tabular-nums text-slate-700">
-            {process.cpuPercent.toFixed(1)}%
-          </span>
-          <span aria-hidden className="h-1 w-16 overflow-hidden rounded-full bg-slate-200/70">
-            <span
-              className={cn(
-                'block h-full rounded-full transition-[width] duration-500',
-                process.cpuPercent >= 90 ? 'bg-red-500' : 'bg-blue-600',
-              )}
-              style={{ width: `${barPercent}%` }}
-            />
-          </span>
-        </div>
-      </td>
-      <td>
-        <span className="font-mono text-xs tabular-nums text-slate-700">
-          {formatBytes(process.memory)}
-          <span className="ml-1.5 text-slate-400">{process.memPercent.toFixed(1)}%</span>
-        </span>
-      </td>
-      <td className="font-mono text-xs tabular-nums text-slate-600">{process.threads}</td>
-      <td className="whitespace-nowrap font-mono text-xs tabular-nums text-slate-600">
-        {process.startTime ? (
-          formatDateTime(process.startTime)
-        ) : (
-          <span className="text-slate-400">—</span>
-        )}
-      </td>
-      <td>
-        {canKill ? (
-          <div className="flex justify-end">
-            <Button
-              variant="danger"
-              size="sm"
-              loading={killing}
-              disabled={actionsDisabled}
-              onClick={() => onKill(process)}
-            >
-              <Ban className="size-3.5" aria-hidden />
-              结束
-            </Button>
-          </div>
-        ) : null}
-      </td>
-    </tr>
-  )
-})
-
 export default function ProcessesPage() {
   const { isAdmin } = useMe()
   const queryClient = useQueryClient()
@@ -321,14 +234,6 @@ export default function ProcessesPage() {
 
   /** 正在结束的 pid:对话框未关闭(请求进行中)期间对应行显示 loading */
   const killingPid = killMutation.isPending ? (killMutation.variables?.pid ?? null) : null
-
-  const ariaSort = useCallback(
-    (key: SortKey): 'ascending' | 'descending' | 'none' => {
-      if (sort.key !== key) return 'none'
-      return sort.dir === 'asc' ? 'ascending' : 'descending'
-    },
-    [sort.key, sort.dir],
-  )
 
   if (listQuery.isPending) {
     return (
@@ -449,63 +354,144 @@ export default function ProcessesPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th scope="col" aria-sort={ariaSort('pid')}>
+            {/* 排序由页面 sort state 驱动 visible 顺序(默认 CPU 降序、各列默认方向不同),
+                列不给 accessor,表头沿用 SortHeaderButton,避免与 DataTable 内部排序双重作用 */}
+            <DataTable
+              data={visible}
+              rowKey={(process) => process.pid}
+              columns={[
+                {
+                  id: 'pid',
+                  header: (
                     <SortHeaderButton
                       label="PID"
                       active={sort.key === 'pid'}
                       dir={sort.dir}
                       onToggle={() => toggleSort('pid')}
                     />
-                  </th>
-                  <th scope="col">名称</th>
-                  <th scope="col">用户</th>
-                  <th scope="col">状态</th>
-                  <th scope="col" aria-sort={ariaSort('cpu')}>
+                  ),
+                  cellClassName: 'font-mono text-sm tabular-nums text-slate-900',
+                  cell: (process) => process.pid,
+                },
+                {
+                  id: 'name',
+                  header: '名称',
+                  cell: (process) => (
+                    /* command 截断展示,完整内容 Tooltip;内核线程 command === name,不重复展示 */
+                    <Tip content={<span className="block max-w-sm break-all">{process.command}</span>}>
+                      <span className="block max-w-56 truncate font-mono text-xs text-slate-700 sm:max-w-72 lg:max-w-96">
+                        {process.command}
+                      </span>
+                    </Tip>
+                  ),
+                },
+                {
+                  id: 'user',
+                  header: '用户',
+                  cellClassName: 'text-slate-700',
+                  cell: (process) => process.user || '—',
+                },
+                {
+                  id: 'status',
+                  header: '状态',
+                  cell: (process) => {
+                    const status = statusMeta[process.status]
+                    return <Badge tone={status.tone}>{status.label}</Badge>
+                  },
+                },
+                {
+                  id: 'cpu',
+                  header: (
                     <SortHeaderButton
                       label="CPU"
                       active={sort.key === 'cpu'}
                       dir={sort.dir}
                       onToggle={() => toggleSort('cpu')}
                     />
-                  </th>
-                  <th scope="col" aria-sort={ariaSort('memory')}>
+                  ),
+                  cell: (process) => {
+                    const barPercent = Math.min(100, Math.max(0, process.cpuPercent))
+                    return (
+                      <div className="flex items-center gap-2">
+                        <span className="w-14 text-right font-mono text-xs tabular-nums text-slate-700">
+                          {process.cpuPercent.toFixed(1)}%
+                        </span>
+                        <span aria-hidden className="h-1 w-16 overflow-hidden rounded-full bg-slate-200/70">
+                          <span
+                            className={cn(
+                              'block h-full rounded-full transition-[width] duration-500',
+                              process.cpuPercent >= 90 ? 'bg-red-500' : 'bg-blue-600',
+                            )}
+                            style={{ width: `${barPercent}%` }}
+                          />
+                        </span>
+                      </div>
+                    )
+                  },
+                },
+                {
+                  id: 'memory',
+                  header: (
                     <SortHeaderButton
                       label="内存"
                       active={sort.key === 'memory'}
                       dir={sort.dir}
                       onToggle={() => toggleSort('memory')}
                     />
-                  </th>
-                  <th scope="col">线程</th>
-                  <th scope="col" aria-sort={ariaSort('startTime')}>
+                  ),
+                  cell: (process) => (
+                    <span className="font-mono text-xs tabular-nums text-slate-700">
+                      {formatBytes(process.memory)}
+                      <span className="ml-1.5 text-slate-400">{process.memPercent.toFixed(1)}%</span>
+                    </span>
+                  ),
+                },
+                {
+                  id: 'threads',
+                  header: '线程',
+                  cellClassName: 'font-mono text-xs tabular-nums text-slate-600',
+                  cell: (process) => process.threads,
+                },
+                {
+                  id: 'startTime',
+                  header: (
                     <SortHeaderButton
                       label="启动时间"
                       active={sort.key === 'startTime'}
                       dir={sort.dir}
                       onToggle={() => toggleSort('startTime')}
                     />
-                  </th>
-                  <th scope="col" className="text-right">
-                    操作
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((process) => (
-                  <ProcessRow
-                    key={process.pid}
-                    process={process}
-                    canKill={isAdmin}
-                    killing={process.pid === killingPid}
-                    actionsDisabled={killingPid != null}
-                    onKill={handleKill}
-                  />
-                ))}
-              </tbody>
-            </table>
+                  ),
+                  cellClassName: 'whitespace-nowrap font-mono text-xs tabular-nums text-slate-600',
+                  cell: (process) =>
+                    process.startTime ? (
+                      formatDateTime(process.startTime)
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    ),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (process) =>
+                    isAdmin ? (
+                      <div className="flex justify-end">
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          loading={process.pid === killingPid}
+                          disabled={killingPid != null}
+                          onClick={() => handleKill(process)}
+                        >
+                          <Ban className="size-3.5" aria-hidden />
+                          结束
+                        </Button>
+                      </div>
+                    ) : null,
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

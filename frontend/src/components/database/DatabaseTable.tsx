@@ -7,6 +7,7 @@ import { copyText } from '../../lib/clipboard'
 import { Badge } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
+import { DataTable } from '../ui/DataTable'
 import { DeleteToTrashDialog } from '../ui/DeleteToTrashDialog'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
@@ -89,69 +90,6 @@ const PasswordCell = memo(function PasswordCell({ password }: { password: string
         {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
       </IconButton>
     </div>
-  )
-})
-
-interface DatabaseTableRowProps {
-  row: DatabaseRow
-  engine: DatabaseEngine
-  onChangePassword: (row: DatabaseRow) => void
-  onDrop: (row: DatabaseRow) => void
-  /** 进入表级管理层(v0.8);未传则不渲染「管理」按钮 */
-  onManage?: (row: DatabaseRow) => void
-}
-
-/** 表格行(memo + 父层稳定回调:行仅随自身数据变化重渲染) */
-const DatabaseTableRow = memo(function DatabaseTableRow({
-  row,
-  engine,
-  onChangePassword,
-  onDrop,
-  onManage,
-}: DatabaseTableRowProps) {
-  const hasAccount = row.username !== ''
-  return (
-    <tr>
-      <td className="max-w-44 truncate font-mono text-xs font-medium text-slate-900" title={row.name}>
-        {row.name}
-      </td>
-      <td className="max-w-40 truncate font-mono text-xs text-slate-700" title={hasAccount ? row.username : undefined}>
-        {hasAccount ? row.username : <span className="font-sans text-slate-400">—</span>}
-      </td>
-      <td>
-        <PasswordCell password={row.password} />
-      </td>
-      <td className="whitespace-nowrap text-right text-xs tabular-nums text-slate-600">
-        {formatSizeMB(row.sizeMB)}
-      </td>
-      <td>
-        <Badge tone="slate">{(engine === 'mysql' ? row.charset : row.encoding) || '—'}</Badge>
-      </td>
-      <td>
-        <div className="flex justify-end gap-1">
-          {onManage ? (
-            <Button size="sm" variant="secondary" onClick={() => onManage(row)}>
-              <Table2 className="size-3.5" />
-              管理
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!hasAccount}
-            title={hasAccount ? undefined : '历史库无专属账号'}
-            onClick={() => onChangePassword(row)}
-          >
-            <KeyRound className="size-3.5" />
-            改密
-          </Button>
-          <Button size="sm" variant="danger" onClick={() => onDrop(row)}>
-            <Trash2 className="size-3.5" />
-            删除
-          </Button>
-        </div>
-      </td>
-    </tr>
   )
 })
 
@@ -412,30 +350,83 @@ export function DatabaseTable({
         />
       ) : (
         <div className="lp-scroll overflow-x-auto">
-          <table className="lp-table">
-            <thead>
-              <tr>
-                <th>数据库名</th>
-                <th>专属账号</th>
-                <th>密码</th>
-                <th className="text-right">大小</th>
-                <th>{isMysql ? '字符集' : '编码'}</th>
-                <th className="text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <DatabaseTableRow
-                  key={row.name}
-                  row={row}
-                  engine={engine}
-                  onChangePassword={handleChangePassword}
-                  onDrop={setDropTarget}
-                  onManage={onManage}
-                />
-              ))}
-            </tbody>
-          </table>
+          <DataTable
+            data={rows}
+            rowKey={(row) => row.name}
+            columns={[
+              {
+                id: 'name',
+                header: '数据库名',
+                accessor: (row) => row.name,
+                cellClassName: 'max-w-44 truncate font-mono text-xs font-medium text-slate-900',
+                cell: (row) => <span title={row.name}>{row.name}</span>,
+              },
+              {
+                id: 'username',
+                header: '专属账号',
+                accessor: (row) => row.username,
+                cellClassName: 'max-w-40 truncate font-mono text-xs text-slate-700',
+                cell: (row) => (
+                  <span title={row.username !== '' ? row.username : undefined}>
+                    {row.username !== '' ? row.username : <span className="font-sans text-slate-400">—</span>}
+                  </span>
+                ),
+              },
+              {
+                id: 'password',
+                header: '密码',
+                cell: (row) => <PasswordCell password={row.password} />,
+              },
+              {
+                id: 'size',
+                header: '大小',
+                accessor: (row) => row.sizeMB,
+                headerClassName: 'text-right',
+                cellClassName: 'whitespace-nowrap text-right text-xs tabular-nums text-slate-600',
+                cell: (row) => formatSizeMB(row.sizeMB),
+              },
+              {
+                id: 'charset',
+                header: isMysql ? '字符集' : '编码',
+                accessor: (row) => (engine === 'mysql' ? row.charset : row.encoding) || '',
+                cell: (row) => (
+                  <Badge tone="slate">{(engine === 'mysql' ? row.charset : row.encoding) || '—'}</Badge>
+                ),
+              },
+              {
+                id: 'actions',
+                header: '操作',
+                headerClassName: 'text-right',
+                cell: (row) => {
+                  const hasAccount = row.username !== ''
+                  return (
+                    <div className="flex justify-end gap-1">
+                      {onManage ? (
+                        <Button size="sm" variant="secondary" onClick={() => onManage(row)}>
+                          <Table2 className="size-3.5" />
+                          管理
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={!hasAccount}
+                        title={hasAccount ? undefined : '历史库无专属账号'}
+                        onClick={() => handleChangePassword(row)}
+                      >
+                        <KeyRound className="size-3.5" />
+                        改密
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => setDropTarget(row)}>
+                        <Trash2 className="size-3.5" />
+                        删除
+                      </Button>
+                    </div>
+                  )
+                },
+              },
+            ]}
+          />
         </div>
       )}
 

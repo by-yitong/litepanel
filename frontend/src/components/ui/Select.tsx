@@ -69,7 +69,7 @@ function toOptionItem(child: ReactNode, index: number): OptionItem | null {
 }
 
 const TRIGGER_CLASS =
-  'group/lp-select flex w-full items-center justify-between gap-2 rounded-lg bg-field px-3 py-2 text-sm text-slate-900 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/40 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 data-[placeholder]:text-slate-400'
+  'group/lp-select flex w-full items-center justify-between gap-2 rounded-lg bg-field px-3 py-2 text-sm text-slate-900 transition-colors focus:bg-raised-hover focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 data-[placeholder]:text-slate-400'
 
 const CONTENT_CLASS =
   'lp-pop-panel z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-surface p-1 shadow-2xl'
@@ -131,7 +131,7 @@ export function Select({
         aria-invalid={ariaInvalid ? 'true' : undefined}
         aria-label={ariaLabel}
         className={mergeClasses(
-          ariaInvalid ? cn(TRIGGER_CLASS, 'ring-2 ring-red-500/40') : TRIGGER_CLASS,
+          ariaInvalid ? cn(TRIGGER_CLASS, 'bg-red-500/10') : TRIGGER_CLASS,
           className,
         )}
       >

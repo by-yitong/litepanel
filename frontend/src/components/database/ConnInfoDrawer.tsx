@@ -63,7 +63,7 @@ function buildExample(engine: ConnInfoEngine, host: string, port: number, info: 
   }
 }
 
-/** 复制按钮(SitesPage Caddyfile 同款模式:Clipboard API + 2s 已复制回显) */
+/** 复制按钮(SitesPage nginx.conf 同款模式:Clipboard API + 2s 已复制回显) */
 const CopyButton = memo(function CopyButton({
   text,
   label = '复制',

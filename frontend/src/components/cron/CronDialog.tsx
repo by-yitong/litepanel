@@ -73,7 +73,7 @@ function SpecCheckResult({ result, error }: { result: CronValidateResult | null;
   }
 
   return (
-    <div className="mt-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-ok-ink">
+    <div className="mt-2 rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-ok-ink">
       <p className="flex items-center gap-1.5 font-medium">
         <CheckCircle2 className="size-3.5 shrink-0 text-ok-ink" aria-hidden />
         表达式有效

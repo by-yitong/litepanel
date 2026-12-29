@@ -9,11 +9,10 @@ import type {
   AppOperation,
   AppTicketData,
   AuthStatus,
-  CaddyConfig,
-  CaddyInstallVariant,
-  CaddyOpResult,
-  CaddyOperation,
-  CaddyStatus,
+  NginxConfig,
+  NginxOpResult,
+  NginxOperation,
+  NginxStatus,
   ComposeCreatePayload,
   ComposeFileData,
   ComposeOperation,
@@ -305,8 +304,8 @@ export const qk = {
   tasks: (q: TaskListQuery) => ['tasks', q] as const,
   containers: ['containers'] as const,
   settings: ['settings'] as const,
-  caddyStatus: ['caddy-status'] as const,
-  caddyConfig: ['caddy-config'] as const,
+  nginxStatus: ['nginx-status'] as const,
+  nginxConfig: ['nginx-config'] as const,
   phpFpmStatus: ['php-fpm-status'] as const,
   phpModules: (id: number) => ['php-modules', id] as const,
   phpInfo: (id: number) => ['php-info', id] as const,
@@ -522,16 +521,15 @@ export const api = {
     return request<LogPage>(`/logs?${params.toString()}`)
   },
 
-  // Websites (Caddy)
-  // 契约(api.md):data 外层包一层 { caddy: CaddyStatus },此处解包
-  caddyStatus: async (): Promise<CaddyStatus> => (await request<{ caddy: CaddyStatus }>('/websites/status')).caddy,
-  /** variant 省略时后端按 standard 处理(契约:body 可省略 = standard) */
-  installCaddy: (variant?: CaddyInstallVariant) =>
-    post('/websites/install', variant === undefined ? undefined : { variant }) as Promise<TaskRef>,
-  caddyOperation: (operation: CaddyOperation) =>
-    post('/websites/operations', { operation }) as Promise<CaddyOpResult>,
-  caddyLogsUrl: (tail = 200) => `/websites/logs?tail=${tail}&follow=1`,
-  caddyConfig: () => request<CaddyConfig>('/websites/config'),
+  // Websites (Nginx)
+  // 契约(api.md):data 外层包一层 { nginx: NginxStatus },此处解包
+  nginxStatus: async (): Promise<NginxStatus> => (await request<{ nginx: NginxStatus }>('/websites/status')).nginx,
+  /** 通过系统包管理器(apt/dnf)安装 nginx + certbot */
+  installNginx: () => post('/websites/install') as Promise<TaskRef>,
+  nginxOperation: (operation: NginxOperation) =>
+    post('/websites/operations', { operation }) as Promise<NginxOpResult>,
+  nginxLogsUrl: (tail = 200) => `/websites/logs?tail=${tail}&follow=1`,
+  nginxConfig: () => request<NginxConfig>('/websites/config'),
 
   // Websites (PHP-FPM,多实例)
   // 契约:v2 起 data 为实例数组(每版本一项,version 为 minor 如 "8.2")
@@ -554,7 +552,7 @@ export const api = {
     post(`/sites/${id}/operations`, { operation }) as Promise<Site>,
   deleteSite: (id: number) => request<{ ok: boolean }>(`/sites/${id}`, { method: 'DELETE' }),
   dnsCheck: (domain: string) => request<DnsCheck>(`/sites/dns-check?domain=${encodeURIComponent(domain)}`),
-  /** 站点访问日志(text/plain,一行一个 Caddy JSON 对象),Authorization 由 apiText 统一携带 */
+  /** 站点访问日志(text/plain,一行一个 Nginx JSON 对象),Authorization 由 apiText 统一携带 */
   siteLogs: (id: number, tail = 200) => apiText(`/sites/${id}/logs?tail=${tail}`),
   /** 站点 PHP 错误日志(text/plain,纯文本行);仅 type=php 站点存在,其他类型返回 404 */
   sitePHPLogs: (id: number, tail = 200) => apiText(`/sites/${id}/php-logs?tail=${tail}`),

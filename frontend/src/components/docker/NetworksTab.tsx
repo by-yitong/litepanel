@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Network, Plus, Trash2 } from 'lucide-react'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { DockerNetwork } from '../../api/types'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
@@ -23,36 +24,6 @@ import { formatDateTime } from '../../lib/format'
 const NETWORK_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/
 
 const DRIVERS = ['bridge', 'overlay', 'macvlan'] as const
-
-interface NetworkRowProps {
-  network: DockerNetwork
-  onDelete: (network: DockerNetwork) => void
-}
-
-/** 网络行:memo 化,删除回调稳定 */
-const NetworkRow = memo(function NetworkRow({ network, onDelete }: NetworkRowProps) {
-  return (
-    <tr>
-      <td className="max-w-56">
-        <span className="block truncate font-mono text-xs font-medium text-slate-900" title={network.name}>
-          {network.name}
-        </span>
-      </td>
-      <td className="font-mono text-xs">{network.driver}</td>
-      <td className="text-xs">{network.scope}</td>
-      <td>{network.internal ? <Badge tone="blue">内部</Badge> : <span className="text-xs text-slate-400">-</span>}</td>
-      <td className="whitespace-nowrap text-xs">{formatDateTime(network.createdAt)}</td>
-      <td>
-        <div className="flex justify-end">
-          <Button size="sm" variant="danger" onClick={() => onDelete(network)}>
-            <Trash2 className="size-3.5" />
-            删除
-          </Button>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 /** 新建网络弹窗(挂载即重置表单) */
 function NetworkCreateDialog({ onClose }: { onClose: () => void }) {
@@ -169,23 +140,71 @@ export function NetworksTab() {
           <EmptyState icon={Network} title="暂无网络" description="新建自定义网络供容器间互联" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>驱动</th>
-                  <th>范围</th>
-                  <th>内部</th>
-                  <th>创建时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {networks.map((network) => (
-                  <NetworkRow key={network.name} network={network} onDelete={openRemove} />
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              data={networks}
+              rowKey={(network) => network.name}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (network) => network.name,
+                  cellClassName: 'max-w-56',
+                  cell: (network) => (
+                    <span
+                      className="block truncate font-mono text-xs font-medium text-slate-900"
+                      title={network.name}
+                    >
+                      {network.name}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'driver',
+                  header: '驱动',
+                  accessor: (network) => network.driver,
+                  cellClassName: 'font-mono text-xs',
+                  cell: (network) => network.driver,
+                },
+                {
+                  id: 'scope',
+                  header: '范围',
+                  accessor: (network) => network.scope,
+                  cellClassName: 'text-xs',
+                  cell: (network) => network.scope,
+                },
+                {
+                  id: 'internal',
+                  header: '内部',
+                  accessor: (network) => network.internal,
+                  cell: (network) =>
+                    network.internal ? (
+                      <Badge tone="blue">内部</Badge>
+                    ) : (
+                      <span className="text-xs text-slate-400">-</span>
+                    ),
+                },
+                {
+                  id: 'createdAt',
+                  header: '创建时间',
+                  accessor: (network) => network.createdAt,
+                  cellClassName: 'whitespace-nowrap text-xs',
+                  cell: (network) => formatDateTime(network.createdAt),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (network) => (
+                    <div className="flex justify-end">
+                      <Button size="sm" variant="danger" onClick={() => openRemove(network)}>
+                        <Trash2 className="size-3.5" />
+                        删除
+                      </Button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

@@ -22,7 +22,7 @@ import (
 )
 
 // phpFPMDefaultAddr 无任何 ready php 运行环境时的占位 FastCGI 地址
-// (实例起不来,仅保持 Caddyfile 输出形态;v0.16 起多实例监听改用 unix socket,
+// (实例起不来,仅保持配置输出形态;v0.16 起多实例监听改用 unix socket,
 // LITEPANEL_PHP_FPM_ADDR 已废弃)。
 const phpFPMDefaultAddr = "127.0.0.1:9000"
 
@@ -55,7 +55,7 @@ type PHPFPMStatus struct {
 	ConfigPath string `json:"configPath"`
 }
 
-// phpFPMProc php-fpm 子进程句柄(同 caddyProc 模式)。
+// phpFPMProc php-fpm 子进程句柄(同 nginxProc 模式)。
 type phpFPMProc struct {
 	cmd  *exec.Cmd
 	done chan struct{}
@@ -372,7 +372,7 @@ pm.max_spare_servers = 2
 	return changed
 }
 
-// AddrFor 站点的 FastCGI 监听地址(Caddyfile php_fastcgi 指向):
+// AddrFor 站点的 FastCGI 监听地址(Nginx fastcgi_pass 指向):
 // php 站点 → unix/<socket>;phpVersion 空 → 默认运行环境的 minor;
 // 无任何 ready php 运行环境 → 返回旧默认占位 127.0.0.1:9000(实例起不来);
 // 非 php 站点同样返回占位(不应被使用)。

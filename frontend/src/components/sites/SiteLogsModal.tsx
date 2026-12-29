@@ -1,6 +1,6 @@
 /**
  * 站点日志弹窗(SitesPage 行内「日志」入口,页面级单实例、按需挂载):
- * - 双标签:访问日志(GET /sites/:id/logs,Caddy JSON)/ PHP 错误(GET /sites/:id/php-logs,纯文本行);
+ * - 双标签:访问日志(GET /sites/:id/logs,Nginx JSON)/ PHP 错误(GET /sites/:id/php-logs,纯文本行);
  *   仅 PHP 类型站点显示标签栏,其他类型保持单视图无标签
  * - 打开/切换标签立即首拉,之后每 2s 轮询当前激活标签;切换即重置数据态;卸载即清理定时器
  * - 访问日志逐行 JSON.parse 渲染紧凑单行「HH:mm:ss METHOD uri status sizeB x.xms ip」,

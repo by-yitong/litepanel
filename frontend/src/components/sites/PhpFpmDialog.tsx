@@ -14,10 +14,10 @@ import { ErrorState } from '../ui/ErrorState'
 import { Spinner } from '../ui/Spinner'
 import { useToast } from '../ui/Toast'
 
-/** 单实例状态 → 徽章(与 Caddy 状态语义一致) */
+/** 单实例状态 → 徽章(与 Nginx 状态语义一致) */
 export function phpFpmStateMeta(status: PHPFPMStatus | undefined): StatusMeta {
   if (!status?.installed) return { label: '未安装', tone: 'slate' }
-  return status.running ? { label: '运行中', tone: 'emerald' } : { label: '已停止', tone: 'slate' }
+  return status.running ? { label: '运行中', tone: 'blue' } : { label: '已停止', tone: 'slate' }
 }
 
 export interface PhpFpmDialogProps {

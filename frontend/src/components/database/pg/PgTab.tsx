@@ -196,12 +196,12 @@ export function PgTab() {
     queryFn: () => pgApi.testServer(manageServerId as number),
     enabled: isAdmin === true && manageServerId !== null && !gridOpen,
   })
-  /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(emerald + 版本) */
+  /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(blue + 版本) */
   const chipState = testQuery.isPending
     ? { tone: 'slate' as const, pulse: false, version: undefined }
     : testQuery.isError
       ? { tone: 'red' as const, pulse: false, version: '未连接' }
-      : { tone: 'emerald' as const, pulse: true, version: testQuery.data?.version || undefined }
+      : { tone: 'blue' as const, pulse: true, version: testQuery.data?.version || undefined }
 
   const openInfo = useCallback(() => setInfoOpen(true), [])
   const closeInfo = useCallback(() => setInfoOpen(false), [])

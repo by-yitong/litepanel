@@ -7,6 +7,7 @@ import { Badge, type BadgeTone } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { DataTable } from '../components/ui/DataTable'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { Skeleton, SkeletonRows } from '../components/ui/Skeleton'
@@ -196,7 +197,7 @@ export default function FirewallPage() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={modeMeta[mode].tone}>{modeMeta[mode].label}</Badge>
-                <Badge tone={status.enabled ? 'emerald' : 'slate'}>
+                <Badge tone={status.enabled ? 'blue' : 'slate'}>
                   {status.enabled ? '已启用' : '已停用'}
                 </Badge>
               </div>
@@ -273,67 +274,87 @@ export default function FirewallPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>序号</th>
-                  <th>端口</th>
-                  <th>协议</th>
-                  <th>动作</th>
-                  <th>来源</th>
-                  <th>备注</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules.map((rule) => {
-                  const action = actionMeta[rule.action]
-                  const deletable = isDeletable(rule)
-                  return (
-                    <tr key={`${rule.index}:${rule.spec}`} title={rule.spec}>
-                      <td className="font-mono text-xs text-slate-500 tabular-nums">{rule.index}</td>
-                      <td className="font-mono text-sm tabular-nums">
-                        {rule.port > 0 ? rule.port : <span className="text-slate-400">—</span>}
-                      </td>
-                      <td>
-                        {rule.proto ? (
-                          <Badge tone="slate" className="font-mono uppercase">
-                            {rule.proto}
-                          </Badge>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td>
-                        <Badge tone={action.tone}>{action.label}</Badge>
-                      </td>
-                      <td className="max-w-40 truncate font-mono text-xs" title={rule.from}>
-                        {rule.from || '—'}
-                      </td>
-                      <td className="max-w-40 truncate" title={rule.comment}>
-                        {rule.comment || <span className="text-slate-400">—</span>}
-                      </td>
-                      <td>
-                        {isAdmin ? (
-                          <div className="flex justify-end">
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              disabled={!deletable || deleteMutation.isPending}
-                              title={deletable ? undefined : '该规则无法按端口规格删除,请在服务器上手动调整'}
-                              onClick={() => setDeleteTarget(rule)}
-                            >
-                              <Trash2 className="size-3.5" aria-hidden />
-                              删除
-                            </Button>
-                          </div>
-                        ) : null}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <DataTable
+              data={rules}
+              rowKey={(rule) => `${rule.index}:${rule.spec}`}
+              columns={[
+                {
+                  id: 'index',
+                  header: '序号',
+                  accessor: (rule) => rule.index,
+                  cellClassName: 'font-mono text-xs text-slate-500 tabular-nums',
+                  // 原 tr title=原始规则行,DataTable 无行 title,落到序号内层
+                  cell: (rule) => <span title={rule.spec}>{rule.index}</span>,
+                },
+                {
+                  id: 'port',
+                  header: '端口',
+                  accessor: (rule) => rule.port,
+                  cellClassName: 'font-mono text-sm tabular-nums',
+                  cell: (rule) => (rule.port > 0 ? rule.port : <span className="text-slate-400">—</span>),
+                },
+                {
+                  id: 'proto',
+                  header: '协议',
+                  accessor: (rule) => rule.proto,
+                  cell: (rule) =>
+                    rule.proto ? (
+                      <Badge tone="slate" className="font-mono uppercase">
+                        {rule.proto}
+                      </Badge>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    ),
+                },
+                {
+                  id: 'action',
+                  header: '动作',
+                  accessor: (rule) => rule.action,
+                  cell: (rule) => {
+                    const action = actionMeta[rule.action]
+                    return <Badge tone={action.tone}>{action.label}</Badge>
+                  },
+                },
+                {
+                  id: 'from',
+                  header: '来源',
+                  accessor: (rule) => rule.from,
+                  cellClassName: 'max-w-40 truncate font-mono text-xs',
+                  cell: (rule) => <span title={rule.from}>{rule.from || '—'}</span>,
+                },
+                {
+                  id: 'comment',
+                  header: '备注',
+                  accessor: (rule) => rule.comment,
+                  cellClassName: 'max-w-40 truncate',
+                  cell: (rule) => (
+                    <span title={rule.comment}>{rule.comment || <span className="text-slate-400">—</span>}</span>
+                  ),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (rule) => {
+                    const deletable = isDeletable(rule)
+                    return isAdmin ? (
+                      <div className="flex justify-end">
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={!deletable || deleteMutation.isPending}
+                          title={deletable ? undefined : '该规则无法按端口规格删除,请在服务器上手动调整'}
+                          onClick={() => setDeleteTarget(rule)}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden />
+                          删除
+                        </Button>
+                      </div>
+                    ) : null
+                  },
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

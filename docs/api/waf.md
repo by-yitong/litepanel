@@ -6,13 +6,15 @@
 
 ## 机制说明
 
-WAF 基于**定制 Caddy 二进制**内嵌的 Coraza 插件(指令 `coraza_waf`,模块 ID `http.handlers.waf`,内嵌 OWASP CRS v4)。部署脚本分发的定制二进制自带插件;官方二进制不含。
+WAF 基于 Nginx 原生能力实现:**内置特征规则 + `limit_req` 限流**,不依赖任何第三方模块。规则以 `if` + 变量赋值形式注入站点 server 块,对请求 URI、参数、User-Agent、Referer 等做特征匹配(SQL 注入、XSS、命令执行、路径穿越、扫描器 UA、协议异常共 6 类,规则 ID 1001–1006),并以 `limit_req zone=litepanel_waf burst=20 nodelay` 做每 IP 限流(主配置定义 `limit_req_zone ... rate=10r/s`)。
 
-- **生效判定**:`全局开关(WafConfig.Enabled) && 插件可用 && 站点开启(site.Waf.Enabled)`,三者同时满足才向该站点 Caddyfile 注入 `coraza_waf` 块
-- **降级**:插件不可用(官方 Caddy / 未安装)时不注入任何 WAF 内容,站点照常服务(否则 `caddy validate` 失败会导致全站宕机)
-- **插件探测**:`GET /waf/status` 每次实时执行 `<caddy> list-modules`,输出包含 `http.handlers.waf` 即可用(不缓存)
-- **配置热加载**:全局配置与站点配置变更后走统一 applyConfig 管线(渲染 → `caddy validate` → 落盘 → reload)
-- **事件采集**:后台采集器每 2s 扫描 `<DataDir>/caddy/waf/audit-site-<ID>.log`(Coraza 审计日志,JSON 行),解析入库;按 `txId` 唯一索引去重(面板重启后从头重读不重复);每小时清理 90 天前事件
+> **与旧版的差距(重要)**:旧版 Caddy 方案内嵌 Coraza + OWASP CRS v4,是完整 WAF 引擎;Nginx 内置规则只是特征匹配 + 限流,**不等价**,覆盖面明显更小,可能误报/漏报。需要强防护请在前面再叠一层专业 WAF/CDN。
+
+- **生效判定**:`全局开关(WafConfig.Enabled) && nginx 已安装 && 站点开启(site.Waf.Enabled)`,三者同时满足才向该站点 conf 注入 WAF 片段
+- **模式**:`blocking` 命中返回 403;`detection` 仅记录放行
+- **可用性探测**:`GET /waf/status` 的 `available` = nginx 是否已安装
+- **配置热加载**:全局配置与站点配置变更后走统一 applyConfig 管线(渲染 → `nginx -t` → 落盘 → SIGHUP)
+- **事件采集**:命中请求以 `litepanel_waf` JSON 格式写入站点访问日志 `dataDir/logs/sites/site-<ID>.log`;后台采集器每 2s 增量扫描该日志,解析带 `waf_rule` 的行入库,按 `txId`(nginx `$request_id`)唯一索引去重;每小时清理 90 天前事件
 
 ## 数据模型
 
@@ -40,30 +42,30 @@ WAF 基于**定制 Caddy 二进制**内嵌的 Coraza 插件(指令 `coraza_waf`,
 ```json
 {
   "id": 1,
-  "txId": "BCEHwycWlecSQVAc",
+  "txId": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
   "siteId": 3,
   "siteName": "example.com",
   "clientIp": "1.2.3.4",
   "method": "GET",
   "uri": "/?id=1%27%20OR%20%271%27%3D%271",
-  "ruleIds": [942100, 949110],
+  "ruleIds": [1001],
   "category": "sqli",
   "action": "blocked",
-  "detail": "SQL Injection Attack Detected via libinjection Matched Data: s&sos found within ARGS:id: 1' OR '1'='1",
+  "detail": "uri 命中 sqli 特征",
   "createdAt": "2026-10-23T19:37:16+08:00"
 }
 ```
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| txId | string | Coraza transaction id(唯一,防重复入库) |
+| txId | string | nginx `$request_id`(唯一,防重复入库;缺失时以站点/时间/IP 拼接) |
 | siteId / siteName | int / string | 站点 id 与主域名快照(站点已删除仍保留,名称留空) |
 | clientIp / method / uri | string | 请求方信息;`uri` 截 512 字符 |
-| ruleIds | int[] | 命中规则 ID(噪音规则 920350「Host header 为数字 IP」已过滤;仅剩噪音事件不入库) |
-| category | string | `sqli`/`xss`/`rce`/`lfi`/`rfi`/`scanner`/`protocol`/`other`(按 attack tag 优先级取最高;未知 tag 归 `other`,原始 tag 保留在 detail) |
+| ruleIds | int[] | 命中规则 ID(1001 sqli / 1002 xss / 1003 rce / 1004 lfi / 1005 scanner / 1006 protocol) |
+| category | string | `sqli`/`xss`/`rce`/`lfi`/`scanner`/`protocol`/`other`(多规则命中取优先级最高者,sqli 最高;未知归 `other`) |
 | action | string | `blocked`(拦截)/ `detected`(检测放行) |
-| detail | string | 首条非噪音 message 的 msg + data 拼接,截 1024 字符 |
-| createdAt | string | Coraza 审计日志时间(unix_timestamp 毫秒) |
+| detail | string | 命中说明(规则类别与命中位置),截 1024 字符 |
+| createdAt | string | 访问日志行时间 |
 
 ## GET /api/v1/waf/status
 
@@ -77,7 +79,7 @@ WAF 当前状态(登录即可;`available` 实时探测,不缓存)。
   "message": "success",
   "data": {
     "available": true,
-    "caddyRunning": true,
+    "nginxRunning": true,
     "activeSites": 2,
     "globalEnabled": true,
     "defaultMode": "detection"
@@ -87,8 +89,8 @@ WAF 当前状态(登录即可;`available` 实时探测,不缓存)。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| available | bool | 定制 Caddy 是否内嵌 coraza_waf 插件(list-modules 探测) |
-| caddyRunning | bool | Caddy 进程是否运行 |
+| available | bool | nginx 是否已安装(WAF 内置规则的前提) |
+| nginxRunning | bool | Nginx 进程是否运行 |
 | activeSites | int | WAF 生效站点数(全局开 && 插件可用 && 站点 enabled && site.waf.enabled) |
 | globalEnabled | bool | 全局开关 |
 | defaultMode | string | 全局默认模式 |
@@ -105,7 +107,7 @@ WAF 当前状态(登录即可;`available` 实时探测,不缓存)。
 
 ## PUT /api/v1/waf/config
 
-更新全局配置(admin-only)。保存成功后走 applyConfig 管线热加载(重渲染全部站点 conf → validate → 落盘 → reload)。审计 `waf.config.update`。
+更新全局配置(admin-only)。保存成功后走 applyConfig 管线热加载(重渲染全部站点 conf → `nginx -t` → 落盘 → SIGHUP)。审计 `waf.config.update`。
 
 ### 请求
 
@@ -130,7 +132,7 @@ WAF 当前状态(登录即可;`available` 实时探测,不缓存)。
 |---|---|
 | 400 | `defaultMode` 非 detection/blocking(消息 `defaultMode 仅支持 detection/blocking`) |
 | 403 | 非管理员 |
-| 500 | 配置校验/热加载失败(caddy validate 或 reload 错误,带输出摘要) |
+| 500 | 配置校验/热加载失败(nginx validate 或 reload 错误,带输出摘要) |
 
 ## GET /api/v1/waf/events
 
@@ -154,7 +156,7 @@ WAF 当前状态(登录即可;`available` 实时探测,不缓存)。
   "code": 0,
   "message": "success",
   "data": {
-    "items": [ { "id": 12, "txId": "BCEHwycWlecSQVAc", "siteId": 3, "siteName": "example.com", "clientIp": "1.2.3.4", "method": "GET", "uri": "/?id=1%27", "ruleIds": [942100, 949110], "category": "sqli", "action": "blocked", "detail": "SQL Injection Attack ...", "createdAt": "2026-10-23T19:37:16+08:00" } ],
+    "items": [ { "id": 12, "txId": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "siteId": 3, "siteName": "example.com", "clientIp": "1.2.3.4", "method": "GET", "uri": "/?id=1%27", "ruleIds": [1001], "category": "sqli", "action": "blocked", "detail": "SQL Injection Attack ...", "createdAt": "2026-10-23T19:37:16+08:00" } ],
     "total": 57,
     "page": 1,
     "pageSize": 20
@@ -226,27 +228,22 @@ WAF 当前状态(登录即可;`available` 实时探测,不缓存)。
 { "code": 400, "message": "不支持的 WAF 模式: off", "data": null }
 ```
 
-生效后该站点 conf 注入(WAF 生效时):
+生效后该站点 conf 注入(WAF 生效时,示意):
 
 ```
-coraza_waf {
-	load_owasp_crs
-	directives `
-		Include @coraza.conf-recommended
-		Include @crs-setup.conf.example
-		Include @owasp_crs/*.conf
-		SecRuleEngine On
-		SecAuditEngine RelevantOnly
-		SecAuditLogRelevantStatus ".*"
-		SecAuditLog <DataDir>/caddy/waf/audit-site-<ID>.log
-		SecAuditLogFormat JSON
-	`
+# LitePanel WAF:内置特征规则 + 限流(不等价于 OWASP CRS)
+limit_req zone=litepanel_waf burst=20 nodelay;
+set $waf_rule "";
+set $waf_category "";
+# ... 6 类特征规则(if 匹配 URI/参数/UA/Referer,后命中覆盖先命中,sqli 优先级最高)
+if ($waf_rule != "") {
+    # blocking 模式:return 403;detection 模式:仅记录
 }
+access_log <DataDir>/logs/sites/site-<ID>.log litepanel_waf if=$waf_log;
 ```
 
-- `SecRuleEngine`:`mode=blocking` → `On`,`detection` → `DetectionOnly`
-- 主 Caddyfile 全局块追加 `order coraza_waf first`(WAF 生效时)
-- 删除站点时同步删除 `audit-site-<ID>.log`
+- 命中行写入站点访问日志(`litepanel_waf` JSON 格式),采集器据此入库事件;`status=403` 记 `blocked`,否则 `detected`
+- 删除站点时同步删除其访问日志(含 WAF 命中行)
 
 ## GET /api/v1/waf/sites
 
@@ -333,4 +330,4 @@ coraza_waf {
 |---|---|
 | 400 | `ids` 为空、`ids` 超过 200 个,或 `waf.mode` 非 detection/blocking(消息 `mode 仅支持 detection/blocking`) |
 | 401 | 未认证 |
-| 500 | 保存站点 / 配置校验 / 热加载失败(caddy validate 或 reload 错误,带输出摘要) |
+| 500 | 保存站点 / 配置校验 / 热加载失败(nginx validate 或 reload 错误,带输出摘要) |

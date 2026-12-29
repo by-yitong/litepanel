@@ -95,7 +95,7 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="域名管理"
-      description="首项为主域名;保存后 Caddy 将按新域名列表对外提供服务"
+      description="首项为主域名;保存后 Nginx 将按新域名列表对外提供服务"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">

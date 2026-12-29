@@ -1,10 +1,10 @@
 # Sites 站点 — 扩展契约(v0.7 共享 / v0.8 配置面板 / v0.10.1 binary / v0.11 项目类型)
 
-站点完整契约(模型字段、创建/更新校验、Caddyfile 生成)见 [docs/api.md](../api.md) 的 Sites 章节;本文档维护 v0.7 资源共享、v0.8 站点配置面板、v0.10.1 binary 站点与 v0.11 项目类型推广引入的变更,与代码同步。
+站点完整契约(模型字段、创建/更新校验、nginx.conf 生成)见 [docs/api.md](../api.md) 的 Sites 章节;本文档维护 v0.7 资源共享、v0.8 站点配置面板、v0.10.1 binary 站点与 v0.11 项目类型推广引入的变更,与代码同步。
 
 ## 项目类型站点(node / go / python / java / binary)
 
-「项目类型」= v0.10.1 的 `type=binary`(二进制)+ v0.11 推广的 `node`/`go`/`python`/`java` 四类:创建站点时同步创建一个**本地进程应用**(软件「应用」体系,`mode=local`),站点以 Caddy 反代该进程监听的 `127.0.0.1:<port>`。菜单/列表与 docker 类反代站点同口径,站点列表/详情仅携带 `upstreamAppId`,应用运行状态经 `GET /apps`、`GET /apps/:id` 关联查询。
+「项目类型」= v0.10.1 的 `type=binary`(二进制)+ v0.11 推广的 `node`/`go`/`python`/`java` 四类:创建站点时同步创建一个**本地进程应用**(软件「应用」体系,`mode=local`),站点以 Nginx 反代该进程监听的 `127.0.0.1:<port>`。菜单/列表与 docker 类反代站点同口径,站点列表/详情仅携带 `upstreamAppId`,应用运行状态经 `GET /apps`、`GET /apps/:id` 关联查询。
 
 **触发条件**:`type=binary` 恒走编排;`node`/`go`/`python`/`java` 仅当请求携带任一项目字段(`command`/`port`/`runtimeId`/`env`/`useVenv`/`installDeps`)时走编排——未携带时保持旧行为(手动 `upstream` 反代等,不建应用),存量请求不受影响。v0.12 的 `openPort`/`runUser`/`envFile`/`autoRestart` 四字段**单独携带不触发编排**,仅在编排触发时读取。
 
@@ -27,7 +27,7 @@
    | 守护模式 | `autoRestart` | 可选 | 否 | 缺省 `false`;`true` 时进程非人为退出自动拉起(详见 [apps.md](apps.md) 守护模式节:延迟 5 秒,连续快速失败 5 次停止) | — |
 
 2. **先建应用**:`Apps.CreateFor(viewer, mode=local, name=站点主域名(Domains[0]), command, workDir, runtimeId, env, venvPath, runUser, envFile, autoRestart, autoStart=true)`,应用归属当前登录用户;失败(应用重名等)→ **400 原样返回,尚未建站点**(如 `应用名称已存在: app.example.com`)
-3. **回填后走统一建站管线**:`site.upstreamAppId = <应用 id>`,`site.upstream = "127.0.0.1:<port>"`;`mode` 推导为 `proxy`、`root` 清空,Caddyfile 输出 `reverse_proxy 127.0.0.1:<port>` 反代段
+3. **回填后走统一建站管线**:`site.upstreamAppId = <应用 id>`,`site.upstream = "127.0.0.1:<port>"`;`mode` 推导为 `proxy`、`root` 清空,nginx.conf 输出 `location / { proxy_pass http://127.0.0.1:<port>; }` 反代段
 4. **建站失败回滚**:站点创建阶段失败(如域名被占)→ 400 返回原错误,刚创建的应用经现有卸载路径回滚卸载(异步,失败仅记日志,不掩盖原错误)
 
 ### 启动策略
@@ -145,7 +145,7 @@ curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/js
 
 站点访问日志只读查看(需认证;**权限=站点可见者**:归属人/admin/含 `view` 的被共享者均可读,未共享 → `404` `站点不存在`)。流式语义同通用约定:`follow=0`(默认)返回 `text/plain` 尾部 N 行;`follow=1` 返回 SSE(`text/event-stream`)持续推送。文件缺失(旧站点/尚无流量)返回空文本——接口会顺带创建空日志文件,读取不报错。
 
-- 日志来源:每个 `enabled=true` 站点在生成的 Caddyfile 站点块内配置 `log` 指令(`format json`,JSON 行格式),访问日志独立落盘
+- 日志来源:每个 `enabled=true` 站点在生成的 nginx.conf 站点块内配置 `access_log ... litepanel_json`(JSON 行格式;WAF 命中行另带 litepanel_waf 字段),访问日志独立落盘
 - 文件位置:`<DataDir>/logs/sites/site-<ID>.log`
 - 滚动策略:`roll_size 10mb` × `roll_keep 3`(单文件 10MB,保留 3 份滚动归档)
 - 删除站点(`DELETE /sites/:id`)时该站点的日志文件一并删除(删除失败仅记日志,不阻断站点删除)
@@ -156,7 +156,7 @@ curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/js
 
 PHP 站点(`type=php`)的错误日志只读查看(需认证;**权限=站点可见者**:归属人/admin/含 `view` 的被共享者均可读,未共享 → `404` `站点不存在`)。仅 `type=php` 站点有此日志,**其余类型 → `404` `非 PHP 站点没有 PHP 错误日志`**。流式语义同通用约定:`tail` 默认 200 行;`follow=0`(默认)返回 `text/plain` 尾部 N 行;`follow=1` 返回 SSE(`text/event-stream`)持续推送。文件缺失(尚无 PHP 报错)返回空文本——接口会顺带创建空日志文件,读取不报错。
 
-- 日志来源:生成的 Caddyfile 中 `type=php` 站点块的 `php_fastcgi` 内嵌 `env PHP_VALUE "error_log=<绝对路径>"`,该站点每个请求的 PHP 错误(Warning/Fatal 等,纯文本行,形如 `[18-Oct-2026 09:24:51 UTC] PHP Warning: ...`)独立落盘,不再混入全局 php-fpm 日志
+- 日志来源:生成的 nginx.conf 中 `type=php` 站点块的 `location ~ \.php(/|$)` 内以 `fastcgi_param PHP_VALUE "error_log=<绝对路径>"` 注入,该站点每个请求的 PHP 错误(Warning/Fatal 等,纯文本行,形如 `[18-Oct-2026 09:24:51 UTC] PHP Warning: ...`)独立落盘,不再混入全局 php-fpm 日志
 - 文件位置:`<DataDir>/logs/sites/site-<ID>-php.log`
 - 删除站点(`DELETE /sites/:id`)时该文件及其滚动归档一并清理(清理失败仅记日志,不阻断站点删除)
 
@@ -183,7 +183,7 @@ curl -N -H "Authorization: Bearer <token>" "http://<host>/api/v1/sites/3/php-log
 
 ## 站点配置文件(v0.8 配置面板)
 
-v0.8 起 Caddy 配置为「主文件 + 每站独立 .conf」布局:主文件 `dataDir/caddy/Caddyfile` 仅含全局块(端口非默认时)与 `import sites/*.conf`;每个站点的指令独立存放于 `dataDir/caddy/sites/site-<ID>.conf`(`enabled=false` 的站点该文件为 `# 站点已停用` 占位)。站点配置面板的 11 个功能页(域名/目录/伪静态/默认文档/重定向/反向代理/防盗链/访问限制/SSL/配置文件/日志)中,配置文件页直接读写本站 .conf:
+v0.8 起 Nginx 配置为「主文件 + 每站独立 .conf」布局:主文件 `dataDir/nginx/nginx.conf` 含全局/http 配置、默认 server 与 `include <dataDir>/nginx/sites/*.conf`;每个站点的指令独立存放于 `dataDir/nginx/sites/site-<ID>.conf`(`enabled=false` 的站点该文件为 `# 站点已停用` 占位)。站点配置面板的 11 个功能页(域名/目录/伪静态/默认文档/重定向/反向代理/防盗链/访问限制/SSL/配置文件/日志)中,配置文件页直接读写本站 .conf:
 
 ### GET /api/v1/sites/:id/config
 
@@ -197,7 +197,7 @@ v0.8 起 Caddy 配置为「主文件 + 每站独立 .conf」布局:主文件 `da
   "data": {
     "content": "example.com {\n\tencode gzip\n\troot * /srv/www\n\tfile_server\n}\n",
     "rawMode": false,
-    "path": "/opt/litepanel/caddy/sites/site-3.conf"
+    "path": "/opt/litepanel/nginx/sites/site-3.conf"
   }
 }
 ```
@@ -210,7 +210,7 @@ v0.8 起 Caddy 配置为「主文件 + 每站独立 .conf」布局:主文件 `da
 
 保存本站 .conf(需认证;归属人/admin,或含 `manage` 权限的被共享者,不足 → `403` `无权修改该站点`)。body 二选一:
 
-- `{"content": "..."}` **手改**:面板把全量配置(主文件 + 各站 .conf,本站用提交内容)组装到临时目录执行 `caddy validate`(Caddy 二进制已安装时)——**validate 失败返回 `500 配置校验失败: <caddy 输出摘要>` 且不落盘,零副作用**;通过则原子落盘本站 .conf 并置 `rawMode=true`
+- `{"content": "..."}` **手改**:面板把全量配置(主文件 + 各站 .conf,本站用提交内容)组装到临时目录执行 `nginx -t`(Nginx 二进制已安装时)——**校验失败返回 `500 配置校验失败: <nginx 输出摘要>` 且不落盘,零副作用**;通过则原子落盘本站 .conf 并置 `rawMode=true`
 - `{"reset": true}` **恢复面板生成**:按站点当前 DB 数据重新渲染覆盖本站 .conf,`rawMode=false`
 
 ```bash
@@ -229,8 +229,8 @@ curl -X PUT -H "Authorization: Bearer <token>" -H "Content-Type: application/jso
 { "code": 0, "message": "success", "data": { "ok": true, "rawMode": true, "content": "example.com {\n\trespond \"hello\" 200\n}\n" } }
 // 400 content 与 reset 同时提供(或都缺省)
 { "code": 400, "message": "content 与 reset 只能提供其一", "data": null }
-// 500 validate/reload 失败(不落盘)
-{ "code": 500, "message": "配置校验失败: <caddy 输出摘要>", "data": null }
+// 500 nginx -t/reload 失败(不落盘)
+{ "code": 500, "message": "配置校验失败: <nginx 输出摘要>", "data": null }
 // 403 / 404
 { "code": 403, "message": "无权修改该站点", "data": null }
 { "code": 404, "message": "站点不存在", "data": null }
@@ -238,7 +238,7 @@ curl -X PUT -H "Authorization: Bearer <token>" -H "Content-Type: application/jso
 
 补充语义:
 
-- 保存成功后执行 `caddy reload` 热加载(未运行则跳过);reload 失败返回 500 带输出摘要
+- 保存成功后向 Nginx master 进程发 SIGHUP 热加载(未运行则跳过);reload 失败返回 500 带输出摘要
 - 成功写入审计 `site.config`(targetType=`site`,detail=`manual` 或 `reset`)
 - `PUT /sites/:id`、enable/disable 与 `{reset:true}` 都会**重新生成并覆盖**本站 .conf 并把 `rawMode` 复位 `false`
 
@@ -246,7 +246,7 @@ curl -X PUT -H "Authorization: Bearer <token>" -H "Content-Type: application/jso
 
 ### GET /api/v1/sites/rewrite-templates
 
-伪静态模板列表(需认证即可,无资源权限要求)。返回 6 项,按 `generic → wordpress → thinkphp → laravel → typecho → discuz_x3` 排序;`custom` 为前端固定选项,不在列表。模板 `content` 为冻结内容,生成 Caddy 配置时逐行缩进一层注入站点块。
+伪静态模板列表(需认证即可,无资源权限要求)。返回 6 项,按 `generic → wordpress → thinkphp → laravel → typecho → discuz_x3` 排序;`custom` 为前端固定选项,不在列表。模板 `content` 为 Nginx server 块内指令,生成配置时注入站点 server 块;`custom` 同样填写 Nginx server 块内指令(旧 Caddy 指令不兼容,须人工改写)。
 
 ```json
 // 200

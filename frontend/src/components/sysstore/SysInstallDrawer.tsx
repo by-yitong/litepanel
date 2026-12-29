@@ -93,7 +93,7 @@ export function SysInstallDrawer({ app, onClose }: SysInstallDrawerProps) {
         ) : null}
 
         {installDone ? (
-          <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-ok-ink">
+          <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-ok-ink">
             安装任务已创建,软件包下载与 systemd 服务启用进度已在任务日志弹窗中实时展示。
           </p>
         ) : null}

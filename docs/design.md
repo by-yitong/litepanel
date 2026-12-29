@@ -70,25 +70,25 @@ A/B 目录互不重叠,并行派发;完成后主 agent 集成验收(构建/测�
 
 建站/反向代理(→ v0.2 已完成,见下)、数据库管理、文件管理器、Web 终端、计划任务、多用户、应用商店市场、多节点。
 
-## v0.2:网站模块(Caddy,已完成)
+## v0.2:网站模块(原 Caddy,现已换 Nginx)
 
-- 引擎:Caddy(自动 HTTPS 原生支持),面板经 GitHub API 解析官方 tar.gz 资产下载安装,子进程托管(dataDir/caddy)
+- 引擎:Nginx;面板经系统包管理器(apt/dnf/yum/apk)安装 nginx+certbot,以子进程托管(dataDir/nginx 下只放配置/日志/临时目录),系统 nginx 服务会被停用以免抢占 80/443
 - 站点模型:domains + mode(proxy→应用端口/自定义地址 | static→根目录)+ httpsMode(auto/http/manual)
-- Caddyfile 由纯函数生成(端口 env 覆盖:LITEPANEL_CADDY_HTTP_PORT/HTTPS_PORT),站点变更热加载(caddy reload)
+- nginx.conf 由纯函数生成(端口 env 覆盖:LITEPANEL_NGINX_HTTP_PORT/HTTPS_PORT,兼容旧 CADDY 名),站点变更先 `nginx -t` 校验再 SIGHUP 热加载;自动 HTTPS 由 certbot HTTP-01 签发续期(通配符不支持)
 - 创建站点附域名解析检测(域名 A 记录 vs 本机网卡/公网 IP)
 - 契约与实现见 docs/api.md 的 Websites/Sites 章节
 
 ## v0.3(2026-10-17):站点分类与安装门控
 
 **后端**
-- `Site` 新增 `Type`(static/php/node/go/python/java/docker/proxy,8 枚举)与 `Remark`;`Mode`(proxy|static)降级为执行方式,由 Type 推导(static/php→static,其余→proxy),Caddyfile 生成逻辑不变;旧数据迁移时按 Mode 回填 Type。
+- `Site` 新增 `Type`(static/php/node/go/python/java/docker/proxy,8 枚举)与 `Remark`;`Mode`(proxy|static)降级为执行方式,由 Type 推导(static/php→static,其余→proxy),nginx.conf 生成逻辑不变;旧数据迁移时按 Mode 回填 Type。
 - wwwroot:配置新增 `WWWRoot`(env `LITEPANEL_WWWROOT`,默认 `<DataDir>/wwwroot`);新端点 `GET /api/v1/sites/options` 返回 wwwrootBase。
 - static 站点:root 缺省 `WWWRoot/<主域名>`,创建时自动建目录并写入占位 index.html(目录已存在则不覆盖);php 类型暂拒绝(400,待 PHP 运行环境模块);PUT 中 type 不可变。
 
 **前端**
-- 站点页安装门控:未装 Caddy 时居中引导卡 + 新建按钮禁用;安装弹窗实时日志(SSE),关闭可再从「安装日志」回放(follow=0 走 text 模式 fetch);装完头部按钮变版本徽章。
-- 「新建站点」按钮与类型 tab 同行(右侧),文案跟随当前类型(如「新建Node 项目」),页头只留 Caddy 入口。
-- Caddy 状态卡收进右上角入口:头部「Caddy + 版本」按钮(带运行状态点)点开弹窗,含状态/端口/路径与启停/重启/日志/配置全部操作;页面主体只保留类型 tab 与站点列表。
+- 站点页安装门控:未装 Nginx 时居中引导卡 + 新建按钮禁用;安装弹窗实时日志(SSE),关闭可再从「安装日志」回放(follow=0 走 text 模式 fetch);装完头部按钮变版本徽章。
+- 「新建站点」按钮与类型 tab 同行(右侧),文案跟随当前类型(如「新建Node 项目」),页头只留 Nginx 入口。
+- Nginx 状态卡收进右上角入口:头部「Nginx + 版本」按钮(带运行状态点)点开弹窗,含状态/端口/路径与启停/重启/日志/配置全部操作;页面主体只保留类型 tab 与站点列表。
 - 类型 tab 位于站点页(而非弹窗):页面顶部「全部 + 8 类型」筛选条,选中类型同时是「新建站点」的默认类型(弹窗内不再显示 tab;「全部」入口进入时弹窗内仍可选)。
 - 建站弹窗按类型分表单:静态/PHP(根目录 wwwrootBase 前缀+后缀、PHP 版本下拉、数据库/FTP 预留位)、Node/Go/Python/Java(上游+本地应用)、Docker(应用下拉自动填上游端口)、反向代理;编辑模式 type 只读。
 
@@ -96,21 +96,21 @@ A/B 目录互不重叠,并行派发;完成后主 agent 集成验收(构建/测�
 
 **后端**
 - PHP 并入运行环境体系:版本源 dl.static-php.dev(common 频道,7.x~8.5 混排降序);安装任务下载 cli+fpm 双静态包,解出 `bin/php`、`bin/php-fpm` 双校验(-v);php 无默认包管理器(dependencies 仅 command 模式);存在 PHP 站点时禁止卸载 php 运行时。
-- 新增 `PHPFPMService`(php_fpm.go):照 Caddy 子进程托管模式(独立进程组、SIGTERM→10s→SIGKILL);监听 `127.0.0.1:9000`(env `LITEPANEL_PHP_FPM_ADDR`);配置 `<DataDir>/php-fpm/php-fpm.conf`(pm dynamic);Recover:已装且存在 enabled PHP 站点自动拉起;Shutdown 一并停止。
-- 新端点:`GET/POST /api/v1/websites/php-fpm/status|operations` 与 `GET /websites/php-fpm/logs`(SSE/text,同 Caddy 日志)。
-- 站点接入:php 类型放行(未装 php 运行时 400「PHP 运行环境未安装,请先在「运行环境」页安装 PHP」);php→mode=static,root 缺省 `WWWRoot/<主域名>` + 占位 index.html(与 static 一致);Caddyfile 的 php 站点输出 `php_fastcgi <addr>`;创建/启用 PHP 站点后异步拉起 php-fpm(失败仅日志)。
+- 新增 `PHPFPMService`(php_fpm.go):照 Nginx 子进程托管模式(独立进程组、SIGTERM→10s→SIGKILL);监听 `127.0.0.1:9000`(env `LITEPANEL_PHP_FPM_ADDR`);配置 `<DataDir>/php-fpm/php-fpm.conf`(pm dynamic);Recover:已装且存在 enabled PHP 站点自动拉起;Shutdown 一并停止。
+- 新端点:`GET/POST /api/v1/websites/php-fpm/status|operations` 与 `GET /websites/php-fpm/logs`(SSE/text,同 Nginx 日志)。
+- 站点接入:php 类型放行(未装 php 运行时 400「PHP 运行环境未安装,请先在「运行环境」页安装 PHP」);php→mode=static,root 缺省 `WWWRoot/<主域名>` + 占位 index.html(与 static 一致);nginx.conf 的 php 站点输出 `fastcgi_pass unix:<socket>`;创建/启用 PHP 站点后异步拉起 php-fpm(失败仅日志)。
 - 修复:站点创建的目录副作用(建 root/写 index.html)移至全部校验通过之后,400 请求不再留下半成品目录。
 
 **前端**
 - 运行环境页新增 PHP 卡片(name=php,与 Node/Python 同套安装/默认版本流程)。
 - 建站弹窗 PHP tab 点亮:无 ready 的 php 运行时时横幅引导到「运行环境」页且提交禁用(installing 中同样禁用);PHP 版本下拉列 ready 运行时(仅展示,不入库——单实例 php-fpm 用默认版本);root 行为与 static 一致。
-- 站点页头部 Caddy 入口旁并排「PHP-FPM + 版本」入口(仅已安装时显示):点开弹窗含状态/监听地址/路径与启停重启,运行日志走 SSE 抽屉。
+- 站点页头部 Nginx 入口旁并排「PHP-FPM + 版本」入口(仅已安装时显示):点开弹窗含状态/监听地址/路径与启停重启,运行日志走 SSE 抽屉。
 
-**验证**:隔离实例全链路——安装 php 8.4.8(cli+fpm 落位)→建 PHP 站点(root+占位页自动生成、php-fpm 自动拉起、Caddyfile 含 php_fastcgi)→ curl Host 请求 info.php 返回 `PHP_OK 8.4.8`;卸载保护/installing 拦截/400 无目录副作用均覆盖;`gofmt`/`build`/`vet`/`test`(含 -race 双跑)全绿。
+**验证**:隔离实例全链路——安装 php 8.4.8(cli+fpm 落位)→建 PHP 站点(root+占位页自动生成、php-fpm 自动拉起、nginx.conf 含 fastcgi_pass)→ curl Host 请求 info.php 返回 `PHP_OK 8.4.8`;卸载保护/installing 拦截/400 无目录副作用均覆盖;`gofmt`/`build`/`vet`/`test`(含 -race 双跑)全绿。
 
 ## v0.5(2026-10-18):多用户与数据隔离
 
-方案:逻辑隔离——共享 SQLite 与 Caddy,资源表加归属列 + 查询按当前用户过滤,admin 旁路;不采用每用户独立数据目录/Caddy 的物理隔离(端口冲突、资源翻倍)。
+方案:逻辑隔离——共享 SQLite 与 Nginx,资源表加归属列 + 查询按当前用户过滤,admin 旁路;不采用每用户独立数据目录/Nginx 的物理隔离(端口冲突、资源翻倍)。
 
 **角色与认证**
 
@@ -121,20 +121,20 @@ A/B 目录互不重叠,并行派发;完成后主 agent 集成验收(构建/测�
 **数据归属**
 
 - App/Site/Task 新增 `user_id`(索引);普通用户仅见、仅可操作自己的资源;admin 全量可见可管;跨用户资源一律 404(不泄露存在性)
-- App.Name 从全局唯一放宽为每用户内唯一(复合唯一索引 user_id+name);站点域名仍全局唯一(Caddy 一域名一站)
+- App.Name 从全局唯一放宽为每用户内唯一(复合唯一索引 user_id+name);站点域名仍全局唯一(Nginx 一域名一站)
 - wwwroot 布局改为 `<wwwroot>/<username>/<主域名>`;存量站点目录不迁移(root 存绝对路径,继续有效);GET /sites/options 对普通用户返回 `<wwwroot>/<username>` 作为 wwwrootBase
 - 统一注入 viewer{ID,Username,Role,IsAdmin} + Scope(db,viewer) 查询帮助函数,作为后续模块的标准隔离模式
 
 **权限矩阵**
 
-- admin-only:用户管理全部、运行环境写操作(安装/卸载/设默认/依赖命令;列表普通用户只读可用,远程版本查询 admin-only)、Caddy 安装/启停/配置文件/日志(状态查询对所有人开放)、php-fpm 启停、容器页全部接口、系统信息与系统监控
+- admin-only:用户管理全部、运行环境写操作(安装/卸载/设默认/依赖命令;列表普通用户只读可用,远程版本查询 admin-only)、Nginx 安装/启停/配置文件/日志(状态查询对所有人开放)、php-fpm 启停、容器页全部接口、系统信息与系统监控
 - 概览:普通用户仅返回自己的应用/站点/任务计数(无 CPU/内存等系统指标);admin 现状不变
 - Docker:面板创建的容器统一打标签 `litepanel.owner=<username>`;容器页仅 admin 有入口,普通用户经应用页间接操作自己的容器
 
 **操作日志(审计)**
 
 - 新表 audit_logs:id, user_id, username, action(如 app.create / site.enable / user.disable), target_type, target_id, target_name, detail, created_at
-- 所有写操作成功后经统一 Audit() 帮助函数落库(应用/站点/运行环境/容器/Caddy/php-fpm/用户管理/密码修改)
+- 所有写操作成功后经统一 Audit() 帮助函数落库(应用/站点/运行环境/容器/Nginx/php-fpm/用户管理/密码修改)
 - GET /api/v1/logs 分页:普通用户只见自己的;admin 见全部、可按用户筛选;本期不做保留期清理
 
 **用户管理**

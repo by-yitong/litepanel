@@ -378,7 +378,7 @@ function DisableFunctionsInput({
       </p>
       <div
         aria-labelledby="ini-disable-functions-label"
-        className="flex min-h-[42px] w-full flex-wrap items-center gap-1.5 rounded-lg bg-field px-3 py-2 transition-colors focus-within:ring-2 focus-within:ring-blue-500/40"
+        className="flex min-h-[42px] w-full flex-wrap items-center gap-1.5 rounded-lg bg-field px-3 py-2 transition-colors focus-within:bg-raised-hover"
       >
         {values.map((fn) => (
           <span

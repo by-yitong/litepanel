@@ -1,16 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
+  ArchiveRestore,
   ArrowUp,
   ChevronRight,
+  Copy,
+  Download,
   FilePlus,
   FileSearch,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   FolderSymlink,
   Home,
   KeyRound,
   Lock,
+  Pencil,
   RefreshCw,
   Search,
   SquarePen,
@@ -42,13 +47,15 @@ const FileEditorModal = lazy(() =>
 import { downloadFileToDisk } from '../components/files/download'
 import { isProbablyBinary, MAX_TEXT_BYTES } from '../components/files/editor-binary'
 import type { EditorSession } from '../components/files/FileEditorModal'
-import { FileEntryRow, type FileRowAction } from '../components/files/FileEntryRow'
+import type { FileRowAction } from '../components/files/FileEntryRow'
 import { FilePathDialog } from '../components/files/FilePathDialog'
 import { SearchResultsTable } from '../components/files/SearchResultsTable'
 import { TrashDialog } from '../components/trash/TrashDialog'
 import {
   baseName,
   breadcrumbs,
+  fileIcon,
+  isExtractable,
   joinPath,
   parentOf,
   suggestCompressDest,
@@ -58,12 +65,14 @@ import {
 import { Button, IconButton } from '../components/ui/Button'
 import { Card, CardHeader } from '../components/ui/Card'
 import { Checkbox } from '../components/ui/Checkbox'
+import { DataTable } from '../components/ui/DataTable'
 import { DeleteToTrashDialog } from '../components/ui/DeleteToTrashDialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
+import { MoreMenu, type MenuItemSpec } from '../components/ui/MoreMenu'
 import { SkeletonRows } from '../components/ui/Skeleton'
 import { useToast } from '../components/ui/Toast'
-import { cn } from '../lib/format'
+import { cn, formatBytes, formatDateTime } from '../lib/format'
 
 /** 路径输入对话框的触发源(compress 支持多选批量) */
 type PathDialog =
@@ -958,39 +967,142 @@ export default function FilesPage() {
                 />
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="lp-table">
-                    <thead>
-                      <tr>
-                        <th className="w-10">
+                  <DataTable
+                    data={entries}
+                    rowKey={(entry) => `${path}/${entry.name}`}
+                    rowClassName={(entry) =>
+                      selected.has(joinPath(path, entry.name))
+                        ? 'bg-blue-500/10 hover:bg-blue-500/15'
+                        : undefined
+                    }
+                    columns={[
+                      {
+                        id: 'select',
+                        header: (
                           <Checkbox
                             checked={allSelected}
                             onChange={handleToggleAll}
                             ariaLabel="全选当前目录条目"
                           />
-                        </th>
-                        <th>名称</th>
-                        <th className="text-right">大小</th>
-                        <th className="hidden sm:table-cell">权限</th>
-                        <th className="hidden sm:table-cell">修改时间</th>
-                        <th className="text-right">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {entries.map((entry) => (
-                        <FileEntryRow
-                          key={`${path}/${entry.name}`}
-                          entry={entry}
-                          dir={path}
-                          selected={selected.has(joinPath(path, entry.name))}
-                          writeDisabled={readOnly}
-                          writeDisabledTitle={readOnlyTitle}
-                          onOpen={handleOpen}
-                          onToggle={handleToggle}
-                          onAction={handleAction}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
+                        ),
+                        headerClassName: 'w-10',
+                        cellClassName: 'w-10',
+                        cell: (entry) => (
+                          <Checkbox
+                            checked={selected.has(joinPath(path, entry.name))}
+                            onChange={(v) => handleToggle(joinPath(path, entry.name), v)}
+                            ariaLabel={`选择 ${entry.name}`}
+                          />
+                        ),
+                      },
+                      {
+                        id: 'name',
+                        header: '名称',
+                        accessor: (entry) => entry.name,
+                        cell: (entry) => {
+                          const { Icon, className: iconClass } = fileIcon(entry.name, entry.isDir)
+                          return (
+                            <button
+                              type="button"
+                              className="group flex min-w-0 items-center gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                              title={entry.isDir ? `进入目录 ${entry.name}` : `编辑文件 ${entry.name}`}
+                              onClick={() => handleOpen(entry)}
+                            >
+                              <Icon className={cn('size-4 shrink-0', iconClass)} aria-hidden />
+                              <span
+                                className={cn(
+                                  'max-w-72 truncate group-hover:underline group-hover:underline-offset-2',
+                                  entry.isDir ? 'font-medium text-slate-900' : 'text-slate-700',
+                                )}
+                              >
+                                {entry.name}
+                              </span>
+                            </button>
+                          )
+                        },
+                      },
+                      {
+                        id: 'size',
+                        header: '大小',
+                        accessor: (entry) => entry.size,
+                        headerClassName: 'text-right',
+                        cellClassName: 'whitespace-nowrap text-right text-xs tabular-nums text-slate-500',
+                        cell: (entry) => (entry.isDir ? '—' : formatBytes(entry.size)),
+                      },
+                      {
+                        id: 'mode',
+                        header: '权限',
+                        accessor: (entry) => entry.mode,
+                        headerClassName: 'hidden sm:table-cell',
+                        cellClassName: 'hidden whitespace-nowrap font-mono text-xs text-slate-500 sm:table-cell',
+                        cell: (entry) => entry.mode,
+                      },
+                      {
+                        id: 'modTime',
+                        header: '修改时间',
+                        accessor: (entry) => entry.modTime,
+                        headerClassName: 'hidden sm:table-cell',
+                        cellClassName: 'hidden whitespace-nowrap text-xs text-slate-500 sm:table-cell',
+                        cell: (entry) => formatDateTime(entry.modTime),
+                      },
+                      {
+                        id: 'actions',
+                        header: '操作',
+                        headerClassName: 'text-right',
+                        cell: (entry) => {
+                          const extractable = !entry.isDir && isExtractable(entry.name)
+                          // 写操作按钮统一附加的禁用态(title 覆盖 IconButton 默认 label 提示)
+                          const writeProps = readOnly
+                            ? { disabled: true, title: readOnlyTitle }
+                            : undefined
+                          // 菜单内写操作项与行内按钮同一禁用规则(title 透传禁用原因)
+                          const writeItem = {
+                            disabled: readOnly,
+                            title: readOnly ? readOnlyTitle : undefined,
+                          }
+                          const menuItems: MenuItemSpec[] = [
+                            { label: '重命名', icon: SquarePen, onSelect: () => handleAction('rename', entry), ...writeItem },
+                            { label: '复制', icon: Copy, onSelect: () => handleAction('copy', entry), ...writeItem },
+                            { label: '移动', icon: FolderInput, onSelect: () => handleAction('move', entry), ...writeItem },
+                            { label: '修改权限', icon: KeyRound, onSelect: () => handleAction('chmod', entry), ...writeItem },
+                            { label: '压缩', icon: Archive, onSelect: () => handleAction('compress', entry), ...writeItem },
+                            ...(extractable
+                              ? [{ label: '解压', icon: ArchiveRestore, onSelect: () => handleAction('extract', entry), ...writeItem }]
+                              : []),
+                          ]
+                          return (
+                            <div className="flex justify-end gap-0.5">
+                              {!entry.isDir ? (
+                                <>
+                                  <IconButton
+                                    label={`下载 ${entry.name}`}
+                                    onClick={() => handleAction('download', entry)}
+                                  >
+                                    <Download className="size-4" />
+                                  </IconButton>
+                                  <IconButton
+                                    label={`编辑 ${entry.name}`}
+                                    onClick={() => handleAction('edit', entry)}
+                                  >
+                                    <Pencil className="size-4" />
+                                  </IconButton>
+                                </>
+                              ) : null}
+                              <MoreMenu label={`更多操作 ${entry.name}`} items={menuItems} />
+                              <IconButton
+                                label={`删除 ${entry.name}`}
+                                tone="danger"
+                                onClick={() => handleAction('delete', entry)}
+                                {...writeProps}
+                              >
+                                <Trash2 className="size-4" />
+                              </IconButton>
+                            </div>
+                          )
+                        },
+                      },
+                    ]}
+                  />
                 </div>
               )}
             </>

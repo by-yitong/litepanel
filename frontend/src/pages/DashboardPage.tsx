@@ -134,8 +134,7 @@ function MetricCard({
 
 function CountTile({ label, value, hint, tone }: { label: string; value: number; hint?: string; tone: BadgeTone }) {
   const toneText: Record<BadgeTone, string> = {
-    blue: 'text-accent-ink',
-    emerald: 'text-ok-ink',
+    blue: 'text-ok-ink',
     red: 'text-danger-ink',
     slate: 'text-slate-400',
     cyan: 'text-info-ink',
@@ -225,8 +224,8 @@ function SystemOverviewSection({ data, history }: { data: Overview; history: Sam
                     <XAxis dataKey="label" tick={{ fontSize: 11, fill: chartColors.axis }} tickLine={false} axisLine={false} minTickGap={48} />
                     <YAxis domain={[0, 100]} width={36} tick={{ fontSize: 11, fill: chartColors.axis }} tickLine={false} axisLine={false} tickFormatter={(v: number) => `${v}%`} />
                     <Tooltip content={<UsageTooltip colors={chartColors} />} />
-                    <Area type="monotone" dataKey="cpu" name="cpu" stroke={chartColors.cpu} strokeWidth={2} fill="url(#fillCpu)" isAnimationActive={false} />
-                    <Area type="monotone" dataKey="mem" name="mem" stroke={chartColors.mem} strokeWidth={2} fill="url(#fillMem)" isAnimationActive={false} />
+                    <Area type="monotone" dataKey="cpu" name="cpu" stroke={chartColors.cpu} strokeWidth={2} fill="url(#fillCpu)" animationDuration={600} />
+                    <Area type="monotone" dataKey="mem" name="mem" stroke={chartColors.mem} strokeWidth={2} fill="url(#fillMem)" animationDuration={600} />
                   </AreaChart>
                 </ResponsiveContainer>
               )}
@@ -310,7 +309,7 @@ function AdminDashboard() {
               <CountTile label="应用" value={data.counts.apps} hint={`运行中 ${data.counts.appsRunning}`} tone="blue" />
               <CountTile label="运行环境" value={data.counts.runtimes} tone="cyan" />
               <CountTile label="容器" value={data.counts.containers} hint={`运行中 ${data.counts.containersRunning}`} tone="slate" />
-              <CountTile label="进行中任务" value={data.counts.tasksRunning} tone="emerald" />
+              <CountTile label="进行中任务" value={data.counts.tasksRunning} tone="blue" />
             </div>
           </CardBody>
         </Card>

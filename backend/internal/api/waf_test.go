@@ -34,12 +34,12 @@ func TestWafConfigAPI(t *testing.T) {
 		t.Fatalf("默认配置不符: %v", cfg)
 	}
 
-	// status:无 caddy 二进制 → available=false
+	// status:无 nginx 二进制 → available=false
 	resp = e.do(t, http.MethodGet, "/api/v1/waf/status", nil, e.token)
 	out = expectEnvelope(t, resp, 200)
 	st := out["data"].(map[string]any)
-	if st["available"] != false || st["caddyRunning"] != false || st["activeSites"] != float64(0) {
-		t.Fatalf("无 caddy 时 status 不符: %v", st)
+	if st["available"] != false || st["nginxRunning"] != false || st["activeSites"] != float64(0) {
+		t.Fatalf("无 nginx 时 status 不符: %v", st)
 	}
 	if st["globalEnabled"] != false || st["defaultMode"] != "detection" {
 		t.Fatalf("status 全局字段不符: %v", st)

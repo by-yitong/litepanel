@@ -12,7 +12,7 @@ import { PaneSection, RawModeBanner, ReadOnlyNote, SaveFooter, usePaneSave } fro
 import type { PaneProps } from './types'
 
 const HTTPS_OPTIONS: ReadonlyArray<{ key: SiteHttpsMode; label: string; hint: string }> = [
-  { key: 'auto', label: '自动(推荐)', hint: '需将域名 A 记录指向本机' },
+  { key: 'auto', label: '自动(推荐)', hint: 'certbot 自动签发续期,需域名解析到本机;通配符不支持' },
   { key: 'http', label: '仅 HTTP', hint: '不申请证书,仅明文访问' },
   { key: 'manual', label: '手动证书', hint: '自行填写证书与私钥路径' },
 ]
@@ -45,7 +45,7 @@ export function SslPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="SSL"
-      description="HTTPS 证书模式;保存后 Caddy 按新模式重新对外服务"
+      description="HTTPS 证书模式;保存后 Nginx 按新模式重新对外服务"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">

@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, Warehouse } from 'lucide-react'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { DockerRegistry } from '../../api/types'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
@@ -22,48 +23,6 @@ import { formatDateTime } from '../../lib/format'
 
 /** 与后端同款的地址校验:host[:port][/path](前端先挡一轮,后端仍权威) */
 const REGISTRY_URL_RE = /^[a-zA-Z0-9][a-zA-Z0-9.:-]{2,190}$/
-
-interface RegistryRowProps {
-  registry: DockerRegistry
-  onDelete: (registry: DockerRegistry) => void
-}
-
-/** 仓库行:memo 化,删除回调稳定 */
-const RegistryRow = memo(function RegistryRow({ registry, onDelete }: RegistryRowProps) {
-  return (
-    <tr>
-      <td className="max-w-40">
-        <span className="block truncate font-medium text-slate-900" title={registry.name}>
-          {registry.name}
-        </span>
-      </td>
-      <td className="max-w-56">
-        <span className="block truncate font-mono text-xs" title={registry.url}>
-          {registry.url}
-        </span>
-      </td>
-      <td>{registry.auth ? <Badge tone="blue">已认证</Badge> : <Badge tone="slate">未认证</Badge>}</td>
-      <td className="max-w-36">
-        {registry.username ? (
-          <span className="block truncate font-mono text-xs" title={registry.username}>
-            {registry.username}
-          </span>
-        ) : (
-          <span className="text-xs text-slate-400">-</span>
-        )}
-      </td>
-      <td className="whitespace-nowrap text-xs">{formatDateTime(registry.createdAt)}</td>
-      <td>
-        <div className="flex justify-end">
-          <Button size="sm" variant="danger" onClick={() => onDelete(registry)}>
-            <Trash2 className="size-3.5" />
-            删除
-          </Button>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 /** 添加仓库弹窗:认证开关打开后用户名/密码必填(挂载即重置表单) */
 function RegistryCreateDialog({ onClose }: { onClose: () => void }) {
@@ -223,23 +182,75 @@ export function RegistriesTab() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>地址</th>
-                  <th>认证</th>
-                  <th>用户名</th>
-                  <th>创建时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {registries.map((registry) => (
-                  <RegistryRow key={registry.id} registry={registry} onDelete={openRemove} />
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              data={registries}
+              rowKey={(registry) => registry.id}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (registry) => registry.name,
+                  cellClassName: 'max-w-40',
+                  cell: (registry) => (
+                    <span className="block truncate font-medium text-slate-900" title={registry.name}>
+                      {registry.name}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'url',
+                  header: '地址',
+                  accessor: (registry) => registry.url,
+                  cellClassName: 'max-w-56',
+                  cell: (registry) => (
+                    <span className="block truncate font-mono text-xs" title={registry.url}>
+                      {registry.url}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'auth',
+                  header: '认证',
+                  accessor: (registry) => registry.auth,
+                  cell: (registry) =>
+                    registry.auth ? <Badge tone="blue">已认证</Badge> : <Badge tone="slate">未认证</Badge>,
+                },
+                {
+                  id: 'username',
+                  header: '用户名',
+                  accessor: (registry) => registry.username,
+                  cellClassName: 'max-w-36',
+                  cell: (registry) =>
+                    registry.username ? (
+                      <span className="block truncate font-mono text-xs" title={registry.username}>
+                        {registry.username}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">-</span>
+                    ),
+                },
+                {
+                  id: 'createdAt',
+                  header: '创建时间',
+                  accessor: (registry) => registry.createdAt,
+                  cellClassName: 'whitespace-nowrap text-xs',
+                  cell: (registry) => formatDateTime(registry.createdAt),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (registry) => (
+                    <div className="flex justify-end">
+                      <Button size="sm" variant="danger" onClick={() => openRemove(registry)}>
+                        <Trash2 className="size-3.5" />
+                        删除
+                      </Button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

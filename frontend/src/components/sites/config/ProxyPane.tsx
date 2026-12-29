@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, qk } from '../../../api/client'
 import type { App, SiteProxyRule } from '../../../api/types'
 import { Button } from '../../ui/Button'
+import { DataTable } from '../../ui/DataTable'
 import { TextField } from '../../ui/Field'
 import { SelectField } from '../../ui/Field'
 import { Switch } from '../../ui/Switch'
@@ -164,64 +165,78 @@ export function ProxyPane({ site, canManage, onSaved }: PaneProps) {
           <p className="text-sm font-medium text-slate-700">路径代理规则</p>
           {rules.length > 0 ? (
             <div className="-mx-1 overflow-x-auto px-1">
-              <table className="lp-table w-full min-w-[520px]">
-                <thead>
-                  <tr>
-                    <th className="w-40">路径前缀</th>
-                    <th>转发目标</th>
-                    <th className="w-14 text-center">启用</th>
-                    {canManage ? <th className="w-10" aria-label="删除" /> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rules.map((rule) => (
-                    <tr key={rule.id}>
-                      <td>
-                        <input
-                          className="lp-input px-2 py-1 font-mono text-xs"
-                          aria-label="代理路径前缀"
-                          placeholder="/api/*"
-                          spellCheck={false}
-                          disabled={!canManage}
-                          value={rule.path}
-                          onChange={(e) => patch(rule.id, { path: e.target.value })}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="lp-input px-2 py-1 font-mono text-xs"
-                          aria-label="代理转发目标"
-                          placeholder="127.0.0.1:3000 或 http(s)://…"
-                          spellCheck={false}
-                          disabled={!canManage}
-                          value={rule.target}
-                          onChange={(e) => patch(rule.id, { target: e.target.value })}
-                        />
-                      </td>
-                      <td className="text-center">
-                        <Switch
-                          checked={rule.enabled}
-                          disabled={!canManage}
-                          label={`启用路径代理 ${rule.path || '(未填写)'}`}
-                          onChange={(checked) => patch(rule.id, { enabled: checked })}
-                        />
-                      </td>
-                      {canManage ? (
-                        <td>
-                          <button
-                            type="button"
-                            aria-label={`删除路径代理 ${rule.path || '(未填写)'}`}
-                            onClick={() => setRules((prev) => prev.filter((r) => r.id !== rule.id))}
-                            className="rounded p-1 text-slate-400 transition-colors hover:bg-red-500/10 hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
-                          >
-                            <Trash2 className="size-3.5" aria-hidden />
-                          </button>
-                        </td>
-                      ) : null}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {/* 行内编辑表:不给 accessor,避免编辑中排序重排;规则顺序即展示顺序 */}
+              <DataTable
+                data={rules}
+                rowKey={(rule) => rule.id}
+                className="w-full min-w-[520px]"
+                columns={[
+                  {
+                    id: 'path',
+                    header: '路径前缀',
+                    headerClassName: 'w-40',
+                    cell: (rule) => (
+                      <input
+                        className="lp-input px-2 py-1 font-mono text-xs"
+                        aria-label="代理路径前缀"
+                        placeholder="/api/*"
+                        spellCheck={false}
+                        disabled={!canManage}
+                        value={rule.path}
+                        onChange={(e) => patch(rule.id, { path: e.target.value })}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'target',
+                    header: '转发目标',
+                    cell: (rule) => (
+                      <input
+                        className="lp-input px-2 py-1 font-mono text-xs"
+                        aria-label="代理转发目标"
+                        placeholder="127.0.0.1:3000 或 http(s)://…"
+                        spellCheck={false}
+                        disabled={!canManage}
+                        value={rule.target}
+                        onChange={(e) => patch(rule.id, { target: e.target.value })}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'enabled',
+                    header: '启用',
+                    headerClassName: 'w-14 text-center',
+                    cellClassName: 'text-center',
+                    cell: (rule) => (
+                      <Switch
+                        checked={rule.enabled}
+                        disabled={!canManage}
+                        label={`启用路径代理 ${rule.path || '(未填写)'}`}
+                        onChange={(checked) => patch(rule.id, { enabled: checked })}
+                      />
+                    ),
+                  },
+                  ...(canManage
+                    ? [
+                        {
+                          id: 'delete',
+                          header: '',
+                          headerClassName: 'w-10',
+                          cell: (rule: SiteProxyRule) => (
+                            <button
+                              type="button"
+                              aria-label={`删除路径代理 ${rule.path || '(未填写)'}`}
+                              onClick={() => setRules((prev) => prev.filter((r) => r.id !== rule.id))}
+                              className="rounded p-1 text-slate-400 transition-colors hover:bg-red-500/10 hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden />
+                            </button>
+                          ),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             </div>
           ) : (
             <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">

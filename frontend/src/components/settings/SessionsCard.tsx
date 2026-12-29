@@ -7,6 +7,7 @@ import { Badge } from '../ui/Badge'
 import { IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
 import { SkeletonRows } from '../ui/Skeleton'
@@ -58,46 +59,53 @@ export function SessionsCard() {
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="lp-table">
-            <thead>
-              <tr>
-                <th>设备</th>
-                <th>最近活跃</th>
-                <th className="text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map((session) => (
-                <tr key={session.id}>
-                  <td>
-                    <div className="flex items-center gap-2.5">
-                      <DeviceIcon deviceType={session.deviceType} />
-                      <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 truncate text-sm font-medium text-slate-900">
-                          <span className="truncate">{session.deviceName || '未知设备'}</span>
-                          {session.current ? <Badge tone="blue">当前</Badge> : null}
-                        </p>
-                        <p className="text-xs text-slate-400">登录于 {formatRelativeTime(session.createdAt)}</p>
-                      </div>
+          <DataTable
+            data={sessions}
+            rowKey={(session) => session.id}
+            columns={[
+              {
+                id: 'device',
+                header: '设备',
+                accessor: (session) => session.deviceName,
+                cell: (session) => (
+                  <div className="flex items-center gap-2.5">
+                    <DeviceIcon deviceType={session.deviceType} />
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 truncate text-sm font-medium text-slate-900">
+                        <span className="truncate">{session.deviceName || '未知设备'}</span>
+                        {session.current ? <Badge tone="blue">当前</Badge> : null}
+                      </p>
+                      <p className="text-xs text-slate-400">登录于 {formatRelativeTime(session.createdAt)}</p>
                     </div>
-                  </td>
-                  <td className="whitespace-nowrap text-xs">{formatRelativeTime(session.lastSeenAt)}</td>
-                  <td>
-                    <div className="flex items-center justify-end">
-                      <IconButton
-                        label={session.current ? '退出当前设备' : `吊销 ${session.deviceName}`}
-                        tone="danger"
-                        loading={revokeMutation.isPending && revokeTarget?.id === session.id}
-                        onClick={() => setRevokeTarget(session)}
-                      >
-                        <LogOut className="size-4" />
-                      </IconButton>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                ),
+              },
+              {
+                id: 'lastSeenAt',
+                header: '最近活跃',
+                accessor: (session) => session.lastSeenAt,
+                cellClassName: 'whitespace-nowrap text-xs',
+                cell: (session) => formatRelativeTime(session.lastSeenAt),
+              },
+              {
+                id: 'actions',
+                header: '操作',
+                headerClassName: 'text-right',
+                cell: (session) => (
+                  <div className="flex items-center justify-end">
+                    <IconButton
+                      label={session.current ? '退出当前设备' : `吊销 ${session.deviceName}`}
+                      tone="danger"
+                      loading={revokeMutation.isPending && revokeTarget?.id === session.id}
+                      onClick={() => setRevokeTarget(session)}
+                    >
+                      <LogOut className="size-4" />
+                    </IconButton>
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
       )}
 

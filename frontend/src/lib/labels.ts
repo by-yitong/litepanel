@@ -8,7 +8,7 @@ export interface StatusMeta {
 
 const appStatusMap: Record<AppStatus, StatusMeta> = {
   installing: { label: '安装中', tone: 'blue' },
-  running: { label: '运行中', tone: 'emerald' },
+  running: { label: '运行中', tone: 'blue' },
   stopped: { label: '已停止', tone: 'slate' },
   uninstalling: { label: '卸载中', tone: 'blue' },
   error: { label: '异常', tone: 'red' },
@@ -21,7 +21,7 @@ export function appStatusMeta(status: AppStatus): StatusMeta {
 
 const runtimeStatusMap: Record<RuntimeStatus, StatusMeta> = {
   installing: { label: '安装中', tone: 'blue' },
-  ready: { label: '可用', tone: 'emerald' },
+  ready: { label: '可用', tone: 'blue' },
   error: { label: '异常', tone: 'red' },
   uninstalling: { label: '卸载中', tone: 'blue' },
 }
@@ -33,7 +33,7 @@ export function runtimeStatusMeta(status: RuntimeStatus): StatusMeta {
 const taskStatusMap: Record<TaskStatus, StatusMeta> = {
   pending: { label: '等待中', tone: 'slate' },
   running: { label: '运行中', tone: 'blue' },
-  success: { label: '已完成', tone: 'emerald' },
+  success: { label: '已完成', tone: 'blue' },
   failed: { label: '失败', tone: 'red' },
   canceled: { label: '已取消', tone: 'slate' },
 }
@@ -75,7 +75,7 @@ export function appModeMeta(mode: AppMode): StatusMeta {
 /** 容器 state → 徽章色(常见 docker state) */
 export function containerStateMeta(state: string): StatusMeta {
   const s = state.toLowerCase()
-  if (s === 'running') return { label: '运行中', tone: 'emerald' }
+  if (s === 'running') return { label: '运行中', tone: 'blue' }
   if (s === 'paused') return { label: '已暂停', tone: 'slate' }
   if (s === 'restarting') return { label: '重启中', tone: 'blue' }
   if (s === 'created') return { label: '已创建', tone: 'blue' }
@@ -121,10 +121,10 @@ const auditActionMap: Record<string, string> = {
   'container.stop': '容器·停止',
   'container.restart': '容器·重启',
   'container.remove': '容器·删除',
-  'caddy.install': 'Caddy·安装',
-  'caddy.start': 'Caddy·启动',
-  'caddy.stop': 'Caddy·停止',
-  'caddy.restart': 'Caddy·重启',
+  'nginx.install': 'Nginx·安装',
+  'nginx.start': 'Nginx·启动',
+  'nginx.stop': 'Nginx·停止',
+  'nginx.restart': 'Nginx·重启',
   'phpfpm.start': 'PHP-FPM·启动',
   'phpfpm.stop': 'PHP-FPM·停止',
   'phpfpm.restart': 'PHP-FPM·重启',

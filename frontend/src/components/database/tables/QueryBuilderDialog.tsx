@@ -9,6 +9,7 @@ import type {
 } from '../../../api/database'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
+import { DataTable } from '../../ui/DataTable'
 import { Dialog } from '../../ui/Dialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { Select } from '../../ui/Select'
@@ -281,37 +282,31 @@ export function QueryBuilderDialog({ table, structure, execute, onClose }: Query
               <EmptyState icon={Search} title="没有匹配条件的数据" />
             ) : (
               <div className="lp-scroll overflow-x-auto">
-                <table className="lp-table">
-                  <thead>
-                    <tr>
-                      {result.columns.map((column) => (
-                        <th key={column}>
-                          <span className="font-mono text-xs">{column}</span>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.rows.map((row, rowIndex) => (
-                      <tr key={rowIndex}>
-                        {row.map((cell, cellIndex) => {
-                          const text = cellText(cell)
-                          return (
-                            <td key={cellIndex} className="max-w-64 truncate font-mono text-xs" title={text}>
-                              {cell === null ? (
-                                <span className="italic text-slate-400">NULL</span>
-                              ) : text === '' ? (
-                                '\u00a0'
-                              ) : (
-                                text
-                              )}
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DataTable
+                  data={result.rows}
+                  rowKey={(_row, rowIndex) => rowIndex}
+                  columns={result.columns.map((column, cellIndex) => ({
+                    id: `col-${cellIndex}`,
+                    header: <span className="font-mono text-xs">{column}</span>,
+                    accessor: (row: unknown[]) => row[cellIndex],
+                    cellClassName: 'max-w-64 truncate font-mono text-xs',
+                    cell: (row: unknown[]) => {
+                      const cell = row[cellIndex]
+                      const text = cellText(cell)
+                      return (
+                        <span title={text}>
+                          {cell === null ? (
+                            <span className="italic text-slate-400">NULL</span>
+                          ) : text === '' ? (
+                            '\u00a0'
+                          ) : (
+                            text
+                          )}
+                        </span>
+                      )
+                    },
+                  }))}
+                />
               </div>
             )}
           </>

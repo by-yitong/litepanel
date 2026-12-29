@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileCog, Pencil, Play, Plus, Square, Trash2, TriangleAlert } from 'lucide-react'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { ComposeOperation, ComposeProject } from '../../api/types'
 import { Badge } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
 import { Drawer } from '../ui/Drawer'
 import { EmptyState } from '../ui/EmptyState'
@@ -28,103 +29,6 @@ const OPERATION_LABEL: Record<ComposeOperation, string> = {
   stop: '停止',
   down: '销毁',
 }
-
-interface ComposeRowProps {
-  project: ComposeProject
-  /** 该项目进行中的操作(null = 空闲) */
-  busyOp: ComposeOperation | 'delete' | null
-  onOperate: (project: ComposeProject, operation: ComposeOperation) => void
-  onEdit: (project: ComposeProject) => void
-  onDelete: (project: ComposeProject) => void
-}
-
-/** 编排行:memo 化;编辑/删除仅面板托管项目可用 */
-const ComposeRow = memo(function ComposeRow({
-  project,
-  busyOp,
-  onOperate,
-  onEdit,
-  onDelete,
-}: ComposeRowProps) {
-  const panel = project.source === 'panel'
-  const files = project.configFiles.join(', ')
-
-  return (
-    <tr>
-      <td className="max-w-40">
-        <span className="block truncate font-mono text-xs font-medium text-slate-900" title={project.name}>
-          {project.name}
-        </span>
-      </td>
-      <td>
-        {project.status ? (
-          <Badge tone="slate">{project.status}</Badge>
-        ) : (
-          <span className="text-xs text-slate-400">-</span>
-        )}
-      </td>
-      <td>
-        <Badge tone={panel ? 'blue' : 'cyan'}>{panel ? '面板托管' : '外部'}</Badge>
-      </td>
-      <td className="max-w-56">
-        {files ? (
-          <span className="block truncate font-mono text-xs text-slate-500" title={files}>
-            {files}
-          </span>
-        ) : (
-          <span className="text-xs text-slate-400">-</span>
-        )}
-      </td>
-      <td>
-        <div className="flex justify-end gap-1">
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={busyOp === 'up'}
-            onClick={() => onOperate(project, 'up')}
-          >
-            <Play className="size-3.5" />
-            启动
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={busyOp === 'stop'}
-            onClick={() => onOperate(project, 'stop')}
-          >
-            <Square className="size-3.5" />
-            停止
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={busyOp === 'down'}
-            onClick={() => onOperate(project, 'down')}
-          >
-            <TriangleAlert className="size-3.5" />
-            销毁
-          </Button>
-          {panel ? (
-            <IconButton label={`编辑编排 ${project.name}`} onClick={() => onEdit(project)}>
-              <Pencil className="size-3.5" />
-            </IconButton>
-          ) : null}
-          {panel ? (
-            <Button
-              size="sm"
-              variant="danger"
-              loading={busyOp === 'delete'}
-              onClick={() => onDelete(project)}
-            >
-              <Trash2 className="size-3.5" />
-              删除
-            </Button>
-          ) : null}
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 /** 编辑抽屉:按需加载编排文件内容,content 编辑后走 PUT 保存(仅 panel 项目) */
 function ComposeEditDrawer({ name, onClose }: { name: string; onClose: () => void }) {
@@ -354,37 +258,123 @@ export function ComposeTab() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>状态</th>
-                  <th>来源</th>
-                  <th>配置文件</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {projects.map((project) => {
-                  const busy =
-                    pendingKey != null && pendingKey.startsWith(`${project.name}:`)
-                      ? (pendingKey.slice(project.name.length + 1) as ComposeOperation | 'delete')
-                      : deleteMutation.isPending && removeTarget?.name === project.name
-                        ? 'delete'
-                        : null
-                  return (
-                    <ComposeRow
-                      key={project.name}
-                      project={project}
-                      busyOp={busy}
-                      onOperate={handleOperate}
-                      onEdit={handleEdit}
-                      onDelete={handleDelete}
-                    />
-                  )
-                })}
-              </tbody>
-            </table>
+            <DataTable
+              data={projects}
+              rowKey={(project) => project.name}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (project) => project.name,
+                  cellClassName: 'max-w-40',
+                  cell: (project) => (
+                    <span
+                      className="block truncate font-mono text-xs font-medium text-slate-900"
+                      title={project.name}
+                    >
+                      {project.name}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'status',
+                  header: '状态',
+                  accessor: (project) => project.status,
+                  cell: (project) =>
+                    project.status ? (
+                      <Badge tone="slate">{project.status}</Badge>
+                    ) : (
+                      <span className="text-xs text-slate-400">-</span>
+                    ),
+                },
+                {
+                  id: 'source',
+                  header: '来源',
+                  accessor: (project) => project.source,
+                  cell: (project) => {
+                    const panel = project.source === 'panel'
+                    return <Badge tone={panel ? 'blue' : 'cyan'}>{panel ? '面板托管' : '外部'}</Badge>
+                  },
+                },
+                {
+                  id: 'configFiles',
+                  header: '配置文件',
+                  accessor: (project) => project.configFiles.join(', '),
+                  cellClassName: 'max-w-56',
+                  cell: (project) => {
+                    const files = project.configFiles.join(', ')
+                    return files ? (
+                      <span className="block truncate font-mono text-xs text-slate-500" title={files}>
+                        {files}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">-</span>
+                    )
+                  },
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (project) => {
+                    const panel = project.source === 'panel'
+                    const busyOp =
+                      pendingKey != null && pendingKey.startsWith(`${project.name}:`)
+                        ? (pendingKey.slice(project.name.length + 1) as ComposeOperation | 'delete')
+                        : deleteMutation.isPending && removeTarget?.name === project.name
+                          ? 'delete'
+                          : null
+                    return (
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={busyOp === 'up'}
+                          onClick={() => handleOperate(project, 'up')}
+                        >
+                          <Play className="size-3.5" />
+                          启动
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={busyOp === 'stop'}
+                          onClick={() => handleOperate(project, 'stop')}
+                        >
+                          <Square className="size-3.5" />
+                          停止
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={busyOp === 'down'}
+                          onClick={() => handleOperate(project, 'down')}
+                        >
+                          <TriangleAlert className="size-3.5" />
+                          销毁
+                        </Button>
+                        {panel ? (
+                          <IconButton label={`编辑编排 ${project.name}`} onClick={() => handleEdit(project)}>
+                            <Pencil className="size-3.5" />
+                          </IconButton>
+                        ) : null}
+                        {panel ? (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={busyOp === 'delete'}
+                            onClick={() => handleDelete(project)}
+                          >
+                            <Trash2 className="size-3.5" />
+                            删除
+                          </Button>
+                        ) : null}
+                      </div>
+                    )
+                  },
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

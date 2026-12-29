@@ -7,6 +7,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { SiteRedirect, SiteRedirectCode } from '../../../api/types'
 import { Button } from '../../ui/Button'
+import { DataTable } from '../../ui/DataTable'
 import { Select } from '../../ui/Select'
 import { Switch } from '../../ui/Switch'
 import { useToast } from '../../ui/Toast'
@@ -89,93 +90,114 @@ export function RedirectPane({ site, canManage, onSaved }: PaneProps) {
 
         {rules.length > 0 ? (
           <div className="-mx-1 overflow-x-auto px-1">
-            <table className="lp-table w-full min-w-[640px]">
-              <thead>
-                <tr>
-                  <th className="w-24">类型</th>
-                  <th>来源</th>
-                  <th>目标</th>
-                  <th className="w-20">状态码</th>
-                  <th className="w-14 text-center">启用</th>
-                  {canManage ? <th className="w-10" aria-label="删除" /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {rules.map((rule) => (
-                  <tr key={rule.id}>
-                    <td>
-                      <Select
-                        className="w-full px-2 py-1 text-xs"
-                        ariaLabel="重定向类型"
-                        disabled={!canManage}
-                        value={rule.type}
-                        onChange={(v) => patch(rule.id, { type: v as SiteRedirect['type'] })}
-                      >
-                        <option value="path">路径</option>
-                        <option value="host">域名</option>
-                      </Select>
-                    </td>
-                    <td>
-                      <input
-                        className="lp-input px-2 py-1 font-mono text-xs"
-                        aria-label="重定向来源"
-                        placeholder={rule.type === 'path' ? '/old 或 /old/*' : 'www.example.com'}
-                        spellCheck={false}
-                        disabled={!canManage}
-                        value={rule.from}
-                        onChange={(e) => patch(rule.id, { from: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        className="lp-input px-2 py-1 font-mono text-xs"
-                        aria-label="重定向目标"
-                        placeholder={rule.type === 'host' ? 'https://example.com' : '/new 或完整 URL'}
-                        spellCheck={false}
-                        disabled={!canManage}
-                        value={rule.to}
-                        onChange={(e) => patch(rule.id, { to: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <Select
-                        className="w-full px-2 py-1 text-xs"
-                        ariaLabel="重定向状态码"
-                        disabled={!canManage}
-                        value={String(rule.code)}
-                        onChange={(v) => patch(rule.id, { code: Number(v) as SiteRedirectCode })}
-                      >
-                        {CODES.map((code) => (
-                          <option key={code} value={code}>
-                            {code}
-                          </option>
-                        ))}
-                      </Select>
-                    </td>
-                    <td className="text-center">
-                      <Switch
-                        checked={rule.enabled}
-                        disabled={!canManage}
-                        label={`启用重定向 ${rule.from || '(未填写)'}`}
-                        onChange={(checked) => patch(rule.id, { enabled: checked })}
-                      />
-                    </td>
-                    {canManage ? (
-                      <td>
-                        <button
-                          type="button"
-                          aria-label={`删除重定向 ${rule.from || '(未填写)'}`}
-                          onClick={() => setRules((prev) => prev.filter((r) => r.id !== rule.id))}
-                          className="rounded p-1 text-slate-400 transition-colors hover:bg-red-500/10 hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
-                        >
-                          <Trash2 className="size-3.5" aria-hidden />
-                        </button>
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {/* 行内编辑表:不给 accessor,避免编辑中排序重排;规则顺序即展示顺序 */}
+            <DataTable
+              data={rules}
+              rowKey={(rule) => rule.id}
+              className="w-full min-w-[640px]"
+              columns={[
+                {
+                  id: 'type',
+                  header: '类型',
+                  headerClassName: 'w-24',
+                  cell: (rule) => (
+                    <Select
+                      className="w-full px-2 py-1 text-xs"
+                      ariaLabel="重定向类型"
+                      disabled={!canManage}
+                      value={rule.type}
+                      onChange={(v) => patch(rule.id, { type: v as SiteRedirect['type'] })}
+                    >
+                      <option value="path">路径</option>
+                      <option value="host">域名</option>
+                    </Select>
+                  ),
+                },
+                {
+                  id: 'from',
+                  header: '来源',
+                  cell: (rule) => (
+                    <input
+                      className="lp-input px-2 py-1 font-mono text-xs"
+                      aria-label="重定向来源"
+                      placeholder={rule.type === 'path' ? '/old 或 /old/*' : 'www.example.com'}
+                      spellCheck={false}
+                      disabled={!canManage}
+                      value={rule.from}
+                      onChange={(e) => patch(rule.id, { from: e.target.value })}
+                    />
+                  ),
+                },
+                {
+                  id: 'to',
+                  header: '目标',
+                  cell: (rule) => (
+                    <input
+                      className="lp-input px-2 py-1 font-mono text-xs"
+                      aria-label="重定向目标"
+                      placeholder={rule.type === 'host' ? 'https://example.com' : '/new 或完整 URL'}
+                      spellCheck={false}
+                      disabled={!canManage}
+                      value={rule.to}
+                      onChange={(e) => patch(rule.id, { to: e.target.value })}
+                    />
+                  ),
+                },
+                {
+                  id: 'code',
+                  header: '状态码',
+                  headerClassName: 'w-20',
+                  cell: (rule) => (
+                    <Select
+                      className="w-full px-2 py-1 text-xs"
+                      ariaLabel="重定向状态码"
+                      disabled={!canManage}
+                      value={String(rule.code)}
+                      onChange={(v) => patch(rule.id, { code: Number(v) as SiteRedirectCode })}
+                    >
+                      {CODES.map((code) => (
+                        <option key={code} value={code}>
+                          {code}
+                        </option>
+                      ))}
+                    </Select>
+                  ),
+                },
+                {
+                  id: 'enabled',
+                  header: '启用',
+                  headerClassName: 'w-14 text-center',
+                  cellClassName: 'text-center',
+                  cell: (rule) => (
+                    <Switch
+                      checked={rule.enabled}
+                      disabled={!canManage}
+                      label={`启用重定向 ${rule.from || '(未填写)'}`}
+                      onChange={(checked) => patch(rule.id, { enabled: checked })}
+                    />
+                  ),
+                },
+                ...(canManage
+                  ? [
+                      {
+                        id: 'delete',
+                        header: '',
+                        headerClassName: 'w-10',
+                        cell: (rule: SiteRedirect) => (
+                          <button
+                            type="button"
+                            aria-label={`删除重定向 ${rule.from || '(未填写)'}`}
+                            onClick={() => setRules((prev) => prev.filter((r) => r.id !== rule.id))}
+                            className="rounded p-1 text-slate-400 transition-colors hover:bg-red-500/10 hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                          >
+                            <Trash2 className="size-3.5" aria-hidden />
+                          </button>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         ) : (
           <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">

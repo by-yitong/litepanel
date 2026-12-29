@@ -384,7 +384,7 @@ export function StoreInstallDrawer({ app, onClose }: StoreInstallDrawerProps) {
           ) : null}
 
           {installDone ? (
-            <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-ok-ink">
+            <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-ok-ink">
               安装任务已创建,镜像拉取与容器启动进度已在任务日志弹窗中实时展示。
             </p>
           ) : null}

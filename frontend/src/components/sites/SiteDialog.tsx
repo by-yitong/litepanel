@@ -148,7 +148,7 @@ function DnsResult({ result }: { result: DnsCheck }) {
 
   if (result.match === true) {
     return (
-      <div className="mt-3 flex items-start gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-ok-ink">
+      <div className="mt-3 flex items-start gap-2 rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-ok-ink">
         <Check className="mt-0.5 size-3.5 shrink-0 text-ok-ink" aria-hidden />
         <div className="min-w-0">
           <p className="font-medium">已指向本机</p>
@@ -494,7 +494,7 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
       description={
         defaultType
           ? `类型:${siteTypeMeta[defaultType]?.label ?? defaultType};填写域名即可创建,创建后可在列表「配置」中完善`
-          : '选择类型并填写域名,通过 Caddy 对外提供服务'
+          : '选择类型并填写域名,通过 Nginx 对外提供服务'
       }
       onClose={onClose}
       widthClassName="max-w-2xl"

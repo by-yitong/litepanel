@@ -58,7 +58,7 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
       <header className="mb-4 flex items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">php-fpm 服务</h3>
-          <p className="mt-0.5 text-xs text-slate-500">PHP 站点由 Caddy 转发至 php-fpm 解析执行</p>
+          <p className="mt-0.5 text-xs text-slate-500">PHP 站点由 Nginx 转发至 php-fpm 解析执行</p>
         </div>
         <Button
           size="sm"

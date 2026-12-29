@@ -75,7 +75,7 @@ export function LogViewer({ mode, url, heightClass = 'h-96' }: LogViewerProps) {
             aria-hidden
             className={cn(
               'size-1.5 rounded-full',
-              stream.paused ? 'bg-slate-300' : stream.connected ? 'bg-emerald-500' : 'bg-blue-400',
+              stream.paused ? 'bg-slate-300' : stream.connected ? 'bg-blue-500' : 'bg-blue-400',
             )}
           />
           {stream.paused ? '已暂停' : stream.connected ? '实时接收中' : '连接中'}

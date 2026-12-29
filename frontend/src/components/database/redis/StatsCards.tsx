@@ -42,7 +42,7 @@ function statsGrid(stats: RedisStats) {
         <span className="tabular-nums">{stats.totalKeys}</span>
       </StatCard>
       <StatCard label="AOF 持久化">
-        <Badge tone={stats.aofEnabled ? 'emerald' : 'slate'}>{stats.aofEnabled ? '已开启' : '未开启'}</Badge>
+        <Badge tone={stats.aofEnabled ? 'blue' : 'slate'}>{stats.aofEnabled ? '已开启' : '未开启'}</Badge>
       </StatCard>
       <Card className="col-span-2 p-4 sm:col-span-3 xl:col-span-4">
         <p className="text-xs text-slate-500">各库键数(keysPerDb)</p>

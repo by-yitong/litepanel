@@ -43,7 +43,7 @@ export function useToast(): ToastContextValue {
 
 const kindStyles: Record<ToastKind, { classes: string; icon: ReactNode }> = {
   success: {
-    classes: 'bg-emerald-500/10 text-ok-ink',
+    classes: 'bg-blue-500/10 text-ok-ink',
     icon: <CheckCircle2 className="size-4 shrink-0 text-ok-ink" aria-hidden />,
   },
   error: {

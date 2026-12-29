@@ -136,7 +136,7 @@ export function SiteConfigDialog({ site: initialSite, onClose }: SiteConfigDialo
       description={
         site.shared === true
           ? `被共享站点,权限:${(site.sharedPerms ?? ['view']).join('、')}${canManage ? '' : '(只读)'}`
-          : '各页独立保存,保存即重新生成配置并经 caddy validate 后生效'
+          : '各页独立保存,保存即重新生成配置并经 nginx -t 后生效'
       }
       onClose={onClose}
       widthClassName="max-w-5xl"

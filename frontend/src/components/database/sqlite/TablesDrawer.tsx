@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Table2 } from 'lucide-react'
 import { sqliteApi, sqliteQk, type SqliteFileInfo } from '../../../api/database-sqlite'
+import { DataTable } from '../../ui/DataTable'
 import { Drawer } from '../../ui/Drawer'
 import { EmptyState } from '../../ui/EmptyState'
 import { ErrorState } from '../../ui/ErrorState'
@@ -33,24 +34,27 @@ function TablesBody({ fileId }: { fileId: number }) {
   }
   return (
     <div className="lp-scroll overflow-x-auto rounded-lg">
-      <table className="lp-table">
-        <thead>
-          <tr>
-            <th>表名</th>
-            <th className="text-right">列数</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tables.map((table) => (
-            <tr key={table.name}>
-              <td className="max-w-56 truncate font-mono text-xs font-medium text-slate-900" title={table.name}>
-                {table.name}
-              </td>
-              <td className="text-right text-xs tabular-nums text-slate-600">{table.columns}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable
+        data={tables}
+        rowKey={(table) => table.name}
+        columns={[
+          {
+            id: 'name',
+            header: '表名',
+            accessor: (table) => table.name,
+            cellClassName: 'max-w-56 truncate font-mono text-xs font-medium text-slate-900',
+            cell: (table) => <span title={table.name}>{table.name}</span>,
+          },
+          {
+            id: 'columns',
+            header: '列数',
+            accessor: (table) => table.columns,
+            headerClassName: 'text-right',
+            cellClassName: 'text-right text-xs tabular-nums text-slate-600',
+            cell: (table) => table.columns,
+          },
+        ]}
+      />
     </div>
   )
 }

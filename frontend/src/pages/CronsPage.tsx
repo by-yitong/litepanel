@@ -16,6 +16,7 @@ import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button, IconButton } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { DataTable } from '../components/ui/DataTable'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { SkeletonRows } from '../components/ui/Skeleton'
@@ -27,7 +28,7 @@ import type { BadgeTone } from '../components/ui/Badge'
 /** 上次执行状态 → 徽章(空串 = 从未执行) */
 const cronStatusMap: Record<CronLastStatus, { label: string; tone: BadgeTone }> = {
   running: { label: '运行中', tone: 'blue' },
-  success: { label: '成功', tone: 'emerald' },
+  success: { label: '成功', tone: 'blue' },
   failed: { label: '失败', tone: 'red' },
   '': { label: '未运行', tone: 'slate' },
 }
@@ -152,35 +153,42 @@ export default function CronsPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>表达式</th>
-                  <th>类型</th>
-                  <th>上次执行</th>
-                  <th>下次执行</th>
-                  <th>启用</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.map((job) => {
-                  const status = cronStatusMap[job.lastStatus] ?? cronStatusMap['']
-                  const type = cronTypeMap[job.type] ?? { label: job.type, tone: 'slate' as BadgeTone }
-                  const running = job.lastStatus === 'running'
-                  return (
-                    <tr key={job.id}>
-                      <td className="max-w-44 truncate font-medium text-slate-900" title={job.name}>
-                        {job.name}
-                      </td>
-                      <td className="whitespace-nowrap font-mono text-xs text-slate-600" title={job.spec}>
-                        {job.spec}
-                      </td>
-                      <td>
-                        <Badge tone={type.tone}>{type.label}</Badge>
-                      </td>
-                      <td>
+            <DataTable
+              data={jobs}
+              rowKey={(job) => job.id}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (job) => job.name,
+                  cellClassName: 'max-w-44 truncate font-medium text-slate-900',
+                  cell: (job) => <span title={job.name}>{job.name}</span>,
+                },
+                {
+                  id: 'spec',
+                  header: '表达式',
+                  accessor: (job) => job.spec,
+                  cellClassName: 'whitespace-nowrap font-mono text-xs text-slate-600',
+                  cell: (job) => <span title={job.spec}>{job.spec}</span>,
+                },
+                {
+                  id: 'type',
+                  header: '类型',
+                  accessor: (job) => job.type,
+                  cell: (job) => {
+                    const type = cronTypeMap[job.type] ?? { label: job.type, tone: 'slate' as BadgeTone }
+                    return <Badge tone={type.tone}>{type.label}</Badge>
+                  },
+                },
+                {
+                  id: 'lastRun',
+                  header: '上次执行',
+                  accessor: (job) => job.lastRunAt ?? '',
+                  cell: (job) => {
+                    const status = cronStatusMap[job.lastStatus] ?? cronStatusMap['']
+                    const running = job.lastStatus === 'running'
+                    return (
+                      <>
                         <Badge tone={status.tone}>
                           <StatusDot tone={status.tone} pulse={running} />
                           {status.label}
@@ -188,57 +196,71 @@ export default function CronsPage() {
                         <p className="mt-1 whitespace-nowrap text-[11px] text-slate-400">
                           {job.lastRunAt ? formatDateTime(job.lastRunAt) : '—'}
                         </p>
-                      </td>
-                      <td className="whitespace-nowrap text-xs">
-                        {!job.enabled ? (
-                          <span className="text-slate-400">已停用</span>
-                        ) : job.nextRunAt ? (
-                          formatDateTime(job.nextRunAt)
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td>
-                        <Switch
-                          checked={job.enabled}
-                          onChange={(checked) => handleToggle(job, checked)}
-                          label={`${job.enabled ? '停用' : '启用'}任务 ${job.name}`}
-                          disabled={pendingToggleId === job.id}
-                        />
-                      </td>
-                      <td>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={running}
-                            title={running ? '上一次执行尚未结束' : undefined}
-                            loading={runPendingId === job.id}
-                            onClick={() => handleRun(job)}
-                          >
-                            <Play className="size-3.5" />
-                            执行
-                          </Button>
-                          <IconButton label={`查看 ${job.name} 执行历史`} onClick={() => setRunsJob(job)}>
-                            <History className="size-4" />
-                          </IconButton>
-                          <IconButton label={`编辑 ${job.name}`} onClick={() => openEdit(job)}>
-                            <Pencil className="size-4" />
-                          </IconButton>
-                          <IconButton
-                            label={`删除 ${job.name}`}
-                            tone="danger"
-                            onClick={() => setDeleteTarget(job)}
-                          >
-                            <Trash2 className="size-4" />
-                          </IconButton>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                      </>
+                    )
+                  },
+                },
+                {
+                  id: 'nextRunAt',
+                  header: '下次执行',
+                  accessor: (job) => job.nextRunAt ?? '',
+                  cellClassName: 'whitespace-nowrap text-xs',
+                  cell: (job) =>
+                    !job.enabled ? (
+                      <span className="text-slate-400">已停用</span>
+                    ) : job.nextRunAt ? (
+                      formatDateTime(job.nextRunAt)
+                    ) : (
+                      '—'
+                    ),
+                },
+                {
+                  id: 'enabled',
+                  header: '启用',
+                  accessor: (job) => job.enabled,
+                  cell: (job) => (
+                    <Switch
+                      checked={job.enabled}
+                      onChange={(checked) => handleToggle(job, checked)}
+                      label={`${job.enabled ? '停用' : '启用'}任务 ${job.name}`}
+                      disabled={pendingToggleId === job.id}
+                    />
+                  ),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (job) => {
+                    const running = job.lastStatus === 'running'
+                    return (
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={running}
+                          title={running ? '上一次执行尚未结束' : undefined}
+                          loading={runPendingId === job.id}
+                          onClick={() => handleRun(job)}
+                        >
+                          <Play className="size-3.5" />
+                          执行
+                        </Button>
+                        <IconButton label={`查看 ${job.name} 执行历史`} onClick={() => setRunsJob(job)}>
+                          <History className="size-4" />
+                        </IconButton>
+                        <IconButton label={`编辑 ${job.name}`} onClick={() => openEdit(job)}>
+                          <Pencil className="size-4" />
+                        </IconButton>
+                        <IconButton label={`删除 ${job.name}`} tone="danger" onClick={() => setDeleteTarget(job)}>
+                          <Trash2 className="size-4" />
+                        </IconButton>
+                      </div>
+                    )
+                  },
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

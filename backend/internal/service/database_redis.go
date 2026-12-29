@@ -825,9 +825,9 @@ type RedisKeyItem struct {
 type RedisCreateKeyRequest struct {
 	Key        string         `json:"key" binding:"required"`
 	Type       string         `json:"type" binding:"required"` // string|list|set|zset|hash
-	TTLSeconds *int64         `json:"ttlSeconds"`             // nil 或 ≤0 = 永久;>0 = 秒
-	Value      string         `json:"value"`                  // string 类型的值本体
-	Items      []RedisKeyItem `json:"items"`                  // list/set/zset/hash 成员
+	TTLSeconds *int64         `json:"ttlSeconds"`              // nil 或 ≤0 = 永久;>0 = 秒
+	Value      string         `json:"value"`                   // string 类型的值本体
+	Items      []RedisKeyItem `json:"items"`                   // list/set/zset/hash 成员
 }
 
 // redisCreateCheckNUL 新增 key 载荷 NUL 校验:key 名与全部成员字符串(Value/Member)

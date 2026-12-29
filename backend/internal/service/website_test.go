@@ -1,14 +1,8 @@
 package service
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
-	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +19,8 @@ var testAdminViewer = &Viewer{ID: 1, Username: "admin", Role: "admin", IsAdmin: 
 func newTestWebsiteService(t *testing.T) *WebsiteService {
 	t.Helper()
 	dir := t.TempDir()
+	// 测试隔离:默认无 nginx(不依赖宿主机是否装了系统 nginx),需要时 withFakeNginxBinary 注入
+	t.Setenv("LITEPANEL_NGINX_BIN", filepath.Join(dir, "no-nginx"))
 	db, err := OpenDB(filepath.Join(dir, "test.db"))
 	if err != nil {
 		t.Fatalf("打开测试数据库失败: %v", err)
@@ -62,25 +58,26 @@ func withFakePHPRuntimeVersion(t *testing.T, ws *WebsiteService, version string,
 	return rt
 }
 
-// withFakeCaddyDownload 注入下载地址并下发一个 tar.gz 假包(成员 caddy = body 脚本)。
-func withFakeCaddyDownload(t *testing.T, body string) {
+// withFakeNginxBinary 落盘假 nginx 二进制并经 env 注入:
+// -v 输出版本;-t 按 validateOK 成败;其余(启动 daemon off)常驻 sleep 模拟运行。
+func withFakeNginxBinary(t *testing.T, ws *WebsiteService, validateOK bool) {
 	t.Helper()
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	_ = tw.WriteHeader(&tar.Header{Name: "caddy", Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg})
-	_, _ = tw.Write([]byte(body))
-	_ = tw.Close()
-	_ = gz.Close()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(buf.Bytes())
-	}))
-	t.Cleanup(ts.Close)
-	orig := caddyResolveURLFunc
-	caddyResolveURLFunc = func(ctx context.Context, client *http.Client, arch string) (string, error) {
-		return ts.URL, nil
+	if err := os.MkdirAll(ws.nginxDir, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { caddyResolveURLFunc = orig })
+	bin := filepath.Join(ws.nginxDir, "nginx")
+	script := "#!/bin/sh\ncase \"$1\" in\n  -v) echo 'nginx version: nginx/1.24.0' >&2; exit 0;;\n  -t)\n"
+	if validateOK {
+		script += "    echo 'nginx: configuration file test is successful' >&2; exit 0;;\n"
+	} else {
+		script += "    echo 'nginx: [emerg] validation error boom' >&2; exit 1;;\n"
+	}
+	script += "esac\ntrap '' HUP\nwhile true; do sleep 1; done\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LITEPANEL_NGINX_BIN", bin)
+	t.Cleanup(func() { _ = ws.Stop() })
 }
 
 // TestMatchDNS dns-check 纯函数交集判定(不依赖网络)。
@@ -117,284 +114,23 @@ func TestMatchDNS(t *testing.T) {
 	}
 }
 
-// TestCaddyInstallTask httptest 下发假 caddy(shell 脚本,version 输出 v2.9.0),
-// 验证落盘 + chmod 0755 + version 校验日志。
-func TestCaddyInstallTask(t *testing.T) {
+// TestNginxStatusAndInstallGuard 未安装状态与已安装时拒绝重复安装。
+func TestNginxStatusAndInstallGuard(t *testing.T) {
 	ws := newTestWebsiteService(t)
-	withFakeCaddyDownload(t, "#!/bin/sh\necho v2.9.0\n")
-
-	task, err := ws.Install(nil, CaddyVariantStandard)
-	if err != nil {
-		t.Fatalf("创建安装任务失败: %v", err)
+	st := ws.Status()
+	if st.Installed || st.Running || st.HTTPPort != 80 || st.HTTPSPort != 443 {
+		t.Fatalf("未安装状态不符: %+v", st)
 	}
-	info := waitTaskStatus(t, ws.Tasks, task.ID, model.TaskStatusSuccess, model.TaskStatusFailed)
-	if info.Status != model.TaskStatusSuccess {
-		t.Fatalf("安装任务应成功: %s, err=%s", info.Status, info.Err)
+	if err := ws.Start(); err == nil {
+		t.Fatal("未安装时 Start 应报错")
 	}
-
-	// 二进制落盘且 0755
-	fileInfo, err := os.Stat(ws.binaryPath)
-	if err != nil {
-		t.Fatalf("Caddy 二进制应已落盘: %v", err)
+	withFakeNginxBinary(t, ws, true)
+	st = ws.Status()
+	if !st.Installed || !strings.Contains(st.Version, "1.24.0") {
+		t.Fatalf("已安装状态不符: %+v", st)
 	}
-	if perm := fileInfo.Mode().Perm(); perm != 0o755 {
-		t.Fatalf("权限应为 0755,实际 %o", perm)
-	}
-
-	// 任务日志含 version 校验输出
-	logData, err := os.ReadFile(ws.Tasks.LogPath(task.ID))
-	if err != nil {
-		t.Fatalf("读取任务日志失败: %v", err)
-	}
-	if !strings.Contains(string(logData), "v2.9.0") {
-		t.Fatalf("任务日志应包含 version 输出 v2.9.0:\n%s", logData)
-	}
-
-	// 重复安装 → 400
-	if _, err := ws.Install(nil, CaddyVariantStandard); err == nil {
-		t.Fatal("已安装时再次安装应返回错误")
-	} else {
-		var he *HTTPError
-		if !errors.As(err, &he) || he.Code != 400 {
-			t.Fatalf("应返回 400,实际: %v", err)
-		}
-	}
-}
-
-// TestCaddyInstallTaskBadBinary version 校验失败 → 任务 failed。
-func TestCaddyInstallTaskBadBinary(t *testing.T) {
-	ws := newTestWebsiteService(t)
-	withFakeCaddyDownload(t, "#!/bin/sh\nexit 3\n")
-
-	task, err := ws.Install(nil, CaddyVariantStandard)
-	if err != nil {
-		t.Fatalf("创建安装任务失败: %v", err)
-	}
-	info := waitTaskStatus(t, ws.Tasks, task.ID, model.TaskStatusSuccess, model.TaskStatusFailed)
-	if info.Status != model.TaskStatusFailed {
-		t.Fatalf("version 校验失败的任务应为 failed: %s", info.Status)
-	}
-	if !strings.Contains(info.Err, "版本校验失败") {
-		t.Fatalf("错误信息应含版本校验失败: %q", info.Err)
-	}
-}
-
-// ---------- Caddy 安装变体(standard / waf)----------
-
-// fakeWafCaddyOKScript 假 WAF Caddy:list-modules 输出含 http.handlers.waf(插件在内),version 输出版本。
-const fakeWafCaddyOKScript = "#!/bin/sh\ncase \"$1\" in\n  version) echo \"v2.11.7 h1:fake\";;\n  list-modules) echo \"http.handlers.waf\";;\nesac\nexit 0\n"
-
-// fakeWafCaddyBadScript 产物异常假包:list-modules 输出不含 http.handlers.waf。
-const fakeWafCaddyBadScript = "#!/bin/sh\ncase \"$1\" in\n  version) echo \"v2.11.7 h1:fake\";;\n  list-modules) echo \"http.handlers.reverse_proxy\";;\nesac\nexit 0\n"
-
-// withFakeWafCaddyDownload 注入 WAF 下载地址并经 httptest 下发裸二进制假包(body 为可执行脚本)。
-func withFakeWafCaddyDownload(t *testing.T, body string) {
-	t.Helper()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(body))
-	}))
-	t.Cleanup(ts.Close)
-	orig := caddyWafResolveURLFunc
-	caddyWafResolveURLFunc = func(ctx context.Context, client *http.Client, arch string) (string, error) {
-		return ts.URL, nil
-	}
-	t.Cleanup(func() { caddyWafResolveURLFunc = orig })
-}
-
-// caddyVariantSettingValue 读 Setting caddy_variant 当前值(不存在返回 "")。
-func caddyVariantSettingValue(t *testing.T, ws *WebsiteService) string {
-	t.Helper()
-	var setting model.Setting
-	if err := ws.DB.Where("key = ?", caddyVariantSetting).First(&setting).Error; err != nil {
-		return ""
-	}
-	return setting.Value
-}
-
-// TestCaddyInstallInvalidVariant 非法 variant → 400,且不创建任务。
-func TestCaddyInstallInvalidVariant(t *testing.T) {
-	ws := newTestWebsiteService(t)
-	if _, err := ws.Install(nil, "bogus"); err == nil {
-		t.Fatal("非法 variant 应返回错误")
-	} else {
-		var he *HTTPError
-		if !errors.As(err, &he) || he.Code != 400 {
-			t.Fatalf("应返回 400,实际: %v", err)
-		}
-	}
-	var count int64
-	ws.DB.Model(&model.Task{}).Count(&count)
-	if count != 0 {
-		t.Fatalf("非法 variant 不应创建任务,实际 %d 个", count)
-	}
-}
-
-// TestCaddyInstallStandardVariant standard(缺省)安装:行为与历史一致,成功后记录
-// Setting caddy_variant=standard,Status 输出 variant,日志注明「官方原版」。
-func TestCaddyInstallStandardVariant(t *testing.T) {
-	ws := newTestWebsiteService(t)
-	withFakeCaddyDownload(t, "#!/bin/sh\necho v2.9.0\n")
-
-	task, err := ws.Install(nil, CaddyVariantStandard)
-	if err != nil {
-		t.Fatalf("创建安装任务失败: %v", err)
-	}
-	if info := waitTaskStatus(t, ws.Tasks, task.ID, model.TaskStatusSuccess, model.TaskStatusFailed); info.Status != model.TaskStatusSuccess {
-		t.Fatalf("standard 安装任务应成功: %s, err=%s", info.Status, info.Err)
-	}
-	if v := caddyVariantSettingValue(t, ws); v != CaddyVariantStandard {
-		t.Fatalf("caddy_variant 应为 standard,实际 %q", v)
-	}
-	if st := ws.Status(); !st.Installed || st.Variant != CaddyVariantStandard {
-		t.Fatalf("Status 应 installed=true variant=standard,实际 %+v", st)
-	}
-	logData, err := os.ReadFile(ws.Tasks.LogPath(task.ID))
-	if err != nil {
-		t.Fatalf("读取任务日志失败: %v", err)
-	}
-	if !strings.Contains(string(logData), "官方原版") {
-		t.Fatalf("任务日志应注明官方原版:\n%s", logData)
-	}
-}
-
-// TestCaddyInstallWafVariant waf 安装(裸二进制):落位 0755、Setting caddy_variant=waf、
-// Status 输出 variant、日志注明 WAF 增强版、目录无残留临时文件。
-func TestCaddyInstallWafVariant(t *testing.T) {
-	ws := newTestWebsiteService(t)
-	withFakeWafCaddyDownload(t, fakeWafCaddyOKScript)
-
-	task, err := ws.Install(nil, CaddyVariantWaf)
-	if err != nil {
-		t.Fatalf("创建安装任务失败: %v", err)
-	}
-	if info := waitTaskStatus(t, ws.Tasks, task.ID, model.TaskStatusSuccess, model.TaskStatusFailed); info.Status != model.TaskStatusSuccess {
-		t.Fatalf("waf 安装任务应成功: %s, err=%s", info.Status, info.Err)
-	}
-
-	fileInfo, err := os.Stat(ws.binaryPath)
-	if err != nil {
-		t.Fatalf("Caddy 二进制应已落盘: %v", err)
-	}
-	if perm := fileInfo.Mode().Perm(); perm != 0o755 {
-		t.Fatalf("权限应为 0755,实际 %o", perm)
-	}
-	// 落位的即裸二进制本身(非 tar.gz 解包),内容与下载脚本一致
-	data, err := os.ReadFile(ws.binaryPath)
-	if err != nil || !strings.Contains(string(data), "http.handlers.waf") {
-		t.Fatalf("落位二进制应为下载的 WAF 脚本本体: %v", err)
-	}
-	if v := caddyVariantSettingValue(t, ws); v != CaddyVariantWaf {
-		t.Fatalf("caddy_variant 应为 waf,实际 %q", v)
-	}
-	if st := ws.Status(); !st.Installed || st.Variant != CaddyVariantWaf {
-		t.Fatalf("Status 应 installed=true variant=waf,实际 %+v", st)
-	}
-	logData, err := os.ReadFile(ws.Tasks.LogPath(task.ID))
-	if err != nil {
-		t.Fatalf("读取任务日志失败: %v", err)
-	}
-	if !strings.Contains(string(logData), "WAF 增强版") {
-		t.Fatalf("任务日志应注明 WAF 增强版:\n%s", logData)
-	}
-	// 目录内不应残留下载临时文件
-	entries, _ := os.ReadDir(ws.caddyDir)
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".caddy-download-") {
-			t.Fatalf("不应残留下载临时文件: %s", e.Name())
-		}
-	}
-}
-
-// TestCaddyInstallWafBadArtifact 产物异常(list-modules 无 http.handlers.waf):
-// 任务失败、未落位、未写 Setting。
-func TestCaddyInstallWafBadArtifact(t *testing.T) {
-	ws := newTestWebsiteService(t)
-	withFakeWafCaddyDownload(t, fakeWafCaddyBadScript)
-
-	task, err := ws.Install(nil, CaddyVariantWaf)
-	if err != nil {
-		t.Fatalf("创建安装任务失败: %v", err)
-	}
-	info := waitTaskStatus(t, ws.Tasks, task.ID, model.TaskStatusSuccess, model.TaskStatusFailed)
-	if info.Status != model.TaskStatusFailed {
-		t.Fatalf("产物异常的任务应为 failed: %s", info.Status)
-	}
-	if !strings.Contains(info.Err, "产物校验失败") {
-		t.Fatalf("错误信息应提示产物校验失败: %q", info.Err)
-	}
-	if _, statErr := os.Stat(ws.binaryPath); !os.IsNotExist(statErr) {
-		t.Fatal("产物异常时不应落位二进制")
-	}
-	if v := caddyVariantSettingValue(t, ws); v != "" {
-		t.Fatalf("产物异常时不应写 caddy_variant,实际 %q", v)
-	}
-}
-
-// TestCaddyInstallWafBadArtifactKeepsExistingBinary 产物异常不覆盖已有二进制:
-// 直接跑任务体(绕过 Install 的已安装检查),失败后存量哨兵文件原样保留、Setting 不写。
-func TestCaddyInstallWafBadArtifactKeepsExistingBinary(t *testing.T) {
-	ws := newTestWebsiteService(t)
-	withFakeWafCaddyDownload(t, fakeWafCaddyBadScript)
-	if err := os.MkdirAll(ws.caddyDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(ws.binaryPath, []byte("#!/bin/sh\necho legacy\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	task, err := ws.Tasks.CreateFor(nil, model.TaskTypeComponentInstall, "安装 Caddy", "component", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
-		return ws.install(ctx, log, task.ID, CaddyVariantWaf)
-	})
-	info := waitTaskStatus(t, ws.Tasks, task.ID, model.TaskStatusSuccess, model.TaskStatusFailed)
-	if info.Status != model.TaskStatusFailed {
-		t.Fatalf("产物异常任务应为 failed: %s", info.Status)
-	}
-	data, err := os.ReadFile(ws.binaryPath)
-	if err != nil || string(data) != "#!/bin/sh\necho legacy\n" {
-		t.Fatalf("存量二进制不应被覆盖: %v %q", err, data)
-	}
-	if v := caddyVariantSettingValue(t, ws); v != "" {
-		t.Fatalf("产物异常时不应写 caddy_variant,实际 %q", v)
-	}
-}
-
-// TestCaddyInstallWafURLEnvOverride env LITEPANEL_CADDY_WAF_URL 覆盖整串 URL:
-// 未注入解析函数时默认实现读取 env;env 缺省时回冻结 dist 地址。
-func TestCaddyInstallWafURLEnvOverride(t *testing.T) {
-	ws := newTestWebsiteService(t)
-	orig := caddyWafResolveURLFunc
-	t.Cleanup(func() { caddyWafResolveURLFunc = orig })
-
-	// env 缺省 → 冻结 dist 地址
-	t.Setenv("LITEPANEL_CADDY_WAF_URL", "")
-	u, err := caddyWafResolveURLFunc(context.Background(), nil, "amd64")
-	if err != nil || u != caddyWafDistURL {
-		t.Fatalf("env 缺省应回冻结地址,实际 %q err=%v", u, err)
-	}
-
-	// env 覆盖 → 整串替换,安装走该地址并成功
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(fakeWafCaddyOKScript))
-	}))
-	defer ts.Close()
-	t.Setenv("LITEPANEL_CADDY_WAF_URL", ts.URL)
-	u, err = caddyWafResolveURLFunc(context.Background(), nil, "amd64")
-	if err != nil || u != ts.URL {
-		t.Fatalf("env 应覆盖下载地址,实际 %q err=%v", u, err)
-	}
-	task, err := ws.Install(nil, CaddyVariantWaf)
-	if err != nil {
-		t.Fatalf("创建安装任务失败: %v", err)
-	}
-	if info := waitTaskStatus(t, ws.Tasks, task.ID, model.TaskStatusSuccess, model.TaskStatusFailed); info.Status != model.TaskStatusSuccess {
-		t.Fatalf("env 覆盖地址的安装任务应成功: %s, err=%s", info.Status, info.Err)
-	}
-	if v := caddyVariantSettingValue(t, ws); v != CaddyVariantWaf {
-		t.Fatalf("caddy_variant 应为 waf,实际 %q", v)
+	if _, err := ws.Install(nil); err == nil {
+		t.Fatal("已安装时 Install 应拒绝")
 	}
 }
 
@@ -434,15 +170,15 @@ func TestResolveUpstream(t *testing.T) {
 	}
 }
 
-// TestWriteCaddyfileAtomic v2 布局落盘:主文件只剩 import 行,站点块落在 sites/site-<ID>.conf;
+// TestWriteNginxConfAtomic 布局落盘:主配置含 include sites/*.conf,站点块落在 sites/site-<ID>.conf;
 // 写入后目录内不残留临时文件。
-func TestWriteCaddyfileAtomic(t *testing.T) {
+func TestWriteNginxConfAtomic(t *testing.T) {
 	ws := newTestWebsiteService(t)
 	site := &model.Site{
 		Domains:   []string{"example.com"},
 		Type:      model.SiteTypeProxy,
 		Upstream:  "127.0.0.1:8080",
-		HTTPSMode: model.SiteHTTPSModeAuto,
+		HTTPSMode: model.SiteHTTPSModeHTTP,
 		Enabled:   true,
 	}
 	if _, err := ws.CreateSite(nil, site); err != nil {
@@ -450,33 +186,23 @@ func TestWriteCaddyfileAtomic(t *testing.T) {
 	}
 	data, err := os.ReadFile(ws.configPath)
 	if err != nil {
-		t.Fatalf("Caddyfile 应已落盘: %v", err)
+		t.Fatalf("nginx.conf 应已落盘: %v", err)
 	}
-	if want := "import sites/*.conf\n"; string(data) != want {
-		t.Fatalf("主 Caddyfile 内容不符:\n--- got ---\n%s\n--- want ---\n%s", data, want)
+	if !strings.Contains(string(data), "include "+filepath.Join(ws.sitesDir, "*.conf")+";") {
+		t.Fatalf("主配置应 include 站点目录:\n%s", data)
 	}
 	confData, err := os.ReadFile(ws.siteConfPath(site.ID))
 	if err != nil {
 		t.Fatalf("站点 conf 应已落盘: %v", err)
 	}
-	want := "example.com {\n" +
-		"\tencode gzip\n" +
-		"\tlog {\n" +
-		"\t\toutput file " + filepath.Join(ws.siteLogDir, "site-1.log") + " {\n" +
-		"\t\t\troll_size 10mb\n" +
-		"\t\t\troll_keep 3\n" +
-		"\t\t}\n" +
-		"\t\tformat json\n" +
-		"\t}\n" +
-		"\treverse_proxy 127.0.0.1:8080\n" +
-		"}\n"
-	if string(confData) != want {
-		t.Fatalf("站点 conf 内容不符:\n%s", confData)
+	for _, want := range []string{"server {", "listen 80;", "server_name example.com;", "proxy_pass http://127.0.0.1:8080;"} {
+		if !strings.Contains(string(confData), want) {
+			t.Fatalf("站点 conf 应含 %q:\n%s", want, confData)
+		}
 	}
-	// 目录内不应残留临时文件
-	entries, _ := os.ReadDir(ws.caddyDir)
+	entries, _ := os.ReadDir(ws.nginxDir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".Caddyfile-") || strings.HasPrefix(e.Name(), ".site-") {
+		if strings.HasPrefix(e.Name(), ".nginx.conf-") || strings.HasPrefix(e.Name(), ".site-") {
 			t.Fatalf("残留临时文件: %s", e.Name())
 		}
 	}
@@ -751,7 +477,7 @@ func TestOpenDBBackfillSiteType(t *testing.T) {
 	sqlDB3.Close()
 }
 
-// TestCreateSitePHP php 站点:未装 400;已装(fake 二进制)创建成功、mode=static、root 自动、占位 index.php(PHP 代码)、Caddyfile 含 php_fastcgi。
+// TestCreateSitePHP php 站点:未装 400;已装(fake 二进制)创建成功、mode=static、root 自动、占位 index.php(PHP 代码)、站点 conf 含 fastcgi_pass。
 func TestCreateSitePHP(t *testing.T) {
 	ws := newTestWebsiteService(t)
 	phpSite := func(domain string) *model.Site {
@@ -791,7 +517,7 @@ func TestCreateSitePHP(t *testing.T) {
 		t.Fatalf("php 站点不应生成 index.html")
 	}
 
-	// v2 布局:php_fastcgi 输出在站点 conf(<DataDir>/caddy/sites/site-<ID>.conf),主 Caddyfile 只剩 import 行
+	// fastcgi_pass 输出在站点 conf(<DataDir>/nginx/sites/site-<ID>.conf)
 	// v0.16:地址为按站点版本解析的 unix socket;phpVersion 缺省回填默认 minor(8.4)
 	if site.PHPVersion != "8.4" {
 		t.Fatalf("php 站点应回填默认 minor 8.4: %+v", site)
@@ -804,8 +530,8 @@ func TestCreateSitePHP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取站点 conf 失败: %v", err)
 	}
-	if !strings.Contains(string(siteConf), "php_fastcgi "+wantAddr) {
-		t.Fatalf("站点 conf 应含 php_fastcgi %s:\n%s", wantAddr, siteConf)
+	if !strings.Contains(string(siteConf), "fastcgi_pass unix:"+strings.TrimPrefix(wantAddr, "unix/")+";") {
+		t.Fatalf("站点 conf 应含 fastcgi_pass unix socket:\n%s", siteConf)
 	}
 
 	// php 站点 enable 后 php-fpm 应被拉起过(fake 二进制立即退出,这里只验证不报错、不阻断)
@@ -816,7 +542,7 @@ func TestCreateSitePHP(t *testing.T) {
 }
 
 // TestSitePHPVersionSwitch phpVersion 校验与切换(v0.16):
-// 非法版本 400;非 php 站点携带 → 400;切换后 conf 的 php_fastcgi 地址随之变化。
+// 非法版本 400;非 php 站点携带 → 400;切换后 conf 的 fastcgi_pass 地址随之变化。
 func TestSitePHPVersionSwitch(t *testing.T) {
 	ws := newTestWebsiteService(t)
 	t.Cleanup(ws.PHPFPM.StopAll)
@@ -854,7 +580,7 @@ func TestSitePHPVersionSwitch(t *testing.T) {
 		t.Fatalf("校验失败不应落库: %+v", stored)
 	}
 
-	// 切换到 8.2 → conf 重生成,php_fastcgi 指向 8.2 socket
+	// 切换到 8.2 → conf 重生成,fastcgi_pass 指向 8.2 socket
 	v82 := "8.2"
 	updated, err := ws.UpdateSite(site, SiteUpdate{PHPVersion: &v82})
 	if err != nil {
@@ -1142,7 +868,7 @@ func TestRootView(t *testing.T) {
 	}
 }
 
-// TestSiteLogArchives 归档 glob 必须命中 caddy 实际命名(<基础名>-<时间戳>[-size].log.gz),
+// TestSiteLogArchives 归档 glob 按 <基础名>- 前缀命中,
 // 且不误伤相邻站点(如 site-2)与当前日志文件本身。
 func TestSiteLogArchives(t *testing.T) {
 	dir := t.TempDir()

@@ -25,6 +25,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	dir := t.TempDir()
+	t.Setenv("LITEPANEL_NGINX_BIN", filepath.Join(dir, "no-nginx"))
 	cfg := &config.Config{Port: "8899", DataDir: dir}
 	db, err := service.OpenDB(filepath.Join(dir, "litepanel.db"))
 	if err != nil {
@@ -43,6 +44,7 @@ func newEnv(t *testing.T) *env {
 func newEnvNoAuth(t *testing.T) *env {
 	t.Helper()
 	dir := t.TempDir()
+	t.Setenv("LITEPANEL_NGINX_BIN", filepath.Join(dir, "no-nginx"))
 	cfg := &config.Config{Port: "8899", DataDir: dir}
 	db, err := service.OpenDB(filepath.Join(dir, "litepanel.db"))
 	if err != nil {

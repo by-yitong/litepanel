@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/theme.dart'; // 固定深色表面:日志查看器恒深底,保留 AppColors 直取
 
-/// 日志查看页(后续卡用于应用/任务/Caddy 等日志):
+/// 日志查看页(后续卡用于应用/任务/Nginx 等日志):
 /// 等宽字体 + tabular,只增 ListBody,自动滚底,顶部复制按钮。
 class LogViewPage extends StatefulWidget {
   const LogViewPage({

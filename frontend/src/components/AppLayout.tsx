@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive, DropdownMenu } from 'radix-ui'
 import { ChevronDown, LogOut, Menu, Moon, Sun } from 'lucide-react'
 import { Suspense, useCallback, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, clearToken } from '../api/client'
 import { useMe } from '../hooks/useMe'
 import { cn } from '../lib/format'
@@ -60,6 +60,7 @@ function SidebarNavLink({
 
 export function AppLayout() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { me, isAdmin } = useMe()
   const { theme, toggle } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
@@ -240,7 +241,9 @@ export function AppLayout() {
               </div>
             }
           >
-            <Outlet />
+            <div key={location.pathname} className="lp-page-in">
+              <Outlet />
+            </div>
           </Suspense>
         </main>
       </div>

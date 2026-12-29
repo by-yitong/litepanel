@@ -13,6 +13,7 @@ import { api, qk } from '../../api/client'
 import type { PhpExtensionInfo } from '../../api/types'
 import { useTaskLog } from '../../components/tasks/TaskLogContext'
 import { Button, IconButton } from '../../components/ui/Button'
+import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { FormError, TextField } from '../../components/ui/Field'
@@ -188,54 +189,74 @@ function StaticCatalogTable({ modules }: { modules: string[] }) {
   return (
     <>
       <div className="overflow-x-auto rounded-lg border border-hairline">
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="border-b border-hairline bg-raised text-slate-500">
-              <th className="px-3 py-2 font-medium">名称</th>
-              <th className="px-3 py-2 font-medium">类型</th>
-              <th className="px-3 py-2 font-medium">说明</th>
-              <th className="px-3 py-2 text-center font-medium">状态</th>
-              <th className="px-3 py-2 text-right font-medium">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {CATALOG.map((entry) => {
-              const has = entry.matches.some((m) => builtIn.has(m))
-              return (
-                <tr key={entry.name} className="border-b border-hairline last:border-b-0">
-                  <td className="px-3 py-2 font-mono text-slate-900">{entry.name}</td>
-                  <td className="px-3 py-2 text-slate-600">{entry.type}</td>
-                  <td className="px-3 py-2 text-slate-500">{entry.desc}</td>
-                  <td className="px-3 py-2 text-center">
-                    {has ? (
-                      <span className="inline-flex items-center gap-1 font-medium text-emerald-600" title="已在此 PHP 构建内">
-                        <Check className="size-3.5" aria-hidden />
-                        已内置
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-slate-400" title="未包含在此 PHP 构建内">
-                        <X className="size-3.5" aria-hidden />
-                        未内置
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {has ? (
-                      <span className="text-slate-400">已内置</span>
-                    ) : (
-                      <span
-                        className="cursor-not-allowed text-slate-400"
-                        title="静态编译 PHP 不支持运行时安装扩展"
-                      >
-                        不支持
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <DataTable
+          data={[...CATALOG]}
+          rowKey={(entry) => entry.name}
+          className="w-full text-left text-xs"
+          rowClassName="border-b border-hairline last:border-b-0"
+          columns={[
+            {
+              id: 'name',
+              header: '名称',
+              accessor: (entry) => entry.name,
+              headerClassName: 'px-3 py-2 font-medium',
+              cellClassName: 'px-3 py-2 font-mono text-slate-900',
+              cell: (entry) => entry.name,
+            },
+            {
+              id: 'type',
+              header: '类型',
+              accessor: (entry) => entry.type,
+              headerClassName: 'px-3 py-2 font-medium',
+              cellClassName: 'px-3 py-2 text-slate-600',
+              cell: (entry) => entry.type,
+            },
+            {
+              id: 'desc',
+              header: '说明',
+              accessor: (entry) => entry.desc,
+              headerClassName: 'px-3 py-2 font-medium',
+              cellClassName: 'px-3 py-2 text-slate-500',
+              cell: (entry) => entry.desc,
+            },
+            {
+              id: 'status',
+              header: '状态',
+              accessor: (entry) => Number(entry.matches.some((m) => builtIn.has(m))),
+              headerClassName: 'px-3 py-2 text-center font-medium',
+              cellClassName: 'px-3 py-2 text-center',
+              cell: (entry) =>
+                entry.matches.some((m) => builtIn.has(m)) ? (
+                  <span className="inline-flex items-center gap-1 font-medium text-blue-600" title="已在此 PHP 构建内">
+                    <Check className="size-3.5" aria-hidden />
+                    已内置
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-slate-400" title="未包含在此 PHP 构建内">
+                    <X className="size-3.5" aria-hidden />
+                    未内置
+                  </span>
+                ),
+            },
+            {
+              id: 'actions',
+              header: '操作',
+              headerClassName: 'px-3 py-2 text-right font-medium',
+              cellClassName: 'px-3 py-2 text-right',
+              cell: (entry) =>
+                entry.matches.some((m) => builtIn.has(m)) ? (
+                  <span className="text-slate-400">已内置</span>
+                ) : (
+                  <span
+                    className="cursor-not-allowed text-slate-400"
+                    title="静态编译 PHP 不支持运行时安装扩展"
+                  >
+                    不支持
+                  </span>
+                ),
+            },
+          ]}
+        />
       </div>
       <div className="rounded-lg border border-hairline p-4">
         <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-500">
@@ -299,77 +320,100 @@ function SourceCatalogTable({
             有扩展任务进行中,操作暂不可用…
           </p>
         ) : null}
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="border-b border-hairline bg-raised text-slate-500">
-              <th className="px-3 py-2 font-medium">名称</th>
-              <th className="px-3 py-2 font-medium">类型</th>
-              <th className="px-3 py-2 font-medium">说明</th>
-              <th className="px-3 py-2 text-center font-medium">状态</th>
-              <th className="px-3 py-2 text-right font-medium">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {extensions.map((ext) => (
-              <tr key={ext.name} className="border-b border-hairline last:border-b-0">
-                <td className="px-3 py-2 font-mono text-slate-900">{ext.name}</td>
-                <td className="px-3 py-2 text-slate-600">{ext.type || '—'}</td>
-                <td className="px-3 py-2 text-slate-500">{ext.desc || '—'}</td>
-                <td className="px-3 py-2 text-center">
-                  {ext.installed ? (
-                    <span className="inline-flex items-center gap-1 font-medium text-emerald-600" title="已安装,可卸载">
-                      <Check className="size-3.5" aria-hidden />
-                      已安装
-                    </span>
-                  ) : ext.supported ? (
-                    <span className="inline-flex items-center gap-1 text-slate-400" title="未安装,可在线安装">
-                      <Circle className="size-3.5" aria-hidden />
-                      未安装
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-slate-400" title="当前 PHP 版本不支持此扩展">
-                      <X className="size-3.5" aria-hidden />
-                      不支持此版本
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right">
-                  {ext.installed ? (
-                    <button
-                      type="button"
-                      title="创建卸载任务,进度在任务日志实时查看"
-                      disabled={busy || mutating}
-                      onClick={() => uninstallMutation.mutate(ext.name)}
-                      className={cn(ACTION_BUTTON_BASE, 'text-danger-ink hover:text-red-500')}
-                    >
-                      {uninstallMutation.isPending && uninstallMutation.variables === ext.name ? (
-                        <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
-                      ) : null}
-                      卸载
-                    </button>
-                  ) : ext.supported ? (
-                    <button
-                      type="button"
-                      title="创建编译安装任务,耗时数分钟,进度在任务日志实时查看"
-                      disabled={busy || mutating}
-                      onClick={() => installMutation.mutate(ext.name)}
-                      className={cn(ACTION_BUTTON_BASE, 'text-blue-600 hover:text-blue-700')}
-                    >
-                      {installMutation.isPending && installMutation.variables === ext.name ? (
-                        <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
-                      ) : null}
-                      安装
-                    </button>
-                  ) : (
-                    <span className="text-slate-400" title="当前 PHP 版本不支持此扩展">
-                      —
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          data={extensions}
+          rowKey={(ext) => ext.name}
+          className="w-full text-left text-xs"
+          rowClassName="border-b border-hairline last:border-b-0"
+          columns={[
+            {
+              id: 'name',
+              header: '名称',
+              accessor: (ext) => ext.name,
+              headerClassName: 'px-3 py-2 font-medium',
+              cellClassName: 'px-3 py-2 font-mono text-slate-900',
+              cell: (ext) => ext.name,
+            },
+            {
+              id: 'type',
+              header: '类型',
+              accessor: (ext) => ext.type,
+              headerClassName: 'px-3 py-2 font-medium',
+              cellClassName: 'px-3 py-2 text-slate-600',
+              cell: (ext) => ext.type || '—',
+            },
+            {
+              id: 'desc',
+              header: '说明',
+              accessor: (ext) => ext.desc,
+              headerClassName: 'px-3 py-2 font-medium',
+              cellClassName: 'px-3 py-2 text-slate-500',
+              cell: (ext) => ext.desc || '—',
+            },
+            {
+              id: 'status',
+              header: '状态',
+              accessor: (ext) => (ext.installed ? 2 : ext.supported ? 1 : 0),
+              headerClassName: 'px-3 py-2 text-center font-medium',
+              cellClassName: 'px-3 py-2 text-center',
+              cell: (ext) =>
+                ext.installed ? (
+                  <span className="inline-flex items-center gap-1 font-medium text-blue-600" title="已安装,可卸载">
+                    <Check className="size-3.5" aria-hidden />
+                    已安装
+                  </span>
+                ) : ext.supported ? (
+                  <span className="inline-flex items-center gap-1 text-slate-400" title="未安装,可在线安装">
+                    <Circle className="size-3.5" aria-hidden />
+                    未安装
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-slate-400" title="当前 PHP 版本不支持此扩展">
+                    <X className="size-3.5" aria-hidden />
+                    不支持此版本
+                  </span>
+                ),
+            },
+            {
+              id: 'actions',
+              header: '操作',
+              headerClassName: 'px-3 py-2 text-right font-medium',
+              cellClassName: 'px-3 py-2 text-right',
+              cell: (ext) =>
+                ext.installed ? (
+                  <button
+                    type="button"
+                    title="创建卸载任务,进度在任务日志实时查看"
+                    disabled={busy || mutating}
+                    onClick={() => uninstallMutation.mutate(ext.name)}
+                    className={cn(ACTION_BUTTON_BASE, 'text-danger-ink hover:text-red-500')}
+                  >
+                    {uninstallMutation.isPending && uninstallMutation.variables === ext.name ? (
+                      <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+                    ) : null}
+                    卸载
+                  </button>
+                ) : ext.supported ? (
+                  <button
+                    type="button"
+                    title="创建编译安装任务,耗时数分钟,进度在任务日志实时查看"
+                    disabled={busy || mutating}
+                    onClick={() => installMutation.mutate(ext.name)}
+                    className={cn(ACTION_BUTTON_BASE, 'text-blue-600 hover:text-blue-700')}
+                  >
+                    {installMutation.isPending && installMutation.variables === ext.name ? (
+                      <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+                    ) : null}
+                    安装
+                  </button>
+                ) : (
+                  <span className="text-slate-400" title="当前 PHP 版本不支持此扩展">
+                    —
+                  </span>
+                ),
+            },
+          ]}
+        />
       </div>
       <div className="rounded-lg border border-hairline p-4">
         <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-500">
@@ -484,27 +528,38 @@ function InstalledTable({ modules }: { modules: string[] }) {
 
   return (
     <div className="overflow-x-auto rounded-lg border border-hairline">
-      <table className="w-full text-left text-xs">
-        <thead>
-          <tr className="border-b border-hairline bg-raised text-slate-500">
-            <th className="px-3 py-2 font-medium">名称</th>
-            <th className="px-3 py-2 font-medium">类型</th>
-            <th className="px-3 py-2 font-medium">说明</th>
-          </tr>
-        </thead>
-        <tbody>
-          {modules.map((name) => {
-            const entry = catalogEntryOf(name)
-            return (
-              <tr key={name} className="border-b border-hairline last:border-b-0">
-                <td className="px-3 py-2 font-mono text-slate-900">{name}</td>
-                <td className="px-3 py-2 text-slate-600">{entry?.type ?? '其他'}</td>
-                <td className="px-3 py-2 text-slate-500">{entry?.desc ?? '—'}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+      <DataTable
+        data={modules}
+        rowKey={(name) => name}
+        className="w-full text-left text-xs"
+        rowClassName="border-b border-hairline last:border-b-0"
+        columns={[
+          {
+            id: 'name',
+            header: '名称',
+            accessor: (name) => name,
+            headerClassName: 'px-3 py-2 font-medium',
+            cellClassName: 'px-3 py-2 font-mono text-slate-900',
+            cell: (name) => name,
+          },
+          {
+            id: 'type',
+            header: '类型',
+            accessor: (name) => catalogEntryOf(name)?.type ?? '其他',
+            headerClassName: 'px-3 py-2 font-medium',
+            cellClassName: 'px-3 py-2 text-slate-600',
+            cell: (name) => catalogEntryOf(name)?.type ?? '其他',
+          },
+          {
+            id: 'desc',
+            header: '说明',
+            accessor: (name) => catalogEntryOf(name)?.desc ?? '—',
+            headerClassName: 'px-3 py-2 font-medium',
+            cellClassName: 'px-3 py-2 text-slate-500',
+            cell: (name) => catalogEntryOf(name)?.desc ?? '—',
+          },
+        ]}
+      />
     </div>
   )
 }

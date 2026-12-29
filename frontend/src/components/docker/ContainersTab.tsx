@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Container, ExternalLink, Play, Plus, RotateCw, ScrollText, Share2, Square, Trash2 } from 'lucide-react'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { ContainerInfo, ContainerOperation } from '../../api/types'
 import { sharesApi, sharesQk, type MyShare } from '../../api/shares'
@@ -9,6 +9,7 @@ import { Badge } from '../ui/Badge'
 import { Button, IconButton, IconLink } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { Drawer } from '../ui/Drawer'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
@@ -41,147 +42,6 @@ function hostPortsFromDocker(ports: string): number[] {
 
 /** 被共享但 mine 未命中(加载失败等)时的兜底:最保守仅查看 */
 const VIEW_ONLY_PERMS = ['view']
-
-interface ContainerRowProps {
-  container: ContainerInfo
-  /** 该容器进行中的操作(null = 空闲) */
-  busyOp: ContainerOperation | null
-  /** 被共享行(v0.7):显示共享徽章与属主,按权限门槛显示操作 */
-  shared: boolean
-  /** 被共享权限(null = 非共享行,全量操作) */
-  sharedPerms: string[] | null
-  /** 属主/管理员且非被共享行 → 可发起共享 */
-  canShare: boolean
-  onOperation: (container: ContainerInfo, operation: ContainerOperation) => void
-  onLogs: (container: ContainerInfo) => void
-  onShare: (container: ContainerInfo) => void
-}
-
-/** 容器行:memo 化,props 为原始值/稳定回调,启停 pending 状态变化不带动无关行重渲染 */
-const ContainerRow = memo(function ContainerRow({
-  container,
-  busyOp,
-  shared,
-  sharedPerms,
-  canShare,
-  onOperation,
-  onLogs,
-  onShare,
-}: ContainerRowProps) {
-  const state = containerStateMeta(container.state)
-  const running = container.state.toLowerCase() === 'running'
-  const canManage = sharedPerms === null || sharedPerms.includes('manage')
-  const canDelete = sharedPerms === null || sharedPerms.includes('delete')
-  const sharedTitle =
-    sharedPerms != null
-      ? `共享权限:${sharedPerms.map((p) => sharePermMeta(p).label).join('、')}`
-      : undefined
-
-  return (
-    <tr>
-      <td className="font-mono text-xs text-slate-500">{shortContainerId(container.id)}</td>
-      <td className="max-w-44">
-        <span className="block truncate font-medium text-slate-900" title={container.name}>
-          {container.name}
-        </span>
-        {shared ? (
-          <span className="mt-0.5 flex items-center gap-1.5">
-            <span title={sharedTitle}>
-              <Badge tone="cyan">共享</Badge>
-            </span>
-            {container.owner ? <span className="truncate text-xs text-slate-400">{container.owner}</span> : null}
-          </span>
-        ) : null}
-      </td>
-      <td className="max-w-44 truncate font-mono text-xs" title={container.image}>
-        {container.image}
-      </td>
-      <td>
-        <Badge tone={state.tone}>{state.label}</Badge>
-        {container.status && container.status !== container.state ? (
-          <p className="mt-1 text-[11px] text-slate-400">{container.status}</p>
-        ) : null}
-      </td>
-      <td className="max-w-52">
-        {container.ports ? (
-          <div className="flex min-w-0 items-center gap-0.5" title={container.ports}>
-            <span className="min-w-0 truncate font-mono text-xs">{container.ports}</span>
-            {hostPortsFromDocker(container.ports).map((port) => (
-              <IconLink
-                key={port}
-                label={`访问端口 ${port}`}
-                href={`http://${window.location.hostname}:${port}`}
-              >
-                <ExternalLink className="size-3.5" />
-              </IconLink>
-            ))}
-          </div>
-        ) : (
-          <span className="text-xs text-slate-400">—</span>
-        )}
-      </td>
-      <td className="whitespace-nowrap text-xs">{formatDateTime(container.createdAt)}</td>
-      <td>
-        <div className="flex justify-end gap-1">
-          {canShare ? (
-            <IconButton label={`共享容器 ${container.name}`} onClick={() => onShare(container)}>
-              <Share2 className="size-3.5" />
-            </IconButton>
-          ) : null}
-          {canManage ? (
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={running}
-                loading={busyOp === 'start'}
-                onClick={() => onOperation(container, 'start')}
-              >
-                <Play className="size-3.5" />
-                启动
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!running}
-                loading={busyOp === 'stop'}
-                onClick={() => onOperation(container, 'stop')}
-              >
-                <Square className="size-3.5" />
-                停止
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!running}
-                loading={busyOp === 'restart'}
-                onClick={() => onOperation(container, 'restart')}
-              >
-                <RotateCw className="size-3.5" />
-                重启
-              </Button>
-            </>
-          ) : null}
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => onLogs(container)}
-            aria-label={`查看 ${container.name} 日志`}
-          >
-            <ScrollText className="size-3.5" />
-            日志
-          </Button>
-          {canDelete ? (
-            <Button size="sm" variant="danger" onClick={() => onOperation(container, 'remove')}>
-              <Trash2 className="size-3.5" />
-              删除
-            </Button>
-          ) : null}
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 export function ContainersTab() {
   const queryClient = useQueryClient()
@@ -274,42 +134,182 @@ export function ContainersTab() {
           <EmptyState icon={Container} title="暂无容器" description="通过应用页创建 Docker 应用后,容器会出现在这里" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>名称</th>
-                  <th>镜像</th>
-                  <th>状态</th>
-                  <th>端口</th>
-                  <th>创建时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {containers.map((container) => {
-                  const my = containerShareById.get(shortContainerId(container.id))
-                  const shared = container.shared === true
-                  return (
-                    <ContainerRow
-                      key={container.id}
-                      container={container}
-                      busyOp={
-                        pendingKey != null && pendingKey.startsWith(`${container.id}:`)
-                          ? (pendingKey.slice(container.id.length + 1) as ContainerOperation)
-                          : null
-                      }
-                      shared={shared}
-                      sharedPerms={shared ? (my?.perms ?? VIEW_ONLY_PERMS) : null}
-                      canShare={(isAdmin === true || container.owner === meUsername) && !shared}
-                      onOperation={handleOperation}
-                      onLogs={handleLogs}
-                      onShare={setShareTarget}
-                    />
-                  )
-                })}
-              </tbody>
-            </table>
+            <DataTable
+              data={containers}
+              rowKey={(container) => container.id}
+              columns={[
+                {
+                  id: 'id',
+                  header: 'ID',
+                  accessor: (container) => container.id,
+                  cellClassName: 'font-mono text-xs text-slate-500',
+                  cell: (container) => shortContainerId(container.id),
+                },
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (container) => container.name,
+                  cellClassName: 'max-w-44',
+                  cell: (container) => {
+                    const shared = container.shared === true
+                    const sharedPerms = shared
+                      ? (containerShareById.get(shortContainerId(container.id))?.perms ?? VIEW_ONLY_PERMS)
+                      : null
+                    const sharedTitle =
+                      sharedPerms != null
+                        ? `共享权限:${sharedPerms.map((p) => sharePermMeta(p).label).join('、')}`
+                        : undefined
+                    return (
+                      <>
+                        <span className="block truncate font-medium text-slate-900" title={container.name}>
+                          {container.name}
+                        </span>
+                        {shared ? (
+                          <span className="mt-0.5 flex items-center gap-1.5">
+                            <span title={sharedTitle}>
+                              <Badge tone="cyan">共享</Badge>
+                            </span>
+                            {container.owner ? (
+                              <span className="truncate text-xs text-slate-400">{container.owner}</span>
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </>
+                    )
+                  },
+                },
+                {
+                  id: 'image',
+                  header: '镜像',
+                  accessor: (container) => container.image,
+                  cellClassName: 'max-w-44 truncate font-mono text-xs',
+                  cell: (container) => <span title={container.image}>{container.image}</span>,
+                },
+                {
+                  id: 'state',
+                  header: '状态',
+                  accessor: (container) => container.state,
+                  cell: (container) => {
+                    const state = containerStateMeta(container.state)
+                    return (
+                      <>
+                        <Badge tone={state.tone}>{state.label}</Badge>
+                        {container.status && container.status !== container.state ? (
+                          <p className="mt-1 text-[11px] text-slate-400">{container.status}</p>
+                        ) : null}
+                      </>
+                    )
+                  },
+                },
+                {
+                  id: 'ports',
+                  header: '端口',
+                  accessor: (container) => container.ports,
+                  cellClassName: 'max-w-52',
+                  cell: (container) =>
+                    container.ports ? (
+                      <div className="flex min-w-0 items-center gap-0.5" title={container.ports}>
+                        <span className="min-w-0 truncate font-mono text-xs">{container.ports}</span>
+                        {hostPortsFromDocker(container.ports).map((port) => (
+                          <IconLink
+                            key={port}
+                            label={`访问端口 ${port}`}
+                            href={`http://${window.location.hostname}:${port}`}
+                          >
+                            <ExternalLink className="size-3.5" />
+                          </IconLink>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    ),
+                },
+                {
+                  id: 'createdAt',
+                  header: '创建时间',
+                  accessor: (container) => container.createdAt,
+                  cellClassName: 'whitespace-nowrap text-xs',
+                  cell: (container) => formatDateTime(container.createdAt),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (container) => {
+                    const shared = container.shared === true
+                    const sharedPerms = shared
+                      ? (containerShareById.get(shortContainerId(container.id))?.perms ?? VIEW_ONLY_PERMS)
+                      : null
+                    const canShare = (isAdmin === true || container.owner === meUsername) && !shared
+                    const running = container.state.toLowerCase() === 'running'
+                    const canManage = sharedPerms === null || sharedPerms.includes('manage')
+                    const canDelete = sharedPerms === null || sharedPerms.includes('delete')
+                    const busyOp =
+                      pendingKey != null && pendingKey.startsWith(`${container.id}:`)
+                        ? (pendingKey.slice(container.id.length + 1) as ContainerOperation)
+                        : null
+                    return (
+                      <div className="flex justify-end gap-1">
+                        {canShare ? (
+                          <IconButton label={`共享容器 ${container.name}`} onClick={() => setShareTarget(container)}>
+                            <Share2 className="size-3.5" />
+                          </IconButton>
+                        ) : null}
+                        {canManage ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={running}
+                              loading={busyOp === 'start'}
+                              onClick={() => handleOperation(container, 'start')}
+                            >
+                              <Play className="size-3.5" />
+                              启动
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={!running}
+                              loading={busyOp === 'stop'}
+                              onClick={() => handleOperation(container, 'stop')}
+                            >
+                              <Square className="size-3.5" />
+                              停止
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={!running}
+                              loading={busyOp === 'restart'}
+                              onClick={() => handleOperation(container, 'restart')}
+                            >
+                              <RotateCw className="size-3.5" />
+                              重启
+                            </Button>
+                          </>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => handleLogs(container)}
+                          aria-label={`查看 ${container.name} 日志`}
+                        >
+                          <ScrollText className="size-3.5" />
+                          日志
+                        </Button>
+                        {canDelete ? (
+                          <Button size="sm" variant="danger" onClick={() => handleOperation(container, 'remove')}>
+                            <Trash2 className="size-3.5" />
+                            删除
+                          </Button>
+                        ) : null}
+                      </div>
+                    )
+                  },
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

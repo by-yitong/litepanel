@@ -1,5 +1,6 @@
 import type { DbTableStructure } from '../../../api/database'
 import { Badge } from '../../ui/Badge'
+import { DataTable } from '../../ui/DataTable'
 
 export interface TableStructureProps {
   structure: DbTableStructure
@@ -20,47 +21,74 @@ export function TableStructure({ structure }: TableStructureProps) {
           <span className="text-xs tabular-nums text-slate-400">{structure.columns.length} 个字段</span>
         </div>
         <div className="lp-scroll overflow-x-auto rounded-lg">
-          <table className="lp-table">
-            <thead>
-              <tr>
-                <th>字段</th>
-                <th>类型</th>
-                <th>空</th>
-                <th>键</th>
-                <th>默认值</th>
-                <th>额外</th>
-                <th>注释</th>
-              </tr>
-            </thead>
-            <tbody>
-              {structure.columns.map((col) => (
-                <tr key={col.name}>
-                  <td className="whitespace-nowrap font-mono text-xs font-medium text-slate-900">
-                    <span className="inline-flex items-center gap-1.5">
-                      {col.name}
-                      {pkNames.has(col.name) ? <Badge tone="blue">PK</Badge> : null}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap font-mono text-xs text-slate-700">{col.type}</td>
-                  <td className="whitespace-nowrap text-xs text-slate-600">{col.nullable ? '是' : '否'}</td>
-                  <td className="whitespace-nowrap text-xs text-slate-600">{col.key || '—'}</td>
-                  <td className="whitespace-nowrap font-mono text-xs text-slate-700">
-                    {col.default === null ? (
-                      <span className="italic text-slate-400">NULL</span>
-                    ) : col.default === '' ? (
-                      '\u00a0'
-                    ) : (
-                      col.default
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap text-xs text-slate-600">{col.extra || '—'}</td>
-                  <td className="max-w-48 truncate text-xs text-slate-600" title={col.comment || undefined}>
-                    {col.comment || '—'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable
+            data={structure.columns}
+            rowKey={(col) => col.name}
+            empty="暂无字段"
+            columns={[
+              {
+                id: 'name',
+                header: '字段',
+                accessor: (col) => col.name,
+                cellClassName: 'whitespace-nowrap font-mono text-xs font-medium text-slate-900',
+                cell: (col) => (
+                  <span className="inline-flex items-center gap-1.5">
+                    {col.name}
+                    {pkNames.has(col.name) ? <Badge tone="blue">PK</Badge> : null}
+                  </span>
+                ),
+              },
+              {
+                id: 'type',
+                header: '类型',
+                accessor: (col) => col.type,
+                cellClassName: 'whitespace-nowrap font-mono text-xs text-slate-700',
+                cell: (col) => col.type,
+              },
+              {
+                id: 'nullable',
+                header: '空',
+                accessor: (col) => col.nullable,
+                cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                cell: (col) => (col.nullable ? '是' : '否'),
+              },
+              {
+                id: 'key',
+                header: '键',
+                accessor: (col) => col.key,
+                cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                cell: (col) => col.key || '—',
+              },
+              {
+                id: 'default',
+                header: '默认值',
+                accessor: (col) => col.default,
+                cellClassName: 'whitespace-nowrap font-mono text-xs text-slate-700',
+                cell: (col) =>
+                  col.default === null ? (
+                    <span className="italic text-slate-400">NULL</span>
+                  ) : col.default === '' ? (
+                    '\u00a0'
+                  ) : (
+                    col.default
+                  ),
+              },
+              {
+                id: 'extra',
+                header: '额外',
+                accessor: (col) => col.extra,
+                cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                cell: (col) => col.extra || '—',
+              },
+              {
+                id: 'comment',
+                header: '注释',
+                accessor: (col) => col.comment,
+                cellClassName: 'max-w-48 truncate text-xs text-slate-600',
+                cell: (col) => <span title={col.comment || undefined}>{col.comment || '—'}</span>,
+              },
+            ]}
+          />
         </div>
       </section>
 
@@ -73,31 +101,40 @@ export function TableStructure({ structure }: TableStructureProps) {
           <p className="rounded-lg bg-slate-50 px-4 py-6 text-center text-xs text-slate-400">该表没有索引</p>
         ) : (
           <div className="lp-scroll overflow-x-auto rounded-lg">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>唯一</th>
-                  <th>列 / 定义</th>
-                </tr>
-              </thead>
-              <tbody>
-                {structure.indexes.map((idx) => (
-                  <tr key={idx.name}>
-                    <td className="whitespace-nowrap font-mono text-xs font-medium text-slate-900">{idx.name}</td>
-                    <td className="whitespace-nowrap">
-                      {idx.unique ? <Badge tone="blue">唯一</Badge> : <span className="text-xs text-slate-400">—</span>}
-                    </td>
-                    <td
-                      className="max-w-96 truncate font-mono text-xs text-slate-700"
+            <DataTable
+              data={structure.indexes}
+              rowKey={(idx) => idx.name}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (idx) => idx.name,
+                  cellClassName: 'whitespace-nowrap font-mono text-xs font-medium text-slate-900',
+                  cell: (idx) => idx.name,
+                },
+                {
+                  id: 'unique',
+                  header: '唯一',
+                  accessor: (idx) => idx.unique,
+                  cellClassName: 'whitespace-nowrap',
+                  cell: (idx) =>
+                    idx.unique ? <Badge tone="blue">唯一</Badge> : <span className="text-xs text-slate-400">—</span>,
+                },
+                {
+                  id: 'columns',
+                  header: '列 / 定义',
+                  accessor: (idx) => (idx.columns.length > 0 ? idx.columns.join(', ') : idx.definition),
+                  cellClassName: 'max-w-96 truncate font-mono text-xs text-slate-700',
+                  cell: (idx) => (
+                    <span
                       title={idx.columns.length > 0 ? idx.definition || idx.columns.join(', ') : idx.definition}
                     >
                       {idx.columns.length > 0 ? idx.columns.join(', ') : idx.definition}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </section>

@@ -18,15 +18,15 @@ import { useToast } from '../components/ui/Toast'
 
 const INITIAL_SIZE: TerminalSize = { cols: 80, rows: 24 }
 
-type PhaseTone = 'blue' | 'emerald' | 'red' | 'slate'
+type PhaseTone = 'blue' | 'red' | 'slate'
 
-/** 状态徽章参数:沿用面板语义色(连接中 blue / 已连接 emerald / 断开与正常退出 slate / 异常 red) */
+/** 状态徽章参数:沿用面板语义色(连接中 blue / 已连接 blue / 断开与正常退出 slate / 异常 red) */
 function phaseBadge(phase: TerminalPhase): { tone: PhaseTone; label: string; pulse: boolean } {
   switch (phase.kind) {
     case 'connecting':
       return { tone: 'blue', label: '连接中', pulse: true }
     case 'connected':
-      return { tone: 'emerald', label: '已连接', pulse: false }
+      return { tone: 'blue', label: '已连接', pulse: false }
     case 'closed':
       return { tone: 'slate', label: '已断开', pulse: false }
     case 'limit':

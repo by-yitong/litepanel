@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/format'
 
-/** 仪表盘卡片:圆角 + 细描边 + 浅阴影 */
+/** 仪表盘卡片:圆角 + 浅阴影,悬停轻微上浮(见 index.css .lp-card) */
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <section className={cn('rounded-xl bg-surface shadow-xs', className)}>
+    <section className={cn('lp-card rounded-xl bg-surface shadow-xs', className)}>
       {children}
     </section>
   )

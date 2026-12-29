@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -18,28 +16,19 @@ import (
 	"litepanel/internal/service"
 )
 
-// ---------- Websites(Caddy)----------
+// ---------- Websites(Nginx)----------
 
 func (s *Server) websiteStatus(c *gin.Context) {
-	ok(c, gin.H{"caddy": s.Panel.Websites.Status()})
+	ok(c, gin.H{"nginx": s.Panel.Websites.Status()})
 }
 
 func (s *Server) websiteInstall(c *gin.Context) {
-	// body 可选(缺省 standard):空 body 的 EOF 不算错误,其余解析失败 400
-	var req websiteInstallRequest
-	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		fail(c, http.StatusBadRequest, "请求参数错误: "+err.Error())
-		return
-	}
-	if req.Variant == "" {
-		req.Variant = service.CaddyVariantStandard
-	}
-	task, err := s.Panel.Websites.Install(viewerFrom(c), req.Variant)
+	task, err := s.Panel.Websites.Install(viewerFrom(c))
 	if err != nil {
 		respondErr(c, err)
 		return
 	}
-	s.audit(c, "caddy.install", "component", nil, "caddy", "variant="+req.Variant)
+	s.audit(c, "nginx.install", "component", nil, "nginx", "")
 	ok(c, gin.H{"taskId": task.ID})
 }
 
@@ -53,7 +42,7 @@ func (s *Server) websiteOperate(c *gin.Context) {
 		return
 	}
 	if req.Operation == "start" || req.Operation == "stop" || req.Operation == "restart" {
-		s.audit(c, "caddy."+req.Operation, "component", nil, "caddy", "")
+		s.audit(c, "nginx."+req.Operation, "component", nil, "nginx", "")
 	}
 	ok(c, gin.H{"ok": true})
 }
@@ -648,7 +637,7 @@ func (s *Server) sitePHPLogs(c *gin.Context) {
 	}
 	path := s.Panel.Websites.SitePHPLogPath(id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
-		// 目录链可能被 caddy 以 0700 自建,worker 无法穿越;逐级显式放开
+		// 目录链权限逐级显式放开,保证 php-fpm worker 可穿越
 		_ = os.Chmod(filepath.Dir(path), 0o755)
 		_ = os.Chmod(filepath.Dir(filepath.Dir(path)), 0o755)
 		// 预创建为 0666:文件由面板用户创建,php-fpm worker 是非特权用户(www-data 等),只追加

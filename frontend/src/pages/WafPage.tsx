@@ -41,7 +41,7 @@ export default function WafPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">WAF 防火墙</h1>
-          <p className="mt-1 text-sm text-slate-500">Web 应用防火墙 · 基于 OWASP CRS 规则集</p>
+          <p className="mt-1 text-sm text-slate-500">Web 应用防火墙 · Nginx 内置规则 + 限流</p>
         </div>
       </header>
 

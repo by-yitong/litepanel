@@ -9,6 +9,7 @@ import { Badge, StatusDot } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
@@ -28,8 +29,8 @@ function RoleBadge({ role }: { role: UserRole }) {
 function StatusBadge({ status }: { status: UserStatus }) {
   if (status === 'enabled') {
     return (
-      <Badge tone="emerald">
-        <StatusDot tone="emerald" />
+      <Badge tone="blue">
+        <StatusDot tone="blue" />
         启用
       </Badge>
     )
@@ -267,105 +268,127 @@ export function UsersPanel() {
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="lp-table">
-            <thead>
-              <tr>
-                <th>用户名</th>
-                <th>角色</th>
-                <th>状态</th>
-                <th>应用数</th>
-                <th>站点数</th>
-                <th>创建时间</th>
-                <th className="text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => {
-                const isSelf = me != null && user.id === me.id
-                return (
-                  <tr key={user.id}>
-                    <td>
-                      <span className="font-medium text-slate-900">{user.username}</span>
-                      {isSelf ? <span className="ml-1.5 text-xs text-slate-400">当前登录</span> : null}
-                    </td>
-                    <td>
-                      <RoleBadge role={user.role} />
-                    </td>
-                    <td>
-                      <StatusBadge status={user.status} />
-                    </td>
-                    <td className="tabular-nums">{user.appCount}</td>
-                    <td className="tabular-nums">{user.siteCount}</td>
-                    <td className="whitespace-nowrap text-xs">{formatDateTime(user.createdAt)}</td>
-                    <td>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <IconButton
-                          label={`重置 ${user.username} 的密码`}
-                          onClick={() => setResetTarget(user)}
+          <DataTable
+            data={users}
+            rowKey={(user) => user.id}
+            columns={[
+              {
+                id: 'username',
+                header: '用户名',
+                accessor: (user) => user.username,
+                cell: (user) => (
+                  <>
+                    <span className="font-medium text-slate-900">{user.username}</span>
+                    {me != null && user.id === me.id ? (
+                      <span className="ml-1.5 text-xs text-slate-400">当前登录</span>
+                    ) : null}
+                  </>
+                ),
+              },
+              {
+                id: 'role',
+                header: '角色',
+                accessor: (user) => user.role,
+                cell: (user) => <RoleBadge role={user.role} />,
+              },
+              {
+                id: 'status',
+                header: '状态',
+                accessor: (user) => user.status,
+                cell: (user) => <StatusBadge status={user.status} />,
+              },
+              {
+                id: 'appCount',
+                header: '应用数',
+                accessor: (user) => user.appCount,
+                cellClassName: 'tabular-nums',
+                cell: (user) => user.appCount,
+              },
+              {
+                id: 'siteCount',
+                header: '站点数',
+                accessor: (user) => user.siteCount,
+                cellClassName: 'tabular-nums',
+                cell: (user) => user.siteCount,
+              },
+              {
+                id: 'createdAt',
+                header: '创建时间',
+                accessor: (user) => user.createdAt,
+                cellClassName: 'whitespace-nowrap text-xs',
+                cell: (user) => formatDateTime(user.createdAt),
+              },
+              {
+                id: 'actions',
+                header: '操作',
+                headerClassName: 'text-right',
+                cell: (user) => {
+                  const isSelf = me != null && user.id === me.id
+                  return (
+                    <div className="flex items-center justify-end gap-1.5">
+                      <IconButton label={`重置 ${user.username} 的密码`} onClick={() => setResetTarget(user)}>
+                        <KeyRound className="size-4" />
+                      </IconButton>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={isSelf}
+                        loading={pendingKey === `role:${user.id}`}
+                        title={isSelf ? '不能对当前登录用户执行此操作' : undefined}
+                        onClick={() =>
+                          roleMutation.mutate({
+                            user,
+                            role: user.role === 'admin' ? 'user' : 'admin',
+                          })
+                        }
+                      >
+                        {user.role === 'admin' ? (
+                          <>
+                            <ShieldOff className="size-3.5" />
+                            降为普通用户
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="size-3.5" />
+                            设为管理员
+                          </>
+                        )}
+                      </Button>
+                      {user.status === 'enabled' ? (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={isSelf}
+                          title={isSelf ? '不能对当前登录用户执行此操作' : undefined}
+                          onClick={() => setDisableTarget(user)}
                         >
-                          <KeyRound className="size-4" />
-                        </IconButton>
+                          禁用
+                        </Button>
+                      ) : (
                         <Button
                           size="sm"
                           variant="secondary"
-                          disabled={isSelf}
-                          loading={pendingKey === `role:${user.id}`}
-                          title={isSelf ? '不能对当前登录用户执行此操作' : undefined}
-                          onClick={() =>
-                            roleMutation.mutate({
-                              user,
-                              role: user.role === 'admin' ? 'user' : 'admin',
-                            })
-                          }
+                          loading={pendingKey === `status:${user.id}`}
+                          onClick={() => statusMutation.mutate({ user, status: 'enabled' })}
                         >
-                          {user.role === 'admin' ? (
-                            <>
-                              <ShieldOff className="size-3.5" />
-                              降为普通用户
-                            </>
-                          ) : (
-                            <>
-                              <ShieldCheck className="size-3.5" />
-                              设为管理员
-                            </>
-                          )}
+                          启用
                         </Button>
-                        {user.status === 'enabled' ? (
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            disabled={isSelf}
-                            title={isSelf ? '不能对当前登录用户执行此操作' : undefined}
-                            onClick={() => setDisableTarget(user)}
-                          >
-                            禁用
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            loading={pendingKey === `status:${user.id}`}
-                            onClick={() => statusMutation.mutate({ user, status: 'enabled' })}
-                          >
-                            启用
-                          </Button>
-                        )}
-                        <IconButton
-                          label={`删除用户 ${user.username}`}
-                          tone="danger"
-                          disabled={isSelf}
-                          title={isSelf ? '不能对当前登录用户执行此操作' : `删除用户 ${user.username}`}
-                          onClick={() => setDeleteTarget(user)}
-                        >
-                          <Trash2 className="size-4" />
-                        </IconButton>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+                      )}
+                      <IconButton
+                        label={`删除用户 ${user.username}`}
+                        tone="danger"
+                        disabled={isSelf}
+                        title={isSelf ? '不能对当前登录用户执行此操作' : `删除用户 ${user.username}`}
+                        onClick={() => setDeleteTarget(user)}
+                      >
+                        <Trash2 className="size-4" />
+                      </IconButton>
+                    </div>
+                  )
+                },
+              },
+            ]}
+          />
         </div>
       )}
 

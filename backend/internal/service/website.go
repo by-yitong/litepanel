@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log"
@@ -14,7 +16,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,72 +26,57 @@ import (
 
 	"litepanel/internal/config"
 	"litepanel/internal/model"
-	"litepanel/internal/utils"
 )
 
-// caddyResolveURLFunc 解析 Caddy 官方 tar.gz 下载地址(包级变量,测试可注入)。
-// 官方 release 资产名带版本号(如 caddy_2.11.7_linux_amd64.tar.gz,包内平铺无顶层目录),
-// latest/download 固定名不存在,需经 GitHub API 解析实际地址。
-var caddyResolveURLFunc = func(ctx context.Context, client *http.Client, arch string) (string, error) {
-	if arch != "arm64" {
-		arch = "amd64"
+// nginxBinaryCandidates 系统 Nginx 二进制候选路径(面板托管进程用系统 nginx,不再自带下载)。
+var nginxBinaryCandidates = []string{"/usr/sbin/nginx", "/usr/bin/nginx", "/usr/local/sbin/nginx", "/usr/local/bin/nginx"}
+
+// resolveNginxBinary 解析 Nginx 二进制:env LITEPANEL_NGINX_BIN 优先,其次系统路径/PATH,
+// 最后面板数据目录 <DataDir>/nginx/nginx(手动放置)。找不到返回空串。
+func resolveNginxBinary(nginxDir string) string {
+	if v, ok := os.LookupEnv("LITEPANEL_NGINX_BIN"); ok {
+		if info, err := os.Stat(v); err == nil && !info.IsDir() {
+			return v
+		}
+		return ""
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/caddyserver/caddy/releases/latest", nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "LitePanel")
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("获取 Caddy 最新版本失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("获取 Caddy 最新版本失败: HTTP %d", resp.StatusCode)
-	}
-	var rel struct {
-		Assets []struct {
-			BrowserDownloadURL string `json:"browser_download_url"`
-		} `json:"assets"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return "", fmt.Errorf("解析 Caddy 版本信息失败: %w", err)
-	}
-	suffix := "_linux_" + arch + ".tar.gz"
-	for _, a := range rel.Assets {
-		// 资产 URL 形如 .../download/v2.11.7/caddy_2.11.7_linux_amd64.tar.gz(版本号在 /download/ 之后)
-		if strings.Contains(a.BrowserDownloadURL, "/caddy_") && strings.HasSuffix(a.BrowserDownloadURL, suffix) {
-			return a.BrowserDownloadURL, nil
+	for _, cand := range nginxBinaryCandidates {
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			return cand
 		}
 	}
-	return "", fmt.Errorf("未找到 Caddy linux/%s tar.gz 资产", arch)
-}
-
-// Caddy 安装变体(POST /websites/install 的 variant)。
-const (
-	CaddyVariantStandard = "standard" // 官方原版(GitHub 官方 release tar.gz)
-	CaddyVariantWaf      = "waf"      // WAF 增强版(dist 仓库托管裸二进制,内嵌 coraza WAF 引擎)
-)
-
-// caddyVariantSetting Setting 键:最近一次安装的 Caddy 变体(Status 展示用)。
-const caddyVariantSetting = "caddy_variant"
-
-// caddyWafDistURL WAF 增强版下载地址(冻结):GitHub latest/download 永久重定向到
-// by-yitong/litepanel-dist 仓库 Release caddy-waf-v2.11.7 的裸二进制资产(非 tar.gz,
-// 走 latest/download 无 API 无限流)。
-const caddyWafDistURL = "https://github.com/by-yitong/litepanel-dist/releases/latest/download/caddy-waf-linux-amd64"
-
-// caddyWafResolveURLFunc 解析 WAF 增强版下载地址(包级变量,测试可注入):
-// env LITEPANEL_CADDY_WAF_URL 可覆盖整串 URL,缺省用冻结 dist 地址。
-var caddyWafResolveURLFunc = func(ctx context.Context, client *http.Client, arch string) (string, error) {
-	if u := os.Getenv("LITEPANEL_CADDY_WAF_URL"); u != "" {
-		return u, nil
+	if path, err := exec.LookPath("nginx"); err == nil {
+		return path
 	}
-	return caddyWafDistURL, nil
+	local := filepath.Join(nginxDir, "nginx")
+	if info, err := os.Stat(local); err == nil && !info.IsDir() {
+		return local
+	}
+	return ""
 }
 
-// publicIPClient 公网 IP 探测客户端(5s 超时)。
-var publicIPClient = &http.Client{Timeout: 5 * time.Second}
+// nginxMimeTypesPath 系统 mime.types 路径(空=用内嵌最小表)。
+func nginxMimeTypesPath() string {
+	for _, cand := range []string{"/etc/nginx/mime.types", "/usr/local/etc/nginx/mime.types", "/usr/share/nginx/mime.types"} {
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			return cand
+		}
+	}
+	return ""
+}
+
+// certbotBinary certbot 路径(空=未安装,auto HTTPS 不可用)。
+func certbotBinary() string {
+	for _, cand := range []string{"/usr/bin/certbot", "/usr/local/bin/certbot"} {
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			return cand
+		}
+	}
+	if path, err := exec.LookPath("certbot"); err == nil {
+		return path
+	}
+	return ""
+}
 
 // validDomainRe 合法域名:多标签,允许 *. 通配符前缀,字符集 [a-zA-Z0-9.-]。
 var validDomainRe = regexp.MustCompile(`^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$`)
@@ -185,8 +171,8 @@ var validSiteTypes = map[string]bool{
 	model.SiteTypeBinary: true,
 }
 
-// CaddyStatus /api/v1/websites/status 载荷。
-type CaddyStatus struct {
+// NginxStatus /api/v1/websites/status 载荷。
+type NginxStatus struct {
 	Installed  bool   `json:"installed"`
 	Version    string `json:"version"`
 	Running    bool   `json:"running"`
@@ -194,7 +180,7 @@ type CaddyStatus struct {
 	HTTPSPort  int    `json:"httpsPort"`
 	BinaryPath string `json:"binaryPath"`
 	ConfigPath string `json:"configPath"`
-	Variant    string `json:"variant"` // standard|waf;空串=未安装或存量安装未知
+	Certbot    bool   `json:"certbot"` // certbot 是否可用(auto HTTPS 前提)
 }
 
 // DNSCheckResult /api/v1/sites/dns-check 载荷。
@@ -206,13 +192,13 @@ type DNSCheckResult struct {
 	Match    *bool    `json:"match"`
 }
 
-// caddyProc Caddy 子进程句柄。
-type caddyProc struct {
+// nginxProc Nginx 子进程句柄。
+type nginxProc struct {
 	cmd  *exec.Cmd
 	done chan struct{}
 }
 
-// WebsiteService 网站模块:Caddy 安装/进程托管/Caddyfile 生成热加载 + 站点 CRUD。
+// WebsiteService 网站模块:Nginx 安装/进程托管/配置生成热加载 + 站点 CRUD。
 type WebsiteService struct {
 	DB         *gorm.DB
 	Cfg        *config.Config
@@ -221,11 +207,10 @@ type WebsiteService struct {
 	PHPFPM     *PHPFPMService
 	Client     *http.Client
 	Shares     *ShareService // 共享授权查询(v0.7;nil 时按无授权处理)
-	Apps       *AppService   // 项目类型站点删除联动卸载应用(v0.10.1 binary,v0.11 推广;nil 时跳过联动)
-	Waf        *WafService   // WAF 模块(生成注入/审计日志清理;nil 时 WAF 相关逻辑全部跳过)
-	caddyDir   string
-	sitesDir   string // v0.8 每站 conf 目录 <DataDir>/caddy/sites
-	binaryPath string
+	Apps       *AppService   // 项目类型站点删除联动卸载应用(nil 时跳过联动)
+	Waf        *WafService   // WAF 模块(生成注入;nil 时 WAF 相关逻辑全部跳过)
+	nginxDir   string
+	sitesDir   string // 每站 conf 目录 <DataDir>/nginx/sites
 	configPath string
 	logPath    string
 	siteLogDir string
@@ -233,8 +218,13 @@ type WebsiteService struct {
 	httpPort   int
 	httpsPort  int
 	mu         sync.Mutex
-	proc       *caddyProc
-	ensureWG   sync.WaitGroup // php-fpm 异步拉起跟踪(测试/关停等待用,v0.16)
+	proc       *nginxProc
+	stopped    bool // 用户显式停止后,站点变更不再自动拉起
+	ensureWG   sync.WaitGroup
+	acmeMu     sync.Mutex
+	acmeBusy   map[uint]bool
+	acmeLast   map[uint]time.Time
+	renewOnce  sync.Once
 }
 
 func newWebsiteService(db *gorm.DB, cfg *config.Config, tm *TaskManager, docker *DockerService, phpFPM *PHPFPMService) *WebsiteService {
@@ -242,7 +232,7 @@ func newWebsiteService(db *gorm.DB, cfg *config.Config, tm *TaskManager, docker 
 	if wwwroot == "" {
 		wwwroot = filepath.Join(cfg.DataDir, "wwwroot")
 	}
-	caddyDir := filepath.Join(cfg.DataDir, "caddy")
+	nginxDir := filepath.Join(cfg.DataDir, "nginx")
 	return &WebsiteService{
 		DB:         db,
 		Cfg:        cfg,
@@ -250,15 +240,17 @@ func newWebsiteService(db *gorm.DB, cfg *config.Config, tm *TaskManager, docker 
 		Docker:     docker,
 		PHPFPM:     phpFPM,
 		Client:     &http.Client{},
-		caddyDir:   caddyDir,
-		sitesDir:   filepath.Join(caddyDir, "sites"),
-		binaryPath: filepath.Join(caddyDir, "caddy"),
-		configPath: filepath.Join(caddyDir, "Caddyfile"),
-		logPath:    filepath.Join(caddyDir, "caddy.log"),
+		nginxDir:   nginxDir,
+		sitesDir:   filepath.Join(nginxDir, "sites"),
+		configPath: filepath.Join(nginxDir, "nginx.conf"),
+		logPath:    filepath.Join(nginxDir, "nginx.log"),
 		siteLogDir: filepath.Join(cfg.DataDir, "logs", "sites"),
 		wwwroot:    wwwroot,
-		httpPort:   envIntOrDefault("LITEPANEL_CADDY_HTTP_PORT", caddyDefaultHTTPPort),
-		httpsPort:  envIntOrDefault("LITEPANEL_CADDY_HTTPS_PORT", caddyDefaultHTTPSPort),
+		// 端口 env:新名优先,旧 Caddy 名兼容存量部署
+		httpPort:  envIntOrDefault2("LITEPANEL_NGINX_HTTP_PORT", "LITEPANEL_CADDY_HTTP_PORT", nginxDefaultHTTPPort),
+		httpsPort: envIntOrDefault2("LITEPANEL_NGINX_HTTPS_PORT", "LITEPANEL_CADDY_HTTPS_PORT", nginxDefaultHTTPSPort),
+		acmeBusy:  map[uint]bool{},
+		acmeLast:  map[uint]time.Time{},
 	}
 }
 
@@ -292,6 +284,13 @@ func (s *WebsiteService) ownerBase(userID uint) string {
 	return s.wwwrootBaseOf(&user)
 }
 
+func envIntOrDefault2(key, legacyKey string, def int) int {
+	if v := envIntOrDefault(key, 0); v > 0 {
+		return v
+	}
+	return envIntOrDefault(legacyKey, def)
+}
+
 func envIntOrDefault(key string, def int) int {
 	if v := os.Getenv(key); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 {
@@ -301,89 +300,104 @@ func envIntOrDefault(key string, def int) int {
 	return def
 }
 
-// ---------- Caddy 状态 / 安装 / 进程托管 ----------
+// ---------- Nginx 状态 / 安装 / 进程托管 ----------
 
-// Status Caddy 当前状态(installed 由二进制文件判定,running 由内存句柄判定)。
-func (s *WebsiteService) Status() CaddyStatus {
-	installed := s.IsInstalled()
-	version := ""
-	if installed {
-		if out, err := exec.Command(s.binaryPath, "version").Output(); err == nil {
-			version = strings.TrimSpace(string(out))
-			// caddy version 输出形如 "v2.11.7 h1:<hash>",仅保留版本号
-			if i := strings.IndexAny(version, " \t"); i >= 0 {
-				version = version[:i]
-			}
+// binaryPath 当前 Nginx 二进制路径(空=未安装)。
+func (s *WebsiteService) binaryPath() string {
+	return resolveNginxBinary(s.nginxDir)
+}
+
+// paths 面板托管 Nginx 布局。
+func (s *WebsiteService) paths() NginxPaths {
+	return NginxPaths{
+		Dir:           s.nginxDir,
+		SitesDir:      s.sitesDir,
+		ConfigPath:    s.configPath,
+		LogPath:       s.logPath,
+		PidPath:       filepath.Join(s.nginxDir, "nginx.pid"),
+		MimeTypesPath: nginxMimeTypesPath(),
+		AcmeWebroot:   filepath.Join(s.nginxDir, "acme-webroot"),
+	}
+}
+
+// ensureNginxDirs 确保托管目录齐全(配置/sites/临时/ACME/站点日志)。
+func (s *WebsiteService) ensureNginxDirs() error {
+	paths := s.paths()
+	for _, dir := range []string{
+		paths.Dir, paths.SitesDir, paths.AcmeWebroot, s.siteLogDir,
+		filepath.Join(paths.Dir, "tmp", "client_body"),
+		filepath.Join(paths.Dir, "tmp", "proxy"),
+		filepath.Join(paths.Dir, "tmp", "fastcgi"),
+		filepath.Join(paths.Dir, "tmp", "uwsgi"),
+		filepath.Join(paths.Dir, "tmp", "scgi"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return Errf(500, "创建 Nginx 目录失败: %v", err)
 		}
 	}
-	return CaddyStatus{
-		Installed:  installed,
+	return nil
+}
+
+// Status Nginx 当前状态。
+func (s *WebsiteService) Status() NginxStatus {
+	bin := s.binaryPath()
+	version := ""
+	if bin != "" {
+		if out, err := exec.Command(bin, "-v").CombinedOutput(); err == nil {
+			// nginx -v 输出形如 "nginx version: nginx/1.24.0"(stderr)
+			version = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "nginx version:"))
+		}
+	}
+	return NginxStatus{
+		Installed:  bin != "",
 		Version:    version,
 		Running:    s.IsRunning(),
 		HTTPPort:   s.httpPort,
 		HTTPSPort:  s.httpsPort,
-		BinaryPath: s.binaryPath,
+		BinaryPath: bin,
 		ConfigPath: s.configPath,
-		Variant:    s.caddyVariantOf(installed),
+		Certbot:    certbotBinary() != "",
 	}
 }
 
-// caddyVariantOf 已安装时读取记录的安装变体(standard/waf);
-// 未安装或存量安装(无记录/值非法)返回空串。运行时真伪由 GET /waf/status 的
-// available(list-modules 探测)兜底,此处不做重复探测。
-func (s *WebsiteService) caddyVariantOf(installed bool) string {
-	if !installed {
-		return ""
-	}
-	var setting model.Setting
-	if err := s.DB.Where("key = ?", caddyVariantSetting).First(&setting).Error; err != nil {
-		return ""
-	}
-	switch setting.Value {
-	case CaddyVariantStandard, CaddyVariantWaf:
-		return setting.Value
-	}
-	return ""
-}
-
-// IsInstalled 二进制是否已落盘。
+// IsInstalled Nginx 二进制是否可用。
 func (s *WebsiteService) IsInstalled() bool {
-	info, err := os.Stat(s.binaryPath)
-	return err == nil && !info.IsDir()
+	return s.binaryPath() != ""
 }
 
-// IsRunning Caddy 进程是否在运行(内存句柄判定)。
+// IsRunning Nginx 进程是否在运行(内存句柄判定)。
 func (s *WebsiteService) IsRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.proc != nil
 }
 
-// LogPath Caddy 日志文件路径(API 层读取用)。
+// LogPath Nginx 错误日志文件路径(API 层读取用)。
 func (s *WebsiteService) LogPath() string {
 	return s.logPath
 }
 
-// siteLogArchives 站点访问日志的滚动归档列表。caddy 归档命名为
-// <去掉 .log 的基础名>-<时间戳>[-size].log.gz(实测 v2.11.7),按前缀匹配且不会误伤 site-<ID+1> 等相邻站点。
+// siteLogArchives 站点日志归档列表(按前缀匹配)。
 func siteLogArchives(logPath string) ([]string, error) {
 	return filepath.Glob(strings.TrimSuffix(logPath, ".log") + "-*")
 }
 
-// SiteLogPath 站点访问日志文件路径 <DataDir>/logs/sites/site-<ID>.log(API 层读取用)。
+// SiteLogPath 站点访问日志文件路径 <DataDir>/logs/sites/site-<ID>.log。
 func (s *WebsiteService) SiteLogPath(siteID uint) string {
 	return filepath.Join(s.siteLogDir, fmt.Sprintf("site-%d.log", siteID))
 }
 
-// SitePHPLogPath 站点 PHP 错误日志文件路径 <DataDir>/logs/sites/site-<ID>-php.log
-// (由 Caddyfile 中 php_fastcgi 块的 env PHP_VALUE 注入;API 层读取用)。
+// SiteErrorLogPath 站点 Nginx 错误日志路径。
+func (s *WebsiteService) SiteErrorLogPath(siteID uint) string {
+	return filepath.Join(s.siteLogDir, fmt.Sprintf("site-%d-error.log", siteID))
+}
+
+// SitePHPLogPath 站点 PHP 错误日志文件路径(由 fastcgi PHP_VALUE 注入)。
 func (s *WebsiteService) SitePHPLogPath(siteID uint) string {
 	return filepath.Join(s.siteLogDir, fmt.Sprintf("site-%d-php.log", siteID))
 }
 
-// ensurePHPSiteLogFiles 确保各启用 PHP 站点的错误日志文件存在且 worker 用户可写:
-// 文件由面板用户预创建并放开 0666(php-fpm worker 为 www-data 等非特权用户,仅追加)。
-// 在配置应用/启动时统一兜底,保证站点收到的第一个报错就能落盘。
+// ensurePHPSiteLogFiles 确保启用 PHP 站点的错误日志文件存在且 worker 可写。
 func (s *WebsiteService) ensurePHPSiteLogFiles() {
 	if s.siteLogDir == "" {
 		return
@@ -393,8 +407,6 @@ func (s *WebsiteService) ensurePHPSiteLogFiles() {
 		return
 	}
 	_ = os.MkdirAll(s.siteLogDir, 0o755)
-	// caddy 加载配置时会自建目录链且权限 0700,php-fpm worker(www-data 等)无法穿越,
-	// 每级都显式放开到 0755(MkdirAll 对已存在目录不会纠正权限)
 	_ = os.Chmod(s.siteLogDir, 0o755)
 	_ = os.Chmod(filepath.Dir(s.siteLogDir), 0o755)
 	for i := range sites {
@@ -410,13 +422,11 @@ func (s *WebsiteService) ensurePHPSiteLogFiles() {
 	}
 }
 
-// removeSiteLogs 删除单个站点日志文件与其滚动归档(复用 siteLogArchives;
-// 文件不存在忽略,其他失败仅记日志,不阻断调用方)。
+// removeSiteLogs 删除单个站点日志文件与其归档(失败仅记日志)。
 func (s *WebsiteService) removeSiteLogs(siteID uint, logPath, what string) {
 	if err := os.Remove(logPath); err != nil && !os.IsNotExist(err) {
 		log.Printf("[litepanel] 删除站点 %d 的%s失败: %v", siteID, what, err)
 	}
-	// 滚动归档一并清理,失败同样仅记日志
 	if archives, err := siteLogArchives(logPath); err == nil {
 		for _, f := range archives {
 			if err := os.Remove(f); err != nil {
@@ -426,238 +436,147 @@ func (s *WebsiteService) removeSiteLogs(siteID uint, logPath, what string) {
 	}
 }
 
-// Install 异步安装 Caddy(viewer 为发起人,写入任务快照):variant=standard(缺省)安装
-// 官方原版,waf 安装 WAF 增强版(内嵌 coraza WAF 引擎);非法 variant → 400。
-func (s *WebsiteService) Install(viewer *Viewer, variant string) (*model.Task, error) {
-	if variant == "" {
-		variant = CaddyVariantStandard
-	}
-	if variant != CaddyVariantStandard && variant != CaddyVariantWaf {
-		return nil, Errf(400, "不支持的 Caddy 安装变体: %s(仅支持 standard/waf)", variant)
-	}
+// Install 异步安装 Nginx(系统包管理器装 nginx + certbot;面板托管进程,不用系统服务)。
+func (s *WebsiteService) Install(viewer *Viewer) (*model.Task, error) {
 	if s.IsInstalled() {
-		return nil, Errf(400, "Caddy 已安装")
+		return nil, Errf(400, "Nginx 已安装")
 	}
-	task, err := s.Tasks.CreateFor(viewer, model.TaskTypeComponentInstall, "安装 Caddy", "component", nil)
+	task, err := s.Tasks.CreateFor(viewer, model.TaskTypeComponentInstall, "安装 Nginx", "component", nil)
 	if err != nil {
 		return nil, err
 	}
 	s.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
-		return s.install(ctx, log, task.ID, variant)
+		return s.install(ctx, log, task.ID)
 	})
 	return task, nil
 }
 
-// install 安装任务体,按 variant 分支:
-//   - standard(官方原版,行为与历史版本一致):解析下载地址 → 流式下载(进度进日志)
-//     → 解包 tar.gz 取 caddy 二进制 → 原子落位 → chmod 0755 → exec version 校验
-//   - waf(WAF 增强版):见 installWaf
-//
-// 安装成功后把变体写入 Setting caddy_variant(重复安装覆盖;失败仅记日志不阻断——
-// 二进制已可用,variant 显示为空串,重装可补记)。
-func (s *WebsiteService) install(ctx context.Context, log *TaskLogger, taskID uint, variant string) error {
-	if variant == CaddyVariantWaf {
-		return s.installWaf(ctx, log, taskID)
+// install 安装任务体:探测包管理器 → 安装 nginx certbot → 停用系统 nginx 服务
+// (面板以子进程托管,避免系统服务抢占 80/443)→ 版本校验。
+func (s *WebsiteService) install(ctx context.Context, log *TaskLogger, taskID uint) error {
+	type pmCmd struct {
+		name string
+		args []string
+		env  []string
 	}
-	url, err := caddyResolveURLFunc(ctx, s.Client, runtime.GOARCH)
-	if err != nil {
-		return err
+	var cmds []pmCmd
+	switch {
+	case lookPathOK("apt-get"):
+		env := []string{"DEBIAN_FRONTEND=noninteractive", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+		cmds = []pmCmd{
+			{"apt-get", []string{"update"}, env},
+			{"apt-get", []string{"install", "-y", "nginx", "certbot"}, env},
+		}
+	case lookPathOK("dnf"):
+		cmds = []pmCmd{{"dnf", []string{"install", "-y", "nginx", "certbot"}, nil}}
+	case lookPathOK("yum"):
+		cmds = []pmCmd{{"yum", []string{"install", "-y", "nginx", "certbot"}, nil}}
+	case lookPathOK("apk"):
+		cmds = []pmCmd{{"apk", []string{"add", "--no-cache", "nginx", "certbot"}, nil}}
+	default:
+		return fmt.Errorf("未检测到受支持的包管理器(apt-get/dnf/yum/apk),请手动安装 nginx 后重试")
 	}
-	log.Logf("开始下载 %s", url)
-	tmpPath, err := s.downloadCaddyArtifact(ctx, log, url)
-	if err != nil {
-		return err
+	for _, c := range cmds {
+		log.Logf("执行 %s %s", c.name, strings.Join(c.args, " "))
+		if err := s.Tasks.Exec(ctx, taskID, log, "", c.env, c.name, c.args...); err != nil {
+			return fmt.Errorf("安装 Nginx 失败(%s): %w", c.name, err)
+		}
 	}
-	defer os.Remove(tmpPath)
-
-	// 官方包为 tar.gz 且包内平铺:解出 caddy 成员后落位
-	binTmp := tmpPath + ".bin"
-	defer os.Remove(binTmp)
-	if err := extractTarMember(tmpPath, "caddy", binTmp); err != nil {
-		return err
+	// 停用系统 nginx 服务(面板托管自己的实例;失败不阻断,可能无 systemd)
+	if lookPathOK("systemctl") {
+		_ = s.Tasks.Exec(ctx, taskID, log, "", nil, "systemctl", "disable", "--now", "nginx")
 	}
-	if err := os.Chmod(binTmp, 0o755); err != nil {
-		return fmt.Errorf("设置可执行权限失败: %w", err)
+	bin := s.binaryPath()
+	if bin == "" {
+		return fmt.Errorf("安装完成但未找到 nginx 二进制,请检查包管理器输出")
 	}
-	if err := os.Rename(binTmp, s.binaryPath); err != nil {
-		return fmt.Errorf("落位 Caddy 二进制失败: %w", err)
+	log.Logf("校验二进制 %s ...", bin)
+	if err := s.Tasks.Exec(ctx, taskID, log, "", nil, bin, "-v"); err != nil {
+		return fmt.Errorf("Nginx 版本校验失败: %w", err)
 	}
-
-	log.Logf("校验二进制 ...")
-	if err := s.Tasks.Exec(ctx, taskID, log, "", nil, s.binaryPath, "version"); err != nil {
-		return fmt.Errorf("Caddy 版本校验失败: %w", err)
+	if certbotBinary() == "" {
+		log.Logf("警告: certbot 未安装,auto HTTPS 将不可用(manual 证书不受影响)")
 	}
-	s.recordCaddyVariant(CaddyVariantStandard)
-	log.Logf("Caddy 安装完成(官方原版): %s", s.binaryPath)
+	log.Logf("Nginx 安装完成: %s", bin)
 	return nil
 }
 
-// installWaf WAF 增强版安装(dist 仓库托管的裸二进制,非 tar.gz):
-// 下载 → chmod → **落位前在临时路径完成全部校验**(exec version 通过后再跑 list-modules,
-// 输出须含 http.handlers.waf)→ 全过才原子 rename 落位并记录 caddy_variant=waf;
-// 产物异常时不落位(已有二进制不被覆盖)、不写 Setting,任务失败并提示可改装官方原版。
-func (s *WebsiteService) installWaf(ctx context.Context, log *TaskLogger, taskID uint) error {
-	url, err := caddyWafResolveURLFunc(ctx, s.Client, runtime.GOARCH)
-	if err != nil {
-		return err
-	}
-	log.Logf("开始下载 WAF 增强版 %s", url)
-	tmpPath, err := s.downloadCaddyArtifact(ctx, log, url)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmpPath)
-
-	if err := os.Chmod(tmpPath, 0o755); err != nil {
-		return fmt.Errorf("设置可执行权限失败: %w", err)
-	}
-	// 校验在临时路径完成,失败不触碰正式二进制
-	log.Logf("校验二进制 ...")
-	if err := s.Tasks.Exec(ctx, taskID, log, "", nil, tmpPath, "version"); err != nil {
-		return fmt.Errorf("Caddy 版本校验失败: %w", err)
-	}
-	out, err := wafExecListModules(tmpPath)
-	if err != nil {
-		return fmt.Errorf("WAF 产物校验失败(list-modules 执行失败): %s", summarizeOutput(out, err))
-	}
-	if !strings.Contains(out, wafCaddyModuleID) {
-		return fmt.Errorf("WAF 产物校验失败: 未检测到 %s 模块,下载产物可能异常,请改装官方原版(variant=standard)", wafCaddyModuleID)
-	}
-	if err := os.Rename(tmpPath, s.binaryPath); err != nil {
-		return fmt.Errorf("落位 Caddy 二进制失败: %w", err)
-	}
-	s.recordCaddyVariant(CaddyVariantWaf)
-	log.Logf("Caddy 安装完成(WAF 增强版,含 OWASP CRS): %s", s.binaryPath)
-	return nil
+func lookPathOK(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
 }
 
-// downloadCaddyArtifact 流式下载到 caddyDir 下的临时文件(进度每 5MB 进日志),返回临时文件路径;
-// 下载失败时清理临时文件。调用方负责后续清理(defer os.Remove)。
-func (s *WebsiteService) downloadCaddyArtifact(ctx context.Context, log *TaskLogger, url string) (string, error) {
-	if err := os.MkdirAll(s.caddyDir, 0o755); err != nil {
-		return "", fmt.Errorf("创建 Caddy 目录失败: %w", err)
-	}
-	tmp, err := os.CreateTemp(s.caddyDir, ".caddy-download-*")
-	if err != nil {
-		return "", fmt.Errorf("创建临时文件失败: %w", err)
-	}
-	tmpPath := tmp.Name()
-	tmp.Close()
-
-	var lastLoggedMB int64
-	if err := utils.Download(ctx, s.Client, url, tmpPath, func(total int64) {
-		mb := total / (5 * 1024 * 1024) // 每 5MB 输出一次
-		if mb > lastLoggedMB {
-			lastLoggedMB = mb
-			log.Logf("已下载 %d MB", mb*5)
-		}
-	}); err != nil {
-		os.Remove(tmpPath)
-		return "", err
-	}
-	info, _ := os.Stat(tmpPath)
-	log.Logf("下载完成,共 %d MB", info.Size()/(1024*1024))
-	return tmpPath, nil
-}
-
-// recordCaddyVariant 把安装变体写入 Setting caddy_variant(重复安装覆盖);
-// 失败仅记日志不阻断调用方(二进制已落位可用,variant 显示为空串,重装可覆盖)。
-func (s *WebsiteService) recordCaddyVariant(variant string) {
-	setting := model.Setting{Key: caddyVariantSetting, Value: variant}
-	if err := s.DB.Where("key = ?", caddyVariantSetting).Assign(setting).FirstOrCreate(&setting).Error; err != nil {
-		log.Printf("[litepanel] 记录 Caddy 变体(%s)失败: %v", variant, err)
-	}
-}
-
-// extractTarMember 从 tar.gz 包中解出指定名称的普通文件(忽略目录与其他成员)。
-func extractTarMember(tarPath, name, destPath string) error {
-	f, err := os.Open(tarPath)
-	if err != nil {
-		return fmt.Errorf("打开 Caddy 包失败: %w", err)
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return fmt.Errorf("解压 Caddy 包失败: %w", err)
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("读取 Caddy 包失败: %w", err)
-		}
-		if hdr.Typeflag != tar.TypeReg || filepath.Clean(hdr.Name) != name {
-			continue
-		}
-		out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-		if err != nil {
-			return fmt.Errorf("写出 Caddy 二进制失败: %w", err)
-		}
-		if _, err := io.Copy(out, tr); err != nil {
-			out.Close()
-			return fmt.Errorf("写出 Caddy 二进制失败: %w", err)
-		}
-		return out.Close()
-	}
-	return fmt.Errorf("Caddy 包中未找到 %s", name)
-}
-
-// Operate Caddy 生命周期:start/stop/restart。
+// Operate Nginx 生命周期:start/stop/restart。
 func (s *WebsiteService) Operate(operation string) error {
 	switch operation {
 	case "start":
+		s.mu.Lock()
+		s.stopped = false
+		s.mu.Unlock()
 		return s.Start()
 	case "stop":
+		s.mu.Lock()
+		s.stopped = true
+		s.mu.Unlock()
 		return s.Stop()
 	case "restart":
 		if err := s.Stop(); err != nil {
 			return err
 		}
+		s.mu.Lock()
+		s.stopped = false
+		s.mu.Unlock()
 		return s.Start()
 	default:
 		return Errf(400, "不支持的操作: %s", operation)
 	}
 }
 
-// Start 启动 Caddy 子进程(先保证主文件与各站点 .conf 已按当前站点数据生成;已在运行时幂等)。
+// Start 启动 Nginx 子进程(先生成并校验配置;已在运行时幂等)。
 func (s *WebsiteService) Start() error {
-	if !s.IsInstalled() {
-		return Errf(400, "Caddy 未安装")
+	return s.startInternal(false)
+}
+
+func (s *WebsiteService) startInternal(skipValidate bool) error {
+	bin := s.binaryPath()
+	if bin == "" {
+		return Errf(400, "Nginx 未安装")
 	}
 	confs, mainContent, enabled, err := s.renderAllConfs()
 	if err != nil {
 		return err
 	}
 	if enabled == 0 {
-		return Errf(400, "没有启用的站点,先创建并启用站点再启动 Caddy")
+		return Errf(400, "没有启用的站点,先创建并启用站点再启动 Nginx")
+	}
+	if err := s.ensureNginxDirs(); err != nil {
+		return err
+	}
+	if !skipValidate {
+		if err := s.validateConfs(mainContent, confs, 0, ""); err != nil {
+			return err
+		}
 	}
 	if err := s.writeAllConfs(confs, mainContent); err != nil {
 		return err
 	}
 	s.ensurePHPSiteLogFiles()
 	if s.IsRunning() {
-		return nil
-	}
-	if err := os.MkdirAll(s.caddyDir, 0o755); err != nil {
-		return Errf(500, "创建 Caddy 目录失败: %v", err)
+		return s.reloadInternal(skipValidate)
 	}
 	logFile, err := os.OpenFile(s.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		return Errf(500, "打开 Caddy 日志文件失败: %v", err)
+		return Errf(500, "打开 Nginx 日志文件失败: %v", err)
 	}
-	cmd := exec.Command(s.binaryPath, "run", "--config", s.configPath, "--adapter", "caddyfile")
+	cmd := exec.Command(bin, "-c", s.configPath, "-p", s.nginxDir, "-g", "daemon off;")
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		logFile.Close()
-		return Errf(500, "Caddy 启动失败: %v", err)
+		return Errf(500, "Nginx 启动失败: %v", err)
 	}
-	proc := &caddyProc{cmd: cmd, done: make(chan struct{})}
+	proc := &nginxProc{cmd: cmd, done: make(chan struct{})}
 	s.mu.Lock()
 	s.proc = proc
 	s.mu.Unlock()
@@ -671,10 +590,17 @@ func (s *WebsiteService) Start() error {
 		s.mu.Unlock()
 		logFile.Close()
 	}()
+	// 启动后短暂等待,进程秒退(如端口占用)时把错误带回
+	select {
+	case <-proc.done:
+		return Errf(500, "Nginx 启动后立即退出,请查看日志 %s", s.logPath)
+	case <-time.After(300 * time.Millisecond):
+	}
+	s.ensureAutoCertsAsync()
 	return nil
 }
 
-// Stop 停止 Caddy:SIGTERM 进程组,10s 未退出 SIGKILL;未运行时幂等。
+// Stop 停止 Nginx:SIGQUIT 优雅退出,10s 未退出 SIGKILL;未运行时幂等。
 func (s *WebsiteService) Stop() error {
 	s.mu.Lock()
 	proc := s.proc
@@ -684,7 +610,7 @@ func (s *WebsiteService) Stop() error {
 		return nil
 	}
 	if proc.cmd.Process != nil {
-		_ = syscall.Kill(-proc.cmd.Process.Pid, syscall.SIGTERM)
+		_ = syscall.Kill(-proc.cmd.Process.Pid, syscall.SIGQUIT)
 	}
 	select {
 	case <-proc.done:
@@ -697,15 +623,32 @@ func (s *WebsiteService) Stop() error {
 	return nil
 }
 
-// Reload 热加载配置;Caddy 未运行时跳过(返回 nil)。
+// Reload 热加载:先 nginx -t 校验当前磁盘配置,通过才 SIGHUP;未运行时跳过。
 func (s *WebsiteService) Reload() error {
+	return s.reloadInternal(false)
+}
+
+func (s *WebsiteService) reloadInternal(skipValidate bool) error {
 	if !s.IsRunning() {
 		return nil
 	}
-	cmd := exec.Command(s.binaryPath, "reload", "--config", s.configPath, "--adapter", "caddyfile")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return Errf(500, "Caddy 热加载失败: %s", summarizeOutput(string(out), err))
+	bin := s.binaryPath()
+	if bin == "" {
+		return Errf(400, "Nginx 未安装")
+	}
+	if !skipValidate {
+		if out, err := exec.Command(bin, "-t", "-c", s.configPath, "-p", s.nginxDir).CombinedOutput(); err != nil {
+			return Errf(500, "Nginx 配置校验失败: %s", summarizeOutput(string(out), err))
+		}
+	}
+	s.mu.Lock()
+	proc := s.proc
+	s.mu.Unlock()
+	if proc == nil || proc.cmd.Process == nil {
+		return nil
+	}
+	if err := syscall.Kill(proc.cmd.Process.Pid, syscall.SIGHUP); err != nil {
+		return Errf(500, "Nginx 热加载失败: %v", err)
 	}
 	return nil
 }
@@ -713,7 +656,7 @@ func (s *WebsiteService) Reload() error {
 // summarizeOutput 提取 stderr/stdout 摘要(截断 300 字符)。
 func summarizeOutput(out string, err error) string {
 	msg := strings.TrimSpace(out)
-	if msg == "" {
+	if msg == "" && err != nil {
 		msg = err.Error()
 	}
 	if len(msg) > 300 {
@@ -722,26 +665,51 @@ func summarizeOutput(out string, err error) string {
 	return msg
 }
 
-// Recover 面板启动恢复:先做 v2 布局存量迁移,再在已安装且存在 enabled 站点时自动拉起。
+// Recover 面板启动恢复:存量 Caddy 布局迁移提示 + 已安装且有 enabled 站点时自动拉起,
+// 并启动 ACME 续期巡检。
 func (s *WebsiteService) Recover() {
+	s.migrateLegacyCaddy()
+	s.startCertRenewLoop()
 	if !s.IsInstalled() {
 		return
 	}
-	s.migrateCaddyLayout()
 	var count int64
 	s.DB.Model(&model.Site{}).Where("enabled = ?", true).Count(&count)
 	if count == 0 {
 		return
 	}
 	if err := s.Start(); err != nil {
-		fmt.Fprintf(os.Stderr, "[litepanel] 自动拉起 Caddy 失败: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[litepanel] 自动拉起 Nginx 失败: %v\n", err)
 	}
 }
 
-// ---------- Caddyfile 生成 / 读取(v2 布局) ----------
+// migrateLegacyCaddy 存量 Caddy 数据目录存在时:站点数据在 DB 不受影响,
+// 按当前站点数据生成 Nginx 配置(旧 <DataDir>/caddy 保留不删,便于回滚)。
+func (s *WebsiteService) migrateLegacyCaddy() {
+	legacyDir := filepath.Join(s.Cfg.DataDir, "caddy")
+	if info, err := os.Stat(legacyDir); err != nil || !info.IsDir() {
+		return
+	}
+	if _, err := os.Stat(s.configPath); err == nil {
+		return // Nginx 配置已生成过
+	}
+	confs, mainContent, _, err := s.renderAllConfs()
+	if err != nil {
+		log.Printf("[litepanel] Caddy→Nginx 配置迁移失败(渲染): %v", err)
+		return
+	}
+	if err := s.ensureNginxDirs(); err != nil {
+		log.Printf("[litepanel] Caddy→Nginx 配置迁移失败: %v", err)
+		return
+	}
+	if err := s.writeAllConfs(confs, mainContent); err != nil {
+		log.Printf("[litepanel] Caddy→Nginx 配置迁移失败(写盘): %v", err)
+		return
+	}
+	log.Printf("[litepanel] 已按存量站点数据生成 Nginx 配置(旧 Caddy 目录保留在 %s)", legacyDir)
+}
 
-// caddyLayoutSetting Setting 键:配置布局版本(v2 = 主文件 import + 每站 .conf)。
-const caddyLayoutSetting = "caddy_layout"
+// ---------- Nginx 配置生成 / 读取 ----------
 
 // siteConf 单站渲染产物。
 type siteConf struct {
@@ -749,12 +717,12 @@ type siteConf struct {
 	content string
 }
 
-// siteConfPath 站点 conf 文件路径 <DataDir>/caddy/sites/site-<ID>.conf。
+// siteConfPath 站点 conf 文件路径 <DataDir>/nginx/sites/site-<ID>.conf。
 func (s *WebsiteService) siteConfPath(id uint) string {
 	return filepath.Join(s.sitesDir, fmt.Sprintf("site-%d.conf", id))
 }
 
-// loadResolvedSites 按当前站点数据加载全部站点并解析 upstream(docker 应用 → 127.0.0.1:<host 端口>)。
+// loadResolvedSites 按当前站点数据加载全部站点并解析 upstream。
 func (s *WebsiteService) loadResolvedSites() ([]model.Site, error) {
 	var sites []model.Site
 	if err := s.DB.Order("id ASC").Find(&sites).Error; err != nil {
@@ -766,16 +734,29 @@ func (s *WebsiteService) loadResolvedSites() ([]model.Site, error) {
 	return sites, nil
 }
 
-// renderSiteConf 渲染单个站点的 .conf 内容(解析 upstream 后走纯函数);
-// php 站点的 php_fastcgi 地址按站点 PHPVersion 解析(v0.16 多实例,unix socket);
-// waf 为 WAF 注入上下文(nil=不注入),须与全量渲染使用同一上下文(prevalidateSite 保证)。
+// genContext 单站点生成上下文(auto 证书路径按已签发文件判定)。
+func (s *WebsiteService) genContext(site *model.Site, waf *WafGenContext) *SiteGenContext {
+	ctx := &SiteGenContext{
+		HTTPPort:    s.httpPort,
+		HTTPSPort:   s.httpsPort,
+		SiteLogDir:  s.siteLogDir,
+		Waf:         waf,
+		AcmeWebroot: s.paths().AcmeWebroot,
+	}
+	if site.HTTPSMode == model.SiteHTTPSModeAuto {
+		ctx.AutoCertPath, ctx.AutoKeyPath = s.autoCertPaths(site)
+	}
+	return ctx
+}
+
+// renderSiteConf 渲染单个站点的 .conf 内容。
 func (s *WebsiteService) renderSiteConf(site *model.Site, waf *WafGenContext) string {
 	resolved := *site
 	resolved.Upstream = s.resolveUpstream(site)
-	return GenerateSiteConf(&resolved, s.PHPFPM.AddrFor(&resolved), s.siteLogDir, waf)
+	return GenerateSiteConf(&resolved, s.PHPFPM.AddrFor(&resolved), s.genContext(&resolved, waf))
 }
 
-// wafGenContext 按已加载站点计算 WAF 注入上下文(Waf 未接线 → nil)。
+// wafGenContext 按已加载站点计算 WAF 注入上下文。
 func (s *WebsiteService) wafGenContext(sites []model.Site) *WafGenContext {
 	if s.Waf == nil {
 		return nil
@@ -783,7 +764,7 @@ func (s *WebsiteService) wafGenContext(sites []model.Site) *WafGenContext {
 	return s.Waf.GenContextFor(sites)
 }
 
-// wafGenContextCurrent 按当前库内站点数据计算 WAF 注入上下文(单站即时渲染路径用)。
+// wafGenContextCurrent 按当前库内站点数据计算 WAF 注入上下文。
 func (s *WebsiteService) wafGenContextCurrent() *WafGenContext {
 	sites, err := s.loadResolvedSites()
 	if err != nil {
@@ -792,7 +773,7 @@ func (s *WebsiteService) wafGenContextCurrent() *WafGenContext {
 	return s.wafGenContext(sites)
 }
 
-// renderAllWithWaf 渲染全部站点 conf + 主文件,附返 WAF 注入上下文(调用方渲染单站替换内容时复用)。
+// renderAllWithWaf 渲染全部站点 conf + 主配置,附返 WAF 上下文。
 func (s *WebsiteService) renderAllWithWaf() ([]siteConf, string, int, *WafGenContext, error) {
 	sites, err := s.loadResolvedSites()
 	if err != nil {
@@ -807,22 +788,18 @@ func (s *WebsiteService) renderAllWithWaf() ([]siteConf, string, int, *WafGenCon
 		}
 		confs = append(confs, siteConf{id: sites[i].ID, content: s.renderSiteConf(&sites[i], waf)})
 	}
-	return confs, GenerateMainCaddyfile(sites, s.httpPort, s.httpsPort, waf != nil), enabled, waf, nil
+	return confs, GenerateMainNginxConf(s.paths(), s.httpPort, s.httpsPort), enabled, waf, nil
 }
 
-// renderAllConfs 渲染全部站点 conf + 主文件,返回启用站点数。
+// renderAllConfs 渲染全部站点 conf + 主配置,返回启用站点数。
 func (s *WebsiteService) renderAllConfs() ([]siteConf, string, int, error) {
 	confs, mainContent, enabled, _, err := s.renderAllWithWaf()
 	return confs, mainContent, enabled, err
 }
 
-// renderMainContent 仅渲染主文件内容(全局块 + import 行)。
+// renderMainContent 仅渲染主配置内容。
 func (s *WebsiteService) renderMainContent() (string, error) {
-	sites, err := s.loadResolvedSites()
-	if err != nil {
-		return "", err
-	}
-	return GenerateMainCaddyfile(sites, s.httpPort, s.httpsPort, s.wafGenContext(sites) != nil), nil
+	return GenerateMainNginxConf(s.paths(), s.httpPort, s.httpsPort), nil
 }
 
 // writeSiteConfContent 站点 conf 原子落盘(临时文件 + rename)。
@@ -851,35 +828,54 @@ func (s *WebsiteService) writeSiteConfContent(id uint, content string) error {
 	return nil
 }
 
-// writeAllConfs 落盘全部站点 conf 与主文件(临时目录会被 caddy validate 流程清理)。
+// writeAllConfs 落盘全部站点 conf 与主配置。
 func (s *WebsiteService) writeAllConfs(confs []siteConf, mainContent string) error {
-	if err := os.MkdirAll(s.sitesDir, 0o755); err != nil {
-		return Errf(500, "创建站点配置目录失败: %v", err)
+	if err := s.ensureNginxDirs(); err != nil {
+		return err
 	}
 	for _, cf := range confs {
 		if err := s.writeSiteConfContent(cf.id, cf.content); err != nil {
 			return err
 		}
 	}
-	return s.writeCaddyfileContent(mainContent)
+	return s.writeMainConfContent(mainContent)
 }
 
-// validateConfs 组装全量配置到临时目录(主文件 + sites/ 全部副本,changedID 站用 changedContent)
-// 并执行 caddy validate;二进制不存在(未安装/测试环境)→ 跳过(返回 nil,与现状一致)。
-// 校验不落盘正式文件;失败返回 500 带 stderr 摘要。
+// validateConfs 组装全量配置到临时目录并执行 nginx -t;未安装 nginx 时跳过。
+// 校验不落盘正式文件;失败返回 500 带 stderr 摘要,调用方不得落库/落盘。
 func (s *WebsiteService) validateConfs(mainContent string, confs []siteConf, changedID uint, changedContent string) error {
-	if !s.IsInstalled() {
+	bin := s.binaryPath()
+	if bin == "" {
 		return nil
 	}
-	tmpDir, err := os.MkdirTemp(s.caddyDir, ".validate-")
+	if err := s.ensureNginxDirs(); err != nil {
+		return err
+	}
+	tmpDir, err := os.MkdirTemp(s.nginxDir, ".validate-")
 	if err != nil {
 		return Errf(500, "创建校验临时目录失败: %v", err)
 	}
 	defer os.RemoveAll(tmpDir)
-	if err := os.MkdirAll(filepath.Join(tmpDir, "sites"), 0o755); err != nil {
-		return Errf(500, "创建校验临时目录失败: %v", err)
+	tmpPaths := NginxPaths{
+		Dir:           tmpDir,
+		SitesDir:      filepath.Join(tmpDir, "sites"),
+		ConfigPath:    filepath.Join(tmpDir, "nginx.conf"),
+		LogPath:       filepath.Join(tmpDir, "nginx.log"),
+		PidPath:       filepath.Join(tmpDir, "nginx.pid"),
+		MimeTypesPath: nginxMimeTypesPath(),
+		AcmeWebroot:   s.paths().AcmeWebroot,
 	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "Caddyfile"), []byte(mainContent), 0o644); err != nil {
+	for _, dir := range []string{tmpPaths.SitesDir,
+		filepath.Join(tmpDir, "tmp", "client_body"), filepath.Join(tmpDir, "tmp", "proxy"),
+		filepath.Join(tmpDir, "tmp", "fastcgi"), filepath.Join(tmpDir, "tmp", "uwsgi"),
+		filepath.Join(tmpDir, "tmp", "scgi")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return Errf(500, "创建校验临时目录失败: %v", err)
+		}
+	}
+	// 主配置按临时布局重新生成(站点 conf 内容与正式一致)
+	tmpMain := GenerateMainNginxConf(tmpPaths, s.httpPort, s.httpsPort)
+	if err := os.WriteFile(tmpPaths.ConfigPath, []byte(tmpMain), 0o644); err != nil {
 		return Errf(500, "写入校验临时文件失败: %v", err)
 	}
 	for _, cf := range confs {
@@ -887,21 +883,20 @@ func (s *WebsiteService) validateConfs(mainContent string, confs []siteConf, cha
 		if cf.id == changedID {
 			content = changedContent
 		}
-		name := filepath.Join(tmpDir, "sites", fmt.Sprintf("site-%d.conf", cf.id))
+		name := filepath.Join(tmpPaths.SitesDir, fmt.Sprintf("site-%d.conf", cf.id))
 		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
 			return Errf(500, "写入校验临时文件失败: %v", err)
 		}
 	}
-	cmd := exec.Command(s.binaryPath, "validate", "--config", filepath.Join(tmpDir, "Caddyfile"), "--adapter", "caddyfile")
+	cmd := exec.Command(bin, "-t", "-c", tmpPaths.ConfigPath, "-p", tmpDir)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return Errf(500, "配置校验失败: %s", summarizeOutput(string(out), err))
+		return Errf(500, "Nginx 配置校验失败: %s", summarizeOutput(string(out), err))
 	}
 	return nil
 }
 
-// prevalidateSite 站点保存前置校验:用内存态站点渲染 conf 替换其在全量配置中的现内容
-// 参与 caddy validate;失败时调用方不得落库,保证 rawMode 复位与字段变更不会先于磁盘生效。
+// prevalidateSite 站点保存前置校验:内存态站点参与全量 nginx -t,失败不落库。
 func (s *WebsiteService) prevalidateSite(site *model.Site) error {
 	if !s.IsInstalled() {
 		return nil
@@ -910,18 +905,28 @@ func (s *WebsiteService) prevalidateSite(site *model.Site) error {
 	if err != nil {
 		return err
 	}
+	// 新站点(ID=0)不在 confs 里,追加参与校验
+	found := false
+	for _, cf := range confs {
+		if cf.id == site.ID && site.ID != 0 {
+			found = true
+		}
+	}
+	if !found {
+		confs = append(confs, siteConf{id: site.ID, content: s.renderSiteConf(site, waf)})
+		return s.validateConfs(mainContent, confs, 0, "")
+	}
 	return s.validateConfs(mainContent, confs, site.ID, s.renderSiteConf(site, waf))
 }
 
-// applyConfig 站点变更后统一管线:渲染全部站点 conf → caddy validate(二进制存在时)→
-// 通过才落盘站点文件与主文件 → 热加载。零启用站点维持既有 Stop() 行为(占位文件写盘后停进程)。
+// applyConfig 站点变更后统一管线:渲染 → nginx -t → 落盘 → 热加载/自动拉起。
+// 零启用站点停进程;用户显式停止后不自动拉起。
 func (s *WebsiteService) applyConfig() error {
 	confs, mainContent, enabled, err := s.renderAllConfs()
 	if err != nil {
 		return err
 	}
 	if enabled == 0 {
-		// 落盘占位 conf 与主文件保持磁盘与库一致,再停进程
 		if err := s.writeAllConfs(confs, mainContent); err != nil {
 			return err
 		}
@@ -934,39 +939,23 @@ func (s *WebsiteService) applyConfig() error {
 		return err
 	}
 	s.ensurePHPSiteLogFiles()
-	return s.Reload()
+	if s.IsRunning() {
+		if err := s.reloadInternal(true); err != nil {
+			return err
+		}
+		s.ensureAutoCertsAsync()
+		return nil
+	}
+	s.mu.Lock()
+	stopped := s.stopped
+	s.mu.Unlock()
+	if s.IsInstalled() && !stopped {
+		return s.startInternal(true)
+	}
+	return nil
 }
 
-// migrateCaddyLayout 存量单文件布局一次性迁移(v0.8):
-// 主 Caddyfile 存在且不含 import sites/ → 按当前站点数据写全部站点 .conf、重写主文件、
-// 置 Setting caddy_layout="v2"。无主文件(未安装/首次)不处理,首次 applyConfig 按新布局自然写入。
-func (s *WebsiteService) migrateCaddyLayout() {
-	data, err := os.ReadFile(s.configPath)
-	if err != nil {
-		return // 无主文件不处理
-	}
-	if strings.Contains(string(data), importLine) {
-		return // 已是 v2 布局
-	}
-	confs, mainContent, _, err := s.renderAllConfs()
-	if err != nil {
-		log.Printf("[litepanel] 站点配置迁移失败(渲染): %v", err)
-		return
-	}
-	if err := s.writeAllConfs(confs, mainContent); err != nil {
-		log.Printf("[litepanel] 站点配置迁移失败(写盘): %v", err)
-		return
-	}
-	setting := model.Setting{Key: caddyLayoutSetting, Value: "v2"}
-	if err := s.DB.Where("key = ?", caddyLayoutSetting).Assign(setting).FirstOrCreate(&setting).Error; err != nil {
-		log.Printf("[litepanel] 记录配置布局版本失败: %v", err)
-		return
-	}
-	log.Printf("[litepanel] Caddyfile 已迁移为 v2 布局(主文件 import + 每站独立 .conf)")
-}
-
-// resolveUpstream 解析站点 upstream:upstreamAppId 指向 docker 应用时用 127.0.0.1:<第一个 host 端口>,
-// 否则(应用不存在/非 docker/无端口映射)用 upstream 字符串原样。
+// resolveUpstream 解析站点 upstream(docker 应用 → 127.0.0.1:<host 端口>)。
 func (s *WebsiteService) resolveUpstream(site *model.Site) string {
 	if site.UpstreamAppID == nil {
 		return site.Upstream
@@ -981,17 +970,17 @@ func (s *WebsiteService) resolveUpstream(site *model.Site) string {
 	return fmt.Sprintf("127.0.0.1:%d", app.Ports[0].Host)
 }
 
-// RenderCaddyfile 按当前站点数据渲染主 Caddyfile 内容(全局块 + import 行;站点指令在各站点 .conf 内)。
-func (s *WebsiteService) RenderCaddyfile() (string, error) {
+// RenderNginxConf 按当前站点数据渲染主 nginx.conf 内容。
+func (s *WebsiteService) RenderNginxConf() (string, error) {
 	return s.renderMainContent()
 }
 
-// writeCaddyfileContent 将配置全文原子落盘(临时文件 + rename)。
-func (s *WebsiteService) writeCaddyfileContent(content string) error {
-	if err := os.MkdirAll(s.caddyDir, 0o755); err != nil {
-		return Errf(500, "创建 Caddy 目录失败: %v", err)
+// writeMainConfContent 主配置原子落盘。
+func (s *WebsiteService) writeMainConfContent(content string) error {
+	if err := os.MkdirAll(s.nginxDir, 0o755); err != nil {
+		return Errf(500, "创建 Nginx 目录失败: %v", err)
 	}
-	tmp, err := os.CreateTemp(s.caddyDir, ".Caddyfile-*")
+	tmp, err := os.CreateTemp(s.nginxDir, ".nginx.conf-*")
 	if err != nil {
 		return Errf(500, "创建临时文件失败: %v", err)
 	}
@@ -999,21 +988,20 @@ func (s *WebsiteService) writeCaddyfileContent(content string) error {
 	if _, err := tmp.WriteString(content); err != nil {
 		tmp.Close()
 		os.Remove(tmpPath)
-		return Errf(500, "写入 Caddyfile 失败: %v", err)
+		return Errf(500, "写入 nginx.conf 失败: %v", err)
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpPath)
-		return Errf(500, "写入 Caddyfile 失败: %v", err)
+		return Errf(500, "写入 nginx.conf 失败: %v", err)
 	}
 	if err := os.Rename(tmpPath, s.configPath); err != nil {
 		os.Remove(tmpPath)
-		return Errf(500, "落盘 Caddyfile 失败: %v", err)
+		return Errf(500, "落盘 nginx.conf 失败: %v", err)
 	}
 	return nil
 }
 
-// ReadConfig 读取主 Caddyfile 全文;文件不存在时返回按当前站点数据即时渲染的内容(不落盘;
-// 零启用站点返回空串,与旧布局语义一致)。
+// ReadConfig 读取主 nginx.conf 全文;不存在时即时渲染(不落盘)。
 func (s *WebsiteService) ReadConfig() (string, error) {
 	data, err := os.ReadFile(s.configPath)
 	if err == nil {
@@ -1029,7 +1017,148 @@ func (s *WebsiteService) ReadConfig() (string, error) {
 		}
 		return mainContent, nil
 	}
-	return "", Errf(500, "读取 Caddyfile 失败: %v", err)
+	return "", Errf(500, "读取 nginx.conf 失败: %v", err)
+}
+
+// ---------- ACME 自动 HTTPS(certbot HTTP-01) ----------
+
+// letsEncryptDir certbot 证书根目录(env 可覆盖,测试用)。
+func letsEncryptDir() string {
+	if v := os.Getenv("LITEPANEL_LETSENCRYPT_DIR"); v != "" {
+		return v
+	}
+	return "/etc/letsencrypt"
+}
+
+// autoDomains 站点可自动签发的域名(域名条目且非通配符)。
+func autoDomains(site *model.Site) []string {
+	var out []string
+	for _, d := range site.Domains {
+		if isSiteAddrEntry(d) || strings.HasPrefix(d, "*.") {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// autoCertPaths 已签发证书路径(certbot lineage 以首个域名命名);文件不存在返回空。
+func (s *WebsiteService) autoCertPaths(site *model.Site) (string, string) {
+	domains := autoDomains(site)
+	if len(domains) == 0 {
+		return "", ""
+	}
+	dir := filepath.Join(letsEncryptDir(), "live", domains[0])
+	cert := filepath.Join(dir, "fullchain.pem")
+	key := filepath.Join(dir, "privkey.pem")
+	if _, err := os.Stat(cert); err != nil {
+		return "", ""
+	}
+	if _, err := os.Stat(key); err != nil {
+		return "", ""
+	}
+	return cert, key
+}
+
+// certExpiringSoon 证书是否 30 天内到期(解析失败按需续期处理)。
+func certExpiringSoon(certPath string) bool {
+	data, err := os.ReadFile(certPath)
+	if err != nil {
+		return true
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return true
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return true
+	}
+	return time.Until(cert.NotAfter) < 30*24*time.Hour
+}
+
+// ensureAutoCertsAsync 异步为 auto 站点签发/续期证书(需 nginx 运行中供 HTTP-01 挑战)。
+// 每站 1 小时冷却,防域名未解析时反复打 Let's Encrypt 限流。
+func (s *WebsiteService) ensureAutoCertsAsync() {
+	if certbotBinary() == "" || !s.IsRunning() {
+		return
+	}
+	var sites []model.Site
+	if err := s.DB.Where("enabled = ? AND https_mode = ?", true, model.SiteHTTPSModeAuto).Find(&sites).Error; err != nil {
+		return
+	}
+	for i := range sites {
+		site := sites[i]
+		domains := autoDomains(&site)
+		if len(domains) == 0 {
+			continue
+		}
+		certPath, _ := s.autoCertPaths(&site)
+		if certPath != "" && !certExpiringSoon(certPath) {
+			continue
+		}
+		s.acmeMu.Lock()
+		if s.acmeBusy[site.ID] || time.Since(s.acmeLast[site.ID]) < time.Hour {
+			s.acmeMu.Unlock()
+			continue
+		}
+		s.acmeBusy[site.ID] = true
+		s.acmeLast[site.ID] = time.Now()
+		s.acmeMu.Unlock()
+		go func(site model.Site, domains []string) {
+			defer func() {
+				s.acmeMu.Lock()
+				delete(s.acmeBusy, site.ID)
+				s.acmeMu.Unlock()
+			}()
+			if err := s.issueAutoCert(&site, domains); err != nil {
+				log.Printf("[litepanel] 站点 %d 自动证书签发失败(域名需解析到本机): %v", site.ID, err)
+				return
+			}
+			log.Printf("[litepanel] 站点 %d 自动证书已签发: %s", site.ID, strings.Join(domains, ","))
+			if err := s.applyConfig(); err != nil {
+				log.Printf("[litepanel] 站点 %d 证书生效热加载失败: %v", site.ID, err)
+			}
+		}(site, domains)
+	}
+}
+
+// issueAutoCert 调 certbot webroot 签发(HTTP-01)。
+func (s *WebsiteService) issueAutoCert(site *model.Site, domains []string) error {
+	bin := certbotBinary()
+	if bin == "" {
+		return fmt.Errorf("certbot 未安装")
+	}
+	if err := s.ensureNginxDirs(); err != nil {
+		return err
+	}
+	args := []string{"certonly", "--webroot", "-w", s.paths().AcmeWebroot,
+		"--cert-name", domains[0],
+		"--non-interactive", "--agree-tos", "--register-unsafely-without-email",
+		"--keep-until-expiring"}
+	for _, d := range domains {
+		args = append(args, "-d", d)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s", summarizeOutput(string(out), err))
+	}
+	return nil
+}
+
+// startCertRenewLoop 每 12 小时巡检 auto 证书续期。
+func (s *WebsiteService) startCertRenewLoop() {
+	s.renewOnce.Do(func() {
+		go func() {
+			ticker := time.NewTicker(12 * time.Hour)
+			defer ticker.Stop()
+			for range ticker.C {
+				s.ensureAutoCertsAsync()
+			}
+		}()
+	})
 }
 
 // ---------- 站点 CRUD ----------
@@ -1214,7 +1343,7 @@ func (s *WebsiteService) GetSite(viewer *Viewer, id uint) (*model.Site, error) {
 // (类型校验 → 域名校验 → Type 推导 Mode/root → 规则校验 → 创建根目录),
 // static/php 类型在全部校验通过后才创建根目录并写入占位首页(避免 400 请求留下半成品目录);
 // php 站点 phpVersion 缺省回填默认运行环境 minor(v0.16);
-// 成功后重生成 Caddyfile 并热加载,php 站点保存成功后异步拉起对应版本实例(失败仅记日志)。
+// 成功后重生成 Nginx 配置并热加载,php 站点保存成功后异步拉起对应版本实例(失败仅记日志)。
 func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Site, error) {
 	if err := s.validateSiteType(site); err != nil {
 		return nil, err
@@ -1358,7 +1487,7 @@ func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Si
 	return site, nil
 }
 
-// OperateSite enable/disable(v0.5 归属校验),成功后重生成 Caddyfile 并热加载;
+// OperateSite enable/disable(v0.5 归属校验),成功后重生成 Nginx 配置并热加载;
 // php 站点 enable 后异步拉起对应版本实例(失败仅记日志)。
 func (s *WebsiteService) OperateSite(viewer *Viewer, id uint, operation string) (*model.Site, error) {
 	site, err := s.GetSite(viewer, id)
@@ -1429,7 +1558,7 @@ func (s *WebsiteService) MarkSiteOpenPort(id uint, open bool) error {
 
 // DeleteSite 删除站点(v0.5 归属校验;v0.7 被共享且含 delete 权限者可删,由 API 层把关),
 // 成功后删除该站点的访问日志与 PHP 错误日志文件及滚动归档(失败仅记日志,不阻断删除)、
-// 级联清理共享授权(失败仅记日志)并重生成 Caddyfile 热加载;
+// 级联清理共享授权(失败仅记日志)并重生成 Nginx 配置热加载;
 // v0.10.1:binary 站点删除后联动卸载其关联本地进程应用(v0.11 推广到 node/go/python/java,
 // 见 uninstallLinkedApp,其他类型无联动)。
 func (s *WebsiteService) DeleteSite(viewer *Viewer, id uint) error {
@@ -1441,11 +1570,8 @@ func (s *WebsiteService) DeleteSite(viewer *Viewer, id uint) error {
 		return Errf(500, "删除站点失败: %v", err)
 	}
 	s.removeSiteLogs(site.ID, s.SiteLogPath(site.ID), "访问日志")
+	s.removeSiteLogs(site.ID, s.SiteErrorLogPath(site.ID), "错误日志")
 	s.removeSiteLogs(site.ID, s.SitePHPLogPath(site.ID), "PHP 错误日志")
-	// WAF 审计日志一并清理(Waf 未接线时跳过)
-	if s.Waf != nil {
-		s.removeSiteLogs(site.ID, s.Waf.AuditLogPath(site.ID), "WAF 审计日志")
-	}
 	// 站点 conf 一并删除(残留会被主文件 import 继续加载;失败仅记日志,applyConfig 会重写主文件)
 	if err := os.Remove(s.siteConfPath(site.ID)); err != nil && !os.IsNotExist(err) {
 		log.Printf("[litepanel] 删除站点 %d 的配置文件失败: %v", site.ID, err)
@@ -1686,6 +1812,15 @@ func (s *WebsiteService) validateDomains(site *model.Site, excludeID uint) error
 
 // validateRules Mode/HTTPSMode 业务规则校验(Mode 应已由 Type 推导)。
 func (s *WebsiteService) validateRules(site *model.Site) error {
+	// Nginx 配置注入防御:进入配置文件的字段不得含空白/分号/花括号/换行
+	for _, f := range []struct{ name, value string }{
+		{"upstream", site.Upstream}, {"root", site.Root},
+		{"certPath", site.CertPath}, {"keyPath", site.KeyPath},
+	} {
+		if strings.ContainsAny(f.value, " \t\r\n;{}") {
+			return Errf(400, "%s 不能包含空白、分号或花括号", f.name)
+		}
+	}
 	switch site.Mode {
 	case model.SiteModeProxy:
 		hasApp := site.UpstreamAppID != nil
@@ -1788,6 +1923,9 @@ func (s *WebsiteService) validateConfigPanelRules(site *model.Site) error {
 		if strings.TrimSpace(pr.Target) == "" {
 			return Errf(400, "路径代理目标不能为空")
 		}
+		if strings.ContainsAny(pr.Path, " \t\r\n;{}") || strings.ContainsAny(pr.Target, " \t\r\n;{}") {
+			return Errf(400, "路径代理规则不能包含空白、分号或花括号")
+		}
 	}
 	// 防盗链:enabled 时 domains 1..20(逐项过域名校验)、exts 每项 ^[a-z0-9]{1,8}$ 且 1..30 个
 	if h := site.Hotlink; h != nil && h.Enabled {
@@ -1837,7 +1975,7 @@ func (s *WebsiteService) validateConfigPanelRules(site *model.Site) error {
 //   - code ∈ {301,302,307,308};type ∈ {host,path}
 //   - path 型:from 以 / 开头、长度>1、无空白与 {};to 非空
 //   - host 型:from 过 validSiteEntry(合法域名/地址条目)且不得与任何站点域名重复
-//     (地址条目重复由 caddy validate 兜底);to 非空、http(s):// 开头、无 {}
+//     (地址条目重复由 nginx -t 兜底);to 非空、http(s):// 开头、无 {}
 func (s *WebsiteService) validateRedirectRule(r model.SiteRedirect) error {
 	switch r.Code {
 	case 301, 302, 307, 308:
@@ -1873,8 +2011,8 @@ func (s *WebsiteService) validateRedirectRule(r model.SiteRedirect) error {
 	if strings.TrimSpace(r.To) == "" {
 		return Errf(400, "重定向目标不能为空")
 	}
-	if strings.ContainsAny(r.To, "{}") {
-		return Errf(400, "重定向目标不能包含花括号: %s", r.To)
+	if strings.ContainsAny(r.To, " \t\r\n;{}") {
+		return Errf(400, "重定向目标不能包含空白、分号或花括号: %s", r.To)
 	}
 	if r.Type == siteRedirectHost && !strings.HasPrefix(r.To, "http://") && !strings.HasPrefix(r.To, "https://") {
 		return Errf(400, "host 型重定向目标必须以 http(s):// 开头: %s", r.To)
@@ -1943,7 +2081,7 @@ func (s *WebsiteService) UpdateSiteConfig(site *model.Site, req UpdateSiteConfig
 	}
 	// 主文件缺失(从未生成过)时补齐,保证 reload/启动可用
 	if _, err := os.Stat(s.configPath); os.IsNotExist(err) {
-		if err := s.writeCaddyfileContent(mainContent); err != nil {
+		if err := s.writeMainConfContent(mainContent); err != nil {
 			return nil, err
 		}
 	}
@@ -2055,4 +2193,44 @@ func fetchPublicIP() *string {
 		return nil
 	}
 	return &ip
+}
+
+// publicIPClient 公网 IP 探测客户端(5s 超时)。
+var publicIPClient = &http.Client{Timeout: 5 * time.Second}
+
+// extractTarMember 从 tar.gz 包中解出指定名称的普通文件(runtime 安装共用)。
+func extractTarMember(tarPath, name, destPath string) error {
+	f, err := os.Open(tarPath)
+	if err != nil {
+		return fmt.Errorf("打开压缩包失败: %w", err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("解压失败: %w", err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("读取压缩包失败: %w", err)
+		}
+		if hdr.Typeflag != tar.TypeReg || filepath.Clean(hdr.Name) != name {
+			continue
+		}
+		out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			return fmt.Errorf("写出文件失败: %w", err)
+		}
+		if _, err := io.Copy(out, tr); err != nil {
+			out.Close()
+			return fmt.Errorf("写出文件失败: %w", err)
+		}
+		return out.Close()
+	}
+	return fmt.Errorf("压缩包中未找到 %s", name)
 }

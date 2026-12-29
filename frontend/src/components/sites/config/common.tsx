@@ -21,7 +21,7 @@ export function usePaneSave(site: Site, onSaved: (site: Site) => void) {
   return useMutation({
     mutationFn: (payload: UpdateSitePayload) => api.updateSite(site.id, payload),
     onSuccess: (updated) => {
-      toast('已保存,Caddy 配置已更新', 'success')
+      toast('已保存,Nginx 配置已更新', 'success')
       void queryClient.invalidateQueries({ queryKey: qk.sites })
       onSaved(updated)
     },

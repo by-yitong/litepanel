@@ -536,7 +536,7 @@ func TestAppBindExpiryAndSweep(t *testing.T) {
 	if _, _, err := svc.DecideAppBind(graceID, testUser(1), true, issue); err != nil {
 		t.Fatalf("批准失败: %v", err)
 	}
-	setExpires(graceID, -time.Minute) // 过期 1 分钟,仍在 10 分钟宽限内
+	setExpires(graceID, -time.Minute)                 // 过期 1 分钟,仍在 10 分钟宽限内
 	if _, _, err := svc.NewAppTicket(1); err != nil { // 触发 sweepLocked
 		t.Fatalf("触发清扫失败: %v", err)
 	}

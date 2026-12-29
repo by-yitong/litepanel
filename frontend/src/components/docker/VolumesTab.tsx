@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HardDrive, Plus, Trash2 } from 'lucide-react'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { DockerVolume } from '../../api/types'
 import { Button } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
@@ -19,33 +20,6 @@ import { useToast } from '../ui/Toast'
 
 /** 与后端同款的卷名校验(前端先挡一轮,后端仍权威) */
 const VOLUME_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/
-
-interface VolumeRowProps {
-  volume: DockerVolume
-  onDelete: (volume: DockerVolume) => void
-}
-
-/** 存储卷行:memo 化,删除回调稳定 */
-const VolumeRow = memo(function VolumeRow({ volume, onDelete }: VolumeRowProps) {
-  return (
-    <tr>
-      <td className="max-w-72">
-        <span className="block truncate font-mono text-xs font-medium text-slate-900" title={volume.name}>
-          {volume.name}
-        </span>
-      </td>
-      <td className="font-mono text-xs">{volume.driver}</td>
-      <td>
-        <div className="flex justify-end">
-          <Button size="sm" variant="danger" onClick={() => onDelete(volume)}>
-            <Trash2 className="size-3.5" />
-            删除
-          </Button>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 /** 新建存储卷弹窗(挂载即重置表单) */
 function VolumeCreateDialog({ onClose }: { onClose: () => void }) {
@@ -148,20 +122,46 @@ export function VolumesTab() {
           <EmptyState icon={HardDrive} title="暂无存储卷" description="新建存储卷持久化容器数据" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>驱动</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {volumes.map((volume) => (
-                  <VolumeRow key={volume.name} volume={volume} onDelete={openRemove} />
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              data={volumes}
+              rowKey={(volume) => volume.name}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (volume) => volume.name,
+                  cellClassName: 'max-w-72',
+                  cell: (volume) => (
+                    <span
+                      className="block truncate font-mono text-xs font-medium text-slate-900"
+                      title={volume.name}
+                    >
+                      {volume.name}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'driver',
+                  header: '驱动',
+                  accessor: (volume) => volume.driver,
+                  cellClassName: 'font-mono text-xs',
+                  cell: (volume) => volume.driver,
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (volume) => (
+                    <div className="flex justify-end">
+                      <Button size="sm" variant="danger" onClick={() => openRemove(volume)}>
+                        <Trash2 className="size-3.5" />
+                        删除
+                      </Button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

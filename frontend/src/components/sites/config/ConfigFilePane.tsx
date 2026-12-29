@@ -57,7 +57,7 @@ export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
     onError: (err) => {
       // validate/reload 失败:500 带 stderr 摘要,行内完整展示
       setActionError(err instanceof Error ? err.message : '保存失败,请重试')
-      toast('配置保存失败:caddy validate 未通过', 'error')
+      toast('配置保存失败:nginx -t 未通过', 'error')
     },
     onSettled: () => setPending(null),
   })
@@ -78,7 +78,7 @@ export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="配置文件"
-      description="本站独立 Caddy 配置(.conf);保存会先经 caddy validate,失败不落盘"
+      description="本站独立 Nginx 配置(.conf);保存会先经 nginx -t,失败不落盘"
     >
       <div className="space-y-3">
         {!canManage ? <ReadOnlyNote /> : null}
@@ -89,7 +89,7 @@ export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
         ) : null}
         {actionError ? (
           <div role="alert" className="rounded-lg bg-red-500/10 px-3 py-2.5 text-xs leading-relaxed text-danger-ink">
-            <p className="font-medium">保存失败,caddy validate 未通过(配置未落盘):</p>
+            <p className="font-medium">保存失败,nginx -t 未通过(配置未落盘):</p>
             <pre className="lp-scroll mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono">
               {actionError}
             </pre>

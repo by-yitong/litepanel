@@ -758,7 +758,7 @@ Task 模型:
 }
 ```
 
-`targetType` 取 `app`/`runtime`/`component`,`targetId` 为对应记录 id(可为 `null`,如 Caddy 安装任务);`startedAt`/`finishedAt` 未发生时为 `null`;取消的任务 `error="已取消"`。面板重启会把遗留 `pending/running` 任务标记 `failed`,`error="面板重启导致任务中断"`。`userId`/`username` 为发起人(v0.5);普通用户仅能查看/取消自己的任务。
+`targetType` 取 `app`/`runtime`/`component`,`targetId` 为对应记录 id(可为 `null`,如 Nginx 安装任务);`startedAt`/`finishedAt` 未发生时为 `null`;取消的任务 `error="已取消"`。面板重启会把遗留 `pending/running` 任务标记 `failed`,`error="面板重启导致任务中断"`。`userId`/`username` 为发起人(v0.5);普通用户仅能查看/取消自己的任务。
 
 ### GET /api/v1/tasks?status=&type=&page=1&pageSize=20
 
@@ -851,19 +851,20 @@ Task 模型:
 
 ---
 
-## Websites 网站模块(Caddy)
+## Websites 网站模块(Nginx)
 
-面板用 Caddy 做网站反向代理/静态托管:Caddy 二进制由面板安装,以子进程方式托管,站点数据自动生成 Caddyfile 并热加载。
+面板用 Nginx 做网站反向代理/静态托管:Nginx 由系统包管理器安装,面板以子进程方式托管自己的实例(配置全部收在数据目录内),站点数据自动生成 nginx.conf 并热加载。存量 Caddy 版升级时:站点数据库记录原样保留,启动时按现有站点重新生成 Nginx 配置,旧 `dataDir/caddy/` 目录保留不删便于回滚;但 custom 伪静态与 RawMode 手改配置里的旧 Caddy 指令不会自动转换,须人工改写为 Nginx 语法。
 
-- 二进制:`dataDir/caddy/caddy`;配置:`dataDir/caddy/Caddyfile`(主文件,v0.8 起为全局块 + `import sites/*.conf`,每站指令在 `dataDir/caddy/sites/site-<ID>.conf`);日志:`dataDir/caddy/caddy.log`
-- 监听端口默认 80/443,可用环境变量 `LITEPANEL_CADDY_HTTP_PORT` / `LITEPANEL_CADDY_HTTPS_PORT` 覆盖(仅与默认不同时,生成的主文件才输出 `{ http_port / https_port }` 全局块)
-- 进程策略与本地应用一致:**面板退出时停止 Caddy**;面板启动时若已安装且存在 `enabled=true` 站点则自动拉起(启动时若检测到 v1 单文件存量布局会一次性迁移为 v2:写全部站点 .conf、重写主文件、置 Setting `caddy_layout=v2`)
-- v0.8 站点变更统一管线:渲染变更站点 .conf → 组装全量到临时目录执行 `caddy validate`(二进制已安装时;失败返回 500 带 stderr 摘要且**不落盘**)→ 通过后原子落盘站点文件与主文件 → `caddy reload` 热加载,**热加载失败返回 500**(message 含 caddy 输出摘要),站点数据已保存生效;零启用站点维持落盘占位后停进程的行为
-- 站点访问日志:每个 `enabled=true` 站点块内输出 `log` 指令(JSON 格式),独立落盘到 `dataDir/logs/sites/site-<ID>.log`(10MB 滚动保留 3 份);查看接口见 [GET /sites/:id/logs](#get-apiv1sitesidlogstail200follow01)
+- 二进制:系统 nginx(依次探测 `LITEPANEL_NGINX_BIN`、`/usr/sbin/nginx`、`/usr/bin/nginx`、`/usr/local/sbin/nginx`、`/usr/local/bin/nginx`、PATH、`<dataDir>/nginx/nginx`);配置:`dataDir/nginx/nginx.conf`(主文件,含全局/http 配置、默认 server 与 `include <dataDir>/nginx/sites/*.conf`,每站 server 块在 `dataDir/nginx/sites/site-<ID>.conf`);日志:`dataDir/nginx/nginx.log`;ACME webroot:`dataDir/nginx/acme-webroot`
+- 监听端口默认 80/443,可用环境变量 `LITEPANEL_NGINX_HTTP_PORT` / `LITEPANEL_NGINX_HTTPS_PORT` 覆盖(兼容旧名 `LITEPANEL_CADDY_HTTP_PORT` / `LITEPANEL_CADDY_HTTPS_PORT`)
+- 进程策略与本地应用一致:**面板退出时停止 Nginx**;面板启动时若已安装且存在 `enabled=true` 站点则自动拉起。用户显式 stop 后站点变更不再自动拉起,start/restart 后恢复。零启用站点停进程
+- 站点变更统一管线:渲染全部站点 .conf → 组装到临时目录执行真 `nginx -t`(二进制已安装时;失败返回 500 带 stderr 摘要且**不落盘、不落库**)→ 通过后原子落盘 → 已运行则 SIGHUP 热加载,未运行且未显式停止则自动启动;**热加载失败返回 500**(message 含 nginx 输出摘要),站点数据已保存
+- HTTPS 三模式:`http` 仅 HTTP;`manual` 自有证书(HTTPS + HTTP 301 跳转);`auto` 由 certbot 以 HTTP-01 自动签发/续期——域名必须解析到本机且 80 端口可达,**通配符域名不支持**;未签发前站点先以 HTTP 服务并保留 `/.well-known/acme-challenge/` 路径,签发成功后自动切换 HTTPS;面板每 12 小时巡检续期(到期前 30 天内续),单站签发失败有 1 小时冷却防打爆 Let's Encrypt 限流。证书位于 `/etc/letsencrypt/live/<首个域名>/`(可用 `LITEPANEL_LETSENCRYPT_DIR` 覆盖根目录)
+- 站点访问日志:每个 `enabled=true` 站点块内输出 `access_log`(JSON 格式 `litepanel_json`),独立落盘到 `dataDir/logs/sites/site-<ID>.log`(10MB 滚动保留 3 份);WAF 命中请求另以 `litepanel_waf` 格式写入同文件供事件采集;查看接口见 [GET /sites/:id/logs](#get-apiv1sitesidlogstail200follow01)
 
 ### GET /api/v1/websites/status
 
-Caddy 状态(需认证;所有人可读,普通用户用于站点页展示)。`installed` 由二进制文件判定;`running` 由面板进程句柄判定;`version` 实时执行 `caddy version` 获取(失败为空串);`variant` 为安装变体 `standard`(官方原版)或 `waf`(WAF 增强版,内嵌 coraza WAF 引擎),**空串 = Caddy 未安装或存量安装未知**(该值取自安装成功后记录的 Setting,不做实时探测;运行时插件真伪以 [GET /waf/status](waf.md) 的 `available`(list-modules 探测)为准)。
+Nginx 状态(需认证;所有人可读,普通用户用于站点页展示)。`installed` 由二进制探测判定;`running` 由面板进程句柄判定;`version` 实时执行 `nginx -v` 解析(失败为空串);`certbot` 表示 certbot 是否已安装(auto HTTPS 前提)。
 
 ```json
 // 200
@@ -871,15 +872,15 @@ Caddy 状态(需认证;所有人可读,普通用户用于站点页展示)。`ins
   "code": 0,
   "message": "success",
   "data": {
-    "caddy": {
+    "nginx": {
       "installed": false,
       "version": "",
       "running": false,
       "httpPort": 80,
       "httpsPort": 443,
-      "binaryPath": "/opt/litepanel/caddy/caddy",
-      "configPath": "/opt/litepanel/caddy/Caddyfile",
-      "variant": ""
+      "binaryPath": "/usr/sbin/nginx",
+      "configPath": "/opt/litepanel/nginx/nginx.conf",
+      "certbot": false
     }
   }
 }
@@ -887,29 +888,18 @@ Caddy 状态(需认证;所有人可读,普通用户用于站点页展示)。`ins
 
 ### POST /api/v1/websites/install
 
-安装 Caddy(需认证,**admin-only**)。body 可选,缺省 `standard`:
-
-```json
-{ "variant": "standard" }
-```
-
-- `variant=standard`(缺省):安装**官方原版**。异步任务(`type=component_install`,`targetType=component`):流式下载官方 tar.gz 到 `dataDir/caddy/caddy`(进度每 5MB 进任务日志)→ 解出 caddy 成员 → chmod 0755 → 原子落位 → 执行 `caddy version` 校验并记入日志。下载地址经 GitHub API 解析 `https://github.com/caddyserver/caddy` 最新 release 的 `caddy_<版本>_linux_amd64.tar.gz`(arm64 对应 `_arm64`)
-- `variant=waf`:安装 **WAF 增强版**(dist 仓库托管的**裸二进制**,非 tar.gz,内嵌 coraza WAF 引擎)。任务流程:下载 → chmod 0755 → **落位前在临时路径完成全部校验**(先 `exec version`,再执行 `list-modules`,输出须含 `http.handlers.waf` 模块)→ 全部通过才原子落位并记录 `caddy_variant=waf`;**产物异常**(模块缺失/命令失败)→ 任务 `failed`,错误信息提示可改装官方原版,此时**不落位**(已有二进制不被覆盖)、不写 Setting。下载地址(冻结):`https://github.com/by-yitong/litepanel-dist/releases/latest/download/caddy-waf-linux-amd64`,可用环境变量 `LITEPANEL_CADDY_WAF_URL` 覆盖整串 URL
-- 成功后记录 Setting `caddy_variant`(重复安装覆盖),`GET /websites/status` 的 `variant` 据此展示;任务日志分别注明「官方原版」/「WAF 增强版(含 OWASP CRS)」
-- `variant` 白名单 `standard|waf`,缺省按 `standard`,携带其他值 → 400 且不创建任务;成功审计 `caddy.install` 的 detail 记录变体(如 `variant=waf`)
+安装 Nginx(需认证,**admin-only**)。无请求体。异步任务(`type=component_install`,`targetType=component`):经系统包管理器(apt-get/dnf/yum/apk 自动探测)安装 `nginx certbot`,任务日志实时输出;安装后 best-effort 停用系统 nginx 服务(`systemctl disable --now nginx`),因为面板以子进程托管自己的实例,避免抢占 80/443;最后以 `nginx -v` 校验,certbot 缺失仅警告(auto HTTPS 不可用)。成功审计 `nginx.install`。
 
 ```json
 // 200
 { "code": 0, "message": "success", "data": { "taskId": 10 } }
 // 400 已安装
-{ "code": 400, "message": "Caddy 已安装", "data": null }
-// 400 非法 variant
-{ "code": 400, "message": "不支持的 Caddy 安装变体: xxx(仅支持 standard/waf)", "data": null }
+{ "code": 400, "message": "Nginx 已安装", "data": null }
 ```
 
 ### POST /api/v1/websites/operations
 
-Caddy 生命周期操作(需认证,**admin-only**)。`operation` 取 `start|stop|restart`;未安装 → 400;`start` 前保证 Caddyfile 已按当前站点生成。
+Nginx 生命周期操作(需认证,**admin-only**)。`operation` 取 `start|stop|restart`;未安装 → 400;`start` 前保证 nginx.conf 已按当前站点生成并通过 `nginx -t`。
 
 ```json
 // 请求
@@ -917,35 +907,30 @@ Caddy 生命周期操作(需认证,**admin-only**)。`operation` 取 `start|stop
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 未安装
-{ "code": 400, "message": "Caddy 未安装", "data": null }
+{ "code": 400, "message": "Nginx 未安装", "data": null }
 // 400 非法操作
 { "code": 400, "message": "不支持的操作: xxx", "data": null }
 // 500 启动失败
-{ "code": 500, "message": "Caddy 启动失败: ...", "data": null }
+{ "code": 500, "message": "Nginx 启动失败: ...", "data": null }
 ```
 
 ### GET /api/v1/websites/logs?tail=200&follow=0|1
 
-Caddy 日志(需认证,**admin-only**,支持 `?token=`),读 `dataDir/caddy/caddy.log`,follow 语义同通用约定(text/SSE)。
+Nginx 日志(需认证,**admin-only**,支持 `?token=`),读 `dataDir/nginx/nginx.log`,follow 语义同通用约定(text/SSE)。
 
 ### GET /api/v1/websites/config
 
-当前生成的主 Caddyfile 全文(需认证,**admin-only**),便于调试。v0.8 起主文件 = 全局块(仅端口非默认时)+ `import sites/*.conf`,站点指令在各站点 .conf 内(站点级配置查看见 [GET /sites/:id/config](#get-apiv1sitesidconfig))。文件不存在时返回按当前站点数据即时生成的主文件内容(不落盘;零启用站点返回空串)。
-
-```json
-// 200
-{ "code": 0, "message": "success", "data": { "content": "import sites/*.conf\n" } }
-```
+当前生成的主 nginx.conf 全文(需认证,**admin-only**),便于调试。主文件含全局/http 配置、默认 server 与 `include .../sites/*.conf`,站点 server 块在各站点 .conf 内(站点级配置查看见 [GET /sites/:id/config](#get-apiv1sitesidconfig))。文件不存在时返回按当前站点数据即时生成的主文件内容(不落盘)。
 
 ### PHP-FPM(php 站点运行时,v0.16 多实例)
 
-php 站点由面板托管的 php-fpm 进程承接(`php_fastcgi`);**v0.16 起按 PHP 版本多实例**,每个 `major.minor`(如 `8.2`)一个实例,各 php 站点经 `phpVersion` 选择自己的版本:
+php 站点由面板托管的 php-fpm 进程承接(Nginx `fastcgi_pass`);**v0.16 起按 PHP 版本多实例**,每个 `major.minor`(如 `8.2`)一个实例,各 php 站点经 `phpVersion` 选择自己的版本:
 
 - **实例目录** `dataDir/php-fpm/<minor>/`(如 `dataDir/php-fpm/8.2/`),内含 `php-fpm.conf`(引导配置,**仅缺失时生成**,已有配置不覆盖——含用户经 `PUT /runtimes/:id/php/fpm-config` 的修改)、`php-fpm.log`、`slow.log`(`request_slowlog_timeout = 3`)、`php-fpm.pid` 与 `fpm.sock`。遗留单文件布局 `dataDir/php-fpm/php-fpm.conf` 不删除不迁移内容,新实例全部写在子目录
-- **监听地址** = `unix/` + `<dataDir>/php-fpm/<minor>/fpm.sock` 绝对路径(Caddy `php_fastcgi unix/<path>` 直连;不再使用 TCP 端口,环境变量 `LITEPANEL_PHP_FPM_ADDR` 已废弃)。无任何 ready php 运行环境时生成的 Caddyfile 仍输出占位地址 `127.0.0.1:9000`
+- **监听地址** = `<dataDir>/php-fpm/<minor>/fpm.sock` 绝对路径(Nginx `fastcgi_pass unix:<path>;` 直连;不再使用 TCP 端口,环境变量 `LITEPANEL_PHP_FPM_ADDR` 已废弃)。无任何 ready php 运行环境时生成的 nginx.conf 仍输出占位地址 `127.0.0.1:9000`
 - **minor → 二进制解析规则**(冻结):`status=ready` 且 `name=php` 的运行环境中取 `version` 前两段(major.minor)等于该 minor 的集合,`isDefault` 优先,其余取 `version` 字典序最大;二进制为 `<installPath>/bin/php-fpm`。运行环境 `version` 形如 `8.2.29`(static-php.dev)或恰好 `7.4`(legacy)
-- **进程策略**与 Caddy 一致:面板退出时停止全部实例;面板启动时先做一次性回填(存量 `type=php` 且 `phpVersion` 为空的站点 → 回填默认运行环境 minor;Setting `phpfpm_multi=v1` 标记,无 ready php 运行环境时本次跳过待下次重试),再对 enabled php 站点 distinct phpVersion 逐个自动拉起(失败仅记日志);创建/enable/切换版本的 php 站点异步拉起对应实例(失败仅记日志)
-- 生成的 Caddyfile 中 php 站点块输出 `root * <root>` + `php_fastcgi unix/<socket>` + `file_server`
+- **进程策略**与 Nginx 一致:面板退出时停止全部实例;面板启动时先做一次性回填(存量 `type=php` 且 `phpVersion` 为空的站点 → 回填默认运行环境 minor;Setting `phpfpm_multi=v1` 标记,无 ready php 运行环境时本次跳过待下次重试),再对 enabled php 站点 distinct phpVersion 逐个自动拉起(失败仅记日志);创建/enable/切换版本的 php 站点异步拉起对应实例(失败仅记日志)
+- 生成的 nginx.conf 中 php 站点块输出 `root <root>;` + `index ...;` + `location ~ \.php(/|$) { fastcgi_pass unix:<socket>; ... }`
 
 #### GET /api/v1/websites/php-fpm/status
 
@@ -977,7 +962,7 @@ php-fpm 实例状态(需认证)。**`data` 为数组**(v0.16 破坏性变更,原
 }
 ```
 
-> `listenAddr` 为 `unix/` + socket 绝对路径(故呈 `unix//opt/...` 双斜杠形态),与 Caddy `php_fastcgi unix/<绝对路径>` 地址语法一致。
+> `listenAddr` 为 `unix/` + socket 绝对路径(故呈 `unix//opt/...` 双斜杠形态);生成 Nginx 配置时转换为 `fastcgi_pass unix:<绝对路径>;`。
 
 #### POST /api/v1/websites/php-fpm/operations
 
@@ -1050,25 +1035,25 @@ Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` �
 - `domains` 条目支持两种形态:
   - **域名条目**:合法域名,字符集 `[a-zA-Z0-9.-]`,允许 `*.` 通配符前缀
   - **地址条目**:`:端口` 或 `IPv4:端口`(如 `:8080`、`192.168.1.10:8080`、`0.0.0.0:9000`);端口 1-65535,IPv4 四段各 0-255 且首位段不得为 0(整体 `0.0.0.0` 例外允许),拒绝前导零;纯 IPv4 无端口(如 `1.2.3.4`)不合法
-  - 地址条目同样参与同站去重与跨站占用检查;static/php 站点 `root` 缺省目录名把 `:` 替换为 `_`(`:8080` → `<wwwrootBase>/_8080`);Caddyfile 中地址条目强制 `http://` 前缀(`:8080` → `http://:8080`,IP/端口地址无法签发证书),域名条目仍按 `httpsMode` 处理
+  - 地址条目同样参与同站去重与跨站占用检查;static/php 站点 `root` 缺省目录名把 `:` 替换为 `_`(`:8080` → `<wwwrootBase>/_8080`);nginx.conf 中地址条目各自生成 HTTP server 块(`listen 8080;` / `listen <IP>:<端口>;`,IP/端口地址无法签发证书),域名条目仍按 `httpsMode` 处理
 - `ownerId`/`ownerUsername` 为归属用户(v0.5);v0.7 起普通用户还可见共享给自己的站点(见 [Shares](#shares-资源共享-v07));未共享站点跨用户访问 → 404;admin 全量
 - `shared`/`sharedPerms`(v0.7):当前用户为被共享者时 `shared=true` 且 `sharedPerms` 为其享有的权限(恒含 `view`);归属人/admin 行恒为 `false`/`[]`(非 null)。操作权限矩阵:PUT 与 enable/disable 需 `manage`(不足 → 403 `无权修改该站点`),DELETE 需 `delete`(不足 → 403 `无权删除该站点`);详见 [docs/api/website.md](api/website.md)
 - `type` 站点类型,取 `static` / `php` / `node` / `go` / `python` / `java` / `docker` / `proxy` / `binary`(前端建站弹窗的 9 个分类 tab)
-- `mode` 由服务端按 `type` 推导存储(`static`/`php` → `static`,其余 7 种 → `proxy`),客户端传入的 `mode` 一律忽略;`php` 类型需已安装 PHP 运行环境(见下);`binary` 类型为 v0.10.1 新增——建站即建本地进程应用,Caddy 反代至 `127.0.0.1:<port>`,详见 [POST /sites](#post-apiv1sites) 与 [docs/api/website.md](api/website.md) 的 binary 站点一节
-- `php` 类型按 static 站点处理:`root` 缺省自动取 `<wwwroot>/<主域名>`、创建目录与占位 `index.php`(PHP 代码,输出含域名的占位页);Caddyfile 输出 `root` + `php_fastcgi unix/<socket>` + `file_server`;创建/enable 后自动拉起对应版本实例。**`phpVersion`(v0.16)**:PHP 站点版本(`major.minor`,如 `8.2`),建站缺省回填默认运行环境 minor(响应中 php 站点恒非空,其他类型恒空串);版本切换见 [PUT /sites/:id](#put-apiv1sitesid),实例机制见 [PHP-FPM](#php-fpmphp-站点运行时)
-- `upstreamAppId` 为 `number|null`,指向面板内应用;指向 docker 应用时生成 `reverse_proxy 127.0.0.1:<该应用第一个 host 端口>`,否则用 `upstream` 字符串原样
+- `mode` 由服务端按 `type` 推导存储(`static`/`php` → `static`,其余 7 种 → `proxy`),客户端传入的 `mode` 一律忽略;`php` 类型需已安装 PHP 运行环境(见下);`binary` 类型为 v0.10.1 新增——建站即建本地进程应用,Nginx 反代至 `127.0.0.1:<port>`,详见 [POST /sites](#post-apiv1sites) 与 [docs/api/website.md](api/website.md) 的 binary 站点一节
+- `php` 类型按 static 站点处理:`root` 缺省自动取 `<wwwroot>/<主域名>`、创建目录与占位 `index.php`(PHP 代码,输出含域名的占位页);nginx.conf 输出 `root` + `index` + `fastcgi_pass unix:<socket>`;创建/enable 后自动拉起对应版本实例。**`phpVersion`(v0.16)**:PHP 站点版本(`major.minor`,如 `8.2`),建站缺省回填默认运行环境 minor(响应中 php 站点恒非空,其他类型恒空串);版本切换见 [PUT /sites/:id](#put-apiv1sitesid),实例机制见 [PHP-FPM](#php-fpmphp-站点运行时)
+- `upstreamAppId` 为 `number|null`,指向面板内应用;指向 docker 应用时生成 `proxy_pass http://127.0.0.1:<该应用第一个 host 端口>;`,否则用 `upstream` 字符串(无 scheme 自动补 `http://`)
 - `httpsMode` 取 `auto`(自动证书)/`http`(仅 HTTP)/`manual`(自定义证书,提供 `certPath`/`keyPath`)
 - `remark` 备注,≤255 字符
-- v0.8 配置面板字段(经 [PUT /sites/:id](#put-apiv1sitesid) 修改,全部可选、未传不修改;未启用的功能不生成任何 Caddy 指令):
+- v0.8 配置面板字段(经 [PUT /sites/:id](#put-apiv1sitesid) 修改,全部可选、未传不修改;未启用的功能不生成任何 Nginx 指令):
   - `runDir` 运行目录:`root` 下相对子目录(如 `public`),Trim `/` 后不含 `..`、不以 `/` 开头,≤128 字符;生成 `root * <root>/<runDir>`
-  - `openBasedir` 防跨站(仅 `type=php` 生效):php_fastcgi 块内追加 `env PHP_ADMIN_VALUE "open_basedir=<运行根目录>:/tmp:<站点日志目录>"`
+  - `openBasedir` 防跨站(仅 `type=php` 生效):PHP location 内追加 `fastcgi_param PHP_ADMIN_VALUE "open_basedir=<运行根目录>:/tmp:<站点日志目录>";`
   - `indexDocs` 默认文档(有序,≤10 项,每项 `^[A-Za-z0-9._-]+$`):非空时 `file_server` 输出块形式并带 `index` 行
-  - `rewriteName` 伪静态:`""` / `generic` / `wordpress` / `thinkphp` / `laravel` / `typecho` / `discuz_x3` / `custom`;模板内容见 [GET /sites/rewrite-templates](#get-apiv1sitesrewrite-templates);`custom` 时 `rewriteCustom` 必填(自定义 Caddy 指令,≤2000 字符)
+  - `rewriteName` 伪静态:`""` / `generic` / `wordpress` / `thinkphp` / `laravel` / `typecho` / `discuz_x3` / `custom`;模板内容见 [GET /sites/rewrite-templates](#get-apiv1sitesrewrite-templates);`custom` 时 `rewriteCustom` 必填(自定义 Nginx 指令,≤2000 字符)
   - `redirects` 重定向规则(≤20 条,每条 `{id,type,from,to,code,enabled}`):`type=host` 时 `from` 为合法域名/地址条目且不得与任何站点域名重复、`to` 须 `http(s)://` 开头(生成额外站点块 `redir <to>{uri} <code>`);`type=path` 时 `from` 以 `/` 开头且长度>1、无空白与 `{}`(生成 `redir <from> <to> <code>`);`code` ∈ 301/302/307/308
-  - `proxyRules` 路径反代规则(≤20 条,每条 `{id,path,target,enabled}`):`path` 以 `/` 开头、长度>1(约定以 `*` 结尾做前缀匹配,如 `/api/*`),生成 `handle <path> { reverse_proxy <target> }`
+  - `proxyRules` 路径反代规则(≤20 条,每条 `{id,path,target,enabled}`):`path` 以 `/` 开头、长度>1(约定以 `*` 结尾做前缀匹配,如 `/api/*`),生成 `location ^~ <path 前缀> { proxy_pass <target>; }`
   - `hotlink` 防盗链 `{enabled,allowEmpty,domains,exts}`:`enabled` 时 `domains` 1..20(逐项过域名校验,填裸域即可匹配子域 Referer)、`exts` 1..30(每项 `^[a-z0-9]{1,8}$`);生成 `@hotlink_ref` matcher(恒有)与 `@hotlink_absent`/`@hotlink_blank`(`allowEmpty=false` 时追加,拒绝空 Referer)
   - `accessCtl` 访问限制 `{mode,ips}`:`mode` ∈ `off`/`allow`/`deny`;非 `off` 时 `ips` 1..50(合法 IPv4/IPv6/CIDR),白名单(allow)生成 `not remote_ip` matcher、黑名单(deny)生成 `remote_ip` matcher,均以 `respond @acl_deny 403` 收尾
-  - `waf` WAF 站点级开关 `{enabled,mode}`(整体替换,nil=不修改):`mode` ∈ `detection`/`blocking`,携带非法值 → 400 `不支持的 WAF 模式: <值>`;全局 WAF 开启且定制 Caddy 插件可用时,`enabled=true` 的站点 conf 注入 `coraza_waf` 块(`SecRuleEngine` 按模式取 `On`/`DetectionOnly`,审计日志 `<DataDir>/caddy/waf/audit-site-<ID>.log`),主文件全局块追加 `order coraza_waf first`;插件不可用时降级不注入(站点照常服务)。详见 [docs/api/waf.md](api/waf.md)
+  - `waf` WAF 站点级开关 `{enabled,mode}`(整体替换,nil=不修改):`mode` ∈ `detection`/`blocking`,携带非法值 → 400 `不支持的 WAF 模式: <值>`;全局 WAF 开启且 nginx 已安装时,`enabled=true` 的站点 conf 注入内置特征规则 + `limit_req` 限流(blocking 命中返回 403,detection 仅记录;事件从站点访问日志的 `litepanel_waf` 行采集)。该实现不等价于旧版 Coraza/OWASP CRS。详见 [docs/api/waf.md](api/waf.md)
 - `rawMode`(v0.8)配置文件手改标记:`PUT /sites/:id/config {content}` 置 `true`;`PUT /sites/:id`、enable/disable、`{reset:true}` 均会重新生成并覆盖站点 .conf 并复位 `false`
 - `rootView` 根目录在文件管理器中的用户视角路径(按请求用户换算:admin → 绝对路径同 `root`;归属人 → `/` + 相对自身牢笼根;被共享者 → `/@shared/<owner>/<目录名>`);空串 = 无可跳转目录(代理站无 `root` 或根目录不可达),前端「打开网站目录」按钮据此跳转 `/files?path=<rootView>`;详见 [docs/api/website.md](api/website.md)
 
@@ -1125,7 +1110,7 @@ binary 类型(v0.10.1,建站即建本地进程应用;`command`/`workDir`/`port` 
 编排语义:
 
 1. 服务端先创建**本地进程应用**:`Apps.Create(mode=local, name=站点主域名(Domains[0]), command, workDir, autoStart=true)`;应用创建失败(重名、缺工作目录等)→ **400 原样返回,尚未建站点**
-2. 成功后回填 `site.upstreamAppId = <应用 id>`、`site.upstream = "127.0.0.1:<port>"`,再走统一建站管线(mode 推导为 `proxy`、`root` 清空、Caddyfile 输出 `reverse_proxy 127.0.0.1:<port>` 反代段,与 node/go 等同)
+2. 成功后回填 `site.upstreamAppId = <应用 id>`、`site.upstream = "127.0.0.1:<port>"`,再走统一建站管线(mode 推导为 `proxy`、`root` 清空、nginx.conf 输出 `proxy_pass http://127.0.0.1:<port>;` 反代段,与 node/go 等同)
 3. 建站阶段失败(如域名被占)→ 400 返回原错误,**刚创建的应用被回滚卸载**(回滚失败仅记日志,不影响错误返回)
 4. 应用初始为 `stopped` 状态,由用户在站点页「本地进程应用」卡片区启动;面板重启时 `autoStart=true` 自动拉起
 
@@ -1156,7 +1141,7 @@ static 类型(`root` 可省略,省略时自动取 `<wwwrootBase>/<主域名>`;�
 
 static 类型创建时服务端会 `MkdirAll(root, 0o755)`;仅当目录为新建(之前不存在)时写入含域名的占位 `index.html`(UTF-8),已存在的 `index.html` 不会被覆盖。`php` 类型行为相同(root 缺省自动取 `<wwwrootBase>/<主域名>`),占位首页为 PHP 代码的 `index.php`(输出含域名的占位页,已存在目录不覆盖),且要求已安装 PHP 运行环境,否则 400。
 
-地址条目建站示例(监听 IP:端口 / :端口,Caddyfile 强制 `http://` 前缀):
+地址条目建站示例(监听 IP:端口 / :端口,各自生成 HTTP server 块):
 
 ```json
 {
@@ -1204,7 +1189,7 @@ manual 证书请求(`httpsMode=manual` 时 `certPath`/`keyPath` 必填且文件�
 | 400 | `proxy 模式必须且只能提供 upstreamAppId 或 upstream 其一` / `上游应用不存在: 99` |
 | 400 | `不支持的 httpsMode: xxx` / `manual 模式必须指定证书与私钥路径` / `证书文件不存在: /x.pem` / `私钥文件不存在: /y.pem` |
 | 500 | `创建站点根目录失败: xx` / `写入占位 index.html 失败: xx` / `写入占位 index.php 失败: xx`(static/php 建目录/占位页失败) |
-| 500 | `Caddy 热加载失败: <caddy 输出摘要>`(站点已保存) |
+| 500 | `Nginx 热加载失败: <nginx 输出摘要>`(站点已保存) |
 
 ```json
 // 200
@@ -1217,7 +1202,7 @@ manual 证书请求(`httpsMode=manual` 时 `certPath`/`keyPath` 必填且文件�
 
 ### PUT /api/v1/sites/:id
 
-更新站点(需认证;归属人/admin,或含 `manage` 权限的被共享者,否则 403 `无权修改该站点`)。字段均可选,未提供不修改;`upstreamAppId` 显式传 `null` 表示清空(与未提供区分);v0.8 起配置面板字段同为可选指针,`nil` = 不修改(`hotlink`/`accessCtl`/`waf` 为整体替换,传对象即整份覆盖)。`type` 不可变:携带 `type` 且与现值不同 → 400 `站点类型不可修改`(因此 `mode` 亦不可改);`remark`/`root`/`upstream` 等可改。**`phpVersion`(v0.16)**:`nil` = 不修改;仅 `type=php` 站点可携带,非 php 站点携带 → 400 `仅 PHP 站点支持版本`;值须命中某 ready php 运行环境的 minor,否则 400 `PHP 版本未安装: <值>`;切换成功后重生成该站 .conf(`php_fastcgi` 指向新版本实例 socket)并热加载,异步拉起新版本实例。校验规则同创建 + v0.8 面板字段校验(见模型字段说明);变更后重生成该站 .conf(validate 通过才落盘)并热加载,`rawMode` 复位 `false`。
+更新站点(需认证;归属人/admin,或含 `manage` 权限的被共享者,否则 403 `无权修改该站点`)。字段均可选,未提供不修改;`upstreamAppId` 显式传 `null` 表示清空(与未提供区分);v0.8 起配置面板字段同为可选指针,`nil` = 不修改(`hotlink`/`accessCtl`/`waf` 为整体替换,传对象即整份覆盖)。`type` 不可变:携带 `type` 且与现值不同 → 400 `站点类型不可修改`(因此 `mode` 亦不可改);`remark`/`root`/`upstream` 等可改。**`phpVersion`(v0.16)**:`nil` = 不修改;仅 `type=php` 站点可携带,非 php 站点携带 → 400 `仅 PHP 站点支持版本`;值须命中某 ready php 运行环境的 minor,否则 400 `PHP 版本未安装: <值>`;切换成功后重生成该站 .conf(`fastcgi_pass` 指向新版本实例 socket)并热加载,异步拉起新版本实例。校验规则同创建 + v0.8 面板字段校验(见模型字段说明);变更后重生成该站 .conf(`nginx -t` 通过才落盘)并热加载,`rawMode` 复位 `false`。
 
 binary 站点(v0.10.1):`command`/`workDir`/`port` **不在更新契约中,创建后不可修改**;`upstreamAppId`/`upstream` 沿用现有字段可改,但 binary 站点校验要求二者同时携带(清空其一 → 400 `binary 站点必须同时携带 upstreamAppId 与 upstream`)。
 
@@ -1265,11 +1250,11 @@ v0.8 面板字段校验 400(部分):
 | `不支持的访问限制模式: xx` / `IP 列表数量须在 1..50 之间` / `IP 或 CIDR 不合法: xx` |
 | `不支持的 WAF 模式: xx` |
 
-caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`(不落盘,站点数据已保存)。
+`nginx -t` 未通过时返回 `500 配置校验失败: <nginx 输出摘要>`(不落盘,站点数据已保存)。
 
 ### GET /api/v1/sites/:id/config
 
-站点配置文件内容(v0.8;需认证;**权限=站点可见者**:归属人/admin/含 `view` 的被共享者,未共享 → 404)。返回本站 .conf(`dataDir/caddy/sites/site-<ID>.conf`)的当前内容、绝对路径与手改标记;文件不存在(从未生成)时按 DB 即时渲染返回(不落盘)。
+站点配置文件内容(v0.8;需认证;**权限=站点可见者**:归属人/admin/含 `view` 的被共享者,未共享 → 404)。返回本站 .conf(`dataDir/nginx/sites/site-<ID>.conf`)的当前内容、绝对路径与手改标记;文件不存在(从未生成)时按 DB 即时渲染返回(不落盘)。
 
 ```json
 // 200
@@ -1279,7 +1264,7 @@ caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`
   "data": {
     "content": "example.com {\n\tencode gzip\n\troot * /srv/www\n\tfile_server\n}\n",
     "rawMode": false,
-    "path": "/opt/litepanel/caddy/sites/site-3.conf"
+    "path": "/opt/litepanel/nginx/sites/site-3.conf"
   }
 }
 // 404
@@ -1290,7 +1275,7 @@ caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`
 
 保存站点配置文件(v0.8;需认证;归属人/admin,或含 `manage` 权限的被共享者,否则 403 `无权修改该站点`)。body 二选一:
 
-- `{"content": "..."}` 手改:组装全量配置执行 `caddy validate`(二进制已安装时),**失败返回 500 带 stderr 摘要且不落盘**;通过则原子落盘并置 `rawMode=true`
+- `{"content": "..."}` 手改:组装全量配置执行 `nginx -t`(二进制已安装时),**失败返回 500 带 stderr 摘要且不落盘**;通过则原子落盘并置 `rawMode=true`
 - `{"reset": true}` 恢复面板生成:按 DB 数据重新渲染覆盖本站 .conf,`rawMode=false`
 
 两者同时提供或都缺省 → 400。成功后热加载(失败 500 带摘要),审计 `site.config`(detail=`manual`/`reset`),返回最终内容。
@@ -1305,7 +1290,7 @@ caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`
 // 200
 { "code": 0, "message": "success", "data": { "ok": true, "rawMode": false, "content": "example.com {\n\tencode gzip\n\t...\n}\n" } }
 // 500 validate 未通过(不落盘)
-{ "code": 500, "message": "配置校验失败: <caddy 输出摘要>", "data": null }
+{ "code": 500, "message": "配置校验失败: <nginx 输出摘要>", "data": null }
 // 403 共享权限不足
 { "code": 403, "message": "无权修改该站点", "data": null }
 // 404
@@ -1338,7 +1323,7 @@ caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`
 
 ### POST /api/v1/sites/:id/operations
 
-站点启停(需认证;归属人/admin,或含 `manage` 权限的被共享者,否则 403 `无权修改该站点`)。`operation` 取 `enable|disable`,执行后重生成 Caddyfile 并热加载,`data` 为操作后的 Site。
+站点启停(需认证;归属人/admin,或含 `manage` 权限的被共享者,否则 403 `无权修改该站点`)。`operation` 取 `enable|disable`,执行后重生成 nginx.conf 并热加载,`data` 为操作后的 Site。
 
 ```json
 // 请求
@@ -1351,7 +1336,7 @@ caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`
 
 ### DELETE /api/v1/sites/:id
 
-删除站点(需认证;归属人/admin,或含 `delete` 权限的被共享者,否则 403 `无权删除该站点`)。删除后删除该站点的访问日志文件(失败仅记日志,不阻断删除)、级联清理该站点的全部共享授权,重生成 Caddyfile 并热加载。v0.10.1:`type=binary` 站点删除成功后**联动卸载** `upstreamAppId` 指向的本地进程应用(经现有应用卸载路径,异步任务内停止进程并清理应用目录;卸载失败仅记日志,不影响删站结果);其他类型无联动行为。
+删除站点(需认证;归属人/admin,或含 `delete` 权限的被共享者,否则 403 `无权删除该站点`)。删除后删除该站点的访问日志文件(失败仅记日志,不阻断删除)、级联清理该站点的全部共享授权,重生成 nginx.conf 并热加载。v0.10.1:`type=binary` 站点删除成功后**联动卸载** `upstreamAppId` 指向的本地进程应用(经现有应用卸载路径,异步任务内停止进程并清理应用目录;卸载失败仅记日志,不影响删站结果);其他类型无联动行为。
 
 ```json
 // 200
@@ -1364,7 +1349,7 @@ caddy validate 未通过时返回 `500 配置校验失败: <caddy 输出摘要>`
 
 ### GET /api/v1/sites/:id/logs?tail=200&follow=0|1
 
-站点访问日志(需认证;**权限=站点可见者**:归属人/admin/含 `view` 的被共享者,未共享 → 404),读 `dataDir/logs/sites/site-<ID>.log`(Caddy JSON 访问日志,10MB 滚动保留 3 份;删除站点时一并删除),follow 语义同通用约定(text/SSE);文件缺失返回空文本(接口顺带创建空文件)。详见 [docs/api/website.md](api/website.md) 的站点访问日志一节。
+站点访问日志(需认证;**权限=站点可见者**:归属人/admin/含 `view` 的被共享者,未共享 → 404),读 `dataDir/logs/sites/site-<ID>.log`(Nginx JSON 访问日志,10MB 滚动保留 3 份;删除站点时一并删除),follow 语义同通用约定(text/SSE);文件缺失返回空文本(接口顺带创建空文件)。详见 [docs/api/website.md](api/website.md) 的站点访问日志一节。
 
 ### GET /api/v1/sites/dns-check?domain=example.com
 
@@ -1497,7 +1482,7 @@ AuditLog 模型:
 }
 ```
 
-- `action` 命名 `<模块>.<动作>`:app.create / app.update / app.delete / app.start / app.stop / app.restart / site.create / site.update / site.config(v0.8) / site.delete / site.enable / site.disable / runtime.install / runtime.uninstall / runtime.default / runtime.unlink / runtime.dependencies / runtime.phpExtInstall / runtime.phpExtInstallPecl / runtime.phpExtUninstall / container.start|stop|restart|remove / caddy.install / caddy.start|stop|restart / phpfpm.start|stop|restart / user.create / user.update / user.delete / auth.password,另含六模块:file.*(list 除外按各写操作)、cron.create|update|delete|run|enable、db.server.* / db.database.* / db.user.* / db.grant / db.revoke / db.query、firewall.enable|rule.add|rule.delete、terminal.open、store.install,系统软件商店:sysstore.install|uninstall|service,以及共享(v0.7):share.grant / share.update / share.revoke;WAF:waf.config.update / waf.events.clear / waf.site.set(P1.5 站点防护批量设置,每个 updated 站点一条);表级管理(v0.8):db.table.view / db.rows.insert|update|delete / db.export / db.import、pg.table.view / pg.rows.insert|update|delete / pg.export / pg.import、sqlite.file.table.view / sqlite.file.rows.insert|update|delete / sqlite.file.export / sqlite.file.import;系统进程(v0.15):process.kill;商店目录与源管理(v0.17+):store.app.create|update|delete、store.source.create|delete|sync
+- `action` 命名 `<模块>.<动作>`:app.create / app.update / app.delete / app.start / app.stop / app.restart / site.create / site.update / site.config(v0.8) / site.delete / site.enable / site.disable / runtime.install / runtime.uninstall / runtime.default / runtime.unlink / runtime.dependencies / runtime.phpExtInstall / runtime.phpExtInstallPecl / runtime.phpExtUninstall / container.start|stop|restart|remove / nginx.install / nginx.start|stop|restart / phpfpm.start|stop|restart / user.create / user.update / user.delete / auth.password,另含六模块:file.*(list 除外按各写操作)、cron.create|update|delete|run|enable、db.server.* / db.database.* / db.user.* / db.grant / db.revoke / db.query、firewall.enable|rule.add|rule.delete、terminal.open、store.install,系统软件商店:sysstore.install|uninstall|service,以及共享(v0.7):share.grant / share.update / share.revoke;WAF:waf.config.update / waf.events.clear / waf.site.set(P1.5 站点防护批量设置,每个 updated 站点一条);表级管理(v0.8):db.table.view / db.rows.insert|update|delete / db.export / db.import、pg.table.view / pg.rows.insert|update|delete / pg.export / pg.import、sqlite.file.table.view / sqlite.file.rows.insert|update|delete / sqlite.file.export / sqlite.file.import;系统进程(v0.15):process.kill;商店目录与源管理(v0.17+):store.app.create|update|delete、store.source.create|delete|sync
 - `targetType` 取 `app`/`site`/`runtime`/`container`/`component`/`user`/`file`/`cron`/`db`/`firewall`/`waf`/`terminal`/`sysapp`/`share`/`process`/`store`;`targetId` 可为 `null`(六模块与共享多无库表 id,以 `targetName` 为主);`targetName` 为人读名称(应用名/主域名/用户名等;共享形如 `site:example.com → bob(view,manage)`);`detail` 为补充摘要(≤255 字符,如错误信息)
 - 全部写操作成功后落库(失败操作不记录)
 
@@ -1606,6 +1591,6 @@ AuditLog 模型:
 | `LITEPANEL_DATA_DIR` | `/opt/litepanel`(可写),否则 `./data` | 数据目录(数据库、应用日志、任务日志、运行环境) |
 | `LITEPANEL_DIST` | `../frontend/dist` → `./frontend/dist` | 前端静态资源目录 |
 | `LITEPANEL_WWWROOT` | `<LITEPANEL_DATA_DIR>/wwwroot` | 静态站点默认根目录基址(static 站点 `root` 缺省取 `<wwwroot>/<主域名>`,`GET /api/v1/sites/options` 返回该值) |
-| `LITEPANEL_CADDY_HTTP_PORT` | `80` | Caddy HTTP 监听端口(与默认不同时生成全局块) |
-| `LITEPANEL_CADDY_HTTPS_PORT` | `443` | Caddy HTTPS 监听端口(与默认不同时生成全局块) |
+| `LITEPANEL_NGINX_HTTP_PORT` | `80` | Nginx HTTP 监听端口(兼容旧名 `LITEPANEL_CADDY_HTTP_PORT`) |
+| `LITEPANEL_NGINX_HTTPS_PORT` | `443` | Nginx HTTPS 监听端口(兼容旧名 `LITEPANEL_CADDY_HTTPS_PORT`) |
 | `LITEPANEL_PHP_FPM_ADDR` | — | **已废弃**(v0.16 php-fpm 多实例改用 unix socket,`dataDir/php-fpm/<minor>/fpm.sock`;设置该变量不再生效) |

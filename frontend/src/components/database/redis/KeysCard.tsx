@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Clock, Eye, KeyRound, Plus, Search, Trash2 } from 'lucide-react'
-import { memo, useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import { redisApi, redisQk, type RedisKeyInfo } from '../../../api/database-redis'
 import { Badge } from '../../ui/Badge'
 import { Button, IconButton } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { DataTable } from '../../ui/DataTable'
 import { EmptyState } from '../../ui/EmptyState'
 import { ErrorState } from '../../ui/ErrorState'
 import { Select } from '../../ui/Select'
@@ -17,44 +18,6 @@ import { RedisTtlDialog } from './TtlDialog'
 import { formatTtl } from './ttl'
 
 const COUNT_OPTIONS = [20, 50, 100]
-
-interface KeyRowProps {
-  info: RedisKeyInfo
-  onView: (info: RedisKeyInfo) => void
-  onTtl: (info: RedisKeyInfo) => void
-  onDelete: (info: RedisKeyInfo) => void
-}
-
-/** 键行:memo 化,props 为查询数据对象 + 稳定回调 */
-const KeyRow = memo(function KeyRow({ info, onView, onTtl, onDelete }: KeyRowProps) {
-  const typeMeta = redisKeyTypeMeta[info.type] ?? { label: info.type, tone: 'slate' as const }
-  return (
-    <tr>
-      <td className="max-w-64 truncate font-mono text-xs font-medium text-slate-900" title={info.name}>
-        {info.name}
-      </td>
-      <td>
-        <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
-      </td>
-      <td className="whitespace-nowrap text-xs text-slate-600">
-        <Badge tone={info.ttlSeconds < 0 ? 'slate' : 'blue'}>{formatTtl(info.ttlSeconds)}</Badge>
-      </td>
-      <td>
-        <div className="flex justify-end gap-0.5">
-          <IconButton label={`查看键值 ${info.name}`} onClick={() => onView(info)}>
-            <Eye className="size-4" />
-          </IconButton>
-          <IconButton label={`修改 TTL ${info.name}`} onClick={() => onTtl(info)}>
-            <Clock className="size-4" />
-          </IconButton>
-          <IconButton label={`删除键 ${info.name}`} tone="danger" onClick={() => onDelete(info)}>
-            <Trash2 className="size-4" />
-          </IconButton>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 export interface RedisKeysCardProps {
   serverId: number
@@ -197,21 +160,55 @@ export function RedisKeysCard({ serverId }: RedisKeysCardProps) {
         />
       ) : (
         <div className="lp-scroll overflow-x-auto">
-          <table className="lp-table">
-            <thead>
-              <tr>
-                <th>名称</th>
-                <th>类型</th>
-                <th>TTL</th>
-                <th className="text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.map((info) => (
-                <KeyRow key={info.name} info={info} onView={setViewTarget} onTtl={setTtlTarget} onDelete={setDeleteTarget} />
-              ))}
-            </tbody>
-          </table>
+          <DataTable
+            data={keys}
+            rowKey={(info) => info.name}
+            columns={[
+              {
+                id: 'name',
+                header: '名称',
+                accessor: (info) => info.name,
+                cellClassName: 'max-w-64 truncate font-mono text-xs font-medium text-slate-900',
+                cell: (info) => <span title={info.name}>{info.name}</span>,
+              },
+              {
+                id: 'type',
+                header: '类型',
+                accessor: (info) => info.type,
+                cell: (info) => {
+                  const typeMeta = redisKeyTypeMeta[info.type] ?? { label: info.type, tone: 'slate' as const }
+                  return <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
+                },
+              },
+              {
+                id: 'ttl',
+                header: 'TTL',
+                accessor: (info) => info.ttlSeconds,
+                cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                cell: (info) => (
+                  <Badge tone={info.ttlSeconds < 0 ? 'slate' : 'blue'}>{formatTtl(info.ttlSeconds)}</Badge>
+                ),
+              },
+              {
+                id: 'actions',
+                header: '操作',
+                headerClassName: 'text-right',
+                cell: (info) => (
+                  <div className="flex justify-end gap-0.5">
+                    <IconButton label={`查看键值 ${info.name}`} onClick={() => setViewTarget(info)}>
+                      <Eye className="size-4" />
+                    </IconButton>
+                    <IconButton label={`修改 TTL ${info.name}`} onClick={() => setTtlTarget(info)}>
+                      <Clock className="size-4" />
+                    </IconButton>
+                    <IconButton label={`删除键 ${info.name}`} tone="danger" onClick={() => setDeleteTarget(info)}>
+                      <Trash2 className="size-4" />
+                    </IconButton>
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
       )}
 

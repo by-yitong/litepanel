@@ -113,16 +113,16 @@ func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	p.StoreSrc.RecoverInterrupted() // 中断的 store_sync 任务已被标 failed,同步中的源状态回正为 error
 	p.Runtimes.RecoverInterruptedInstalls()
 	local.Recover()
-	p.PHPFPM.BackfillSiteVersions() // v0.16 一次性回填存量 php 站点版本(先于 Caddy/fpm 拉起)
+	p.PHPFPM.BackfillSiteVersions() // v0.16 一次性回填存量 php 站点版本(先于 Nginx/fpm 拉起)
 	p.Websites.Recover()
 	p.PHPFPM.Recover()
 	p.Runtimes.RecoverShellCommands()
 	p.Waf.EnsureConfig()   // WAF 全局配置单行 + 审计目录 ensure(幂等)
-	p.Waf.StartCollector() // Caddy 已安装时拉起审计日志采集循环
+	p.Waf.StartCollector() // WAF 事件采集循环(解析站点访问日志)
 	return p
 }
 
-// Shutdown 面板退出前的清理(停止本地应用进程、php-fpm 全部实例与 Caddy,策略一致)。
+// Shutdown 面板退出前的清理(停止本地应用进程、php-fpm 全部实例与 Nginx,策略一致)。
 func (p *Panel) Shutdown() {
 	p.localMgr.StopAll()
 	p.PHPFPM.StopAll()
@@ -131,7 +131,7 @@ func (p *Panel) Shutdown() {
 }
 
 func (p *Panel) ensureDirs() {
-	for _, sub := range []string{"", "apps", "tasks", "runtimes", "bin", "caddy", "caddy/sites", "caddy/waf", "php-fpm", "sqlite", "compose", "trash", "trash/files", "trash/db", "store", "store/assets", "store/repos"} {
+	for _, sub := range []string{"", "apps", "tasks", "runtimes", "bin", "nginx", "nginx/sites", "nginx/acme-webroot", "logs/sites", "php-fpm", "sqlite", "compose", "trash", "trash/files", "trash/db", "store", "store/assets", "store/repos"} {
 		dir := filepath.Join(p.Cfg.DataDir, sub)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			log.Printf("[litepanel] 创建数据目录失败 %s: %v", dir, err)

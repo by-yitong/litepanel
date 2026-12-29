@@ -16,23 +16,23 @@ import (
 	"litepanel/internal/service"
 )
 
-// ---------- Websites(Caddy)----------
+// ---------- Websites(Nginx)----------
 
 func TestWebsitesStatusOperateConfig(t *testing.T) {
 	e := newEnv(t)
 
-	// status:未安装(data.caddy 包裹)
+	// status:未安装(data.nginx 包裹)
 	resp := e.do(t, http.MethodGet, "/api/v1/websites/status", nil, e.token)
 	body := expectEnvelope(t, resp, 200)
-	data := body["data"].(map[string]any)["caddy"].(map[string]any)
+	data := body["data"].(map[string]any)["nginx"].(map[string]any)
 	if data["installed"] != false || data["running"] != false {
 		t.Fatalf("未安装状态不符: %v", data)
 	}
 	if data["httpPort"] != float64(80) || data["httpsPort"] != float64(443) {
 		t.Fatalf("默认端口应为 80/443: %v", data)
 	}
-	if data["binaryPath"] == "" || data["configPath"] == "" {
-		t.Fatalf("应返回 binaryPath/configPath: %v", data)
+	if data["configPath"] == "" {
+		t.Fatalf("应返回 configPath: %v", data)
 	}
 
 	// 未安装时 start → 400
@@ -52,7 +52,7 @@ func TestWebsitesStatusOperateConfig(t *testing.T) {
 	// logs(text/plain,文件不存在返回空)
 	resp = e.do(t, http.MethodGet, "/api/v1/websites/logs?tail=10", nil, e.token)
 	if resp.StatusCode != 200 {
-		t.Fatalf("读取 caddy 日志失败: %d", resp.StatusCode)
+		t.Fatalf("读取 nginx 日志失败: %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
@@ -73,23 +73,6 @@ func TestWebsitesStatusOperateConfig(t *testing.T) {
 	// dns-check 缺参数 → 400
 	resp = e.do(t, http.MethodGet, "/api/v1/sites/dns-check", nil, e.token)
 	expectEnvelope(t, resp, 400)
-}
-
-// TestWebsitesInstallVariantValidation install 的 variant 白名单校验:
-// 非法值 → 400(不创建任务,不发网络请求);字段缺省走 standard(不在此测,见 service 层)。
-func TestWebsitesInstallVariantValidation(t *testing.T) {
-	e := newEnv(t)
-	resp := e.do(t, http.MethodPost, "/api/v1/websites/install", map[string]string{"variant": "bogus"}, e.token)
-	out := expectEnvelope(t, resp, 400)
-	if msg, _ := out["message"].(string); !strings.Contains(msg, "bogus") {
-		t.Fatalf("错误信息应含非法 variant: %q", msg)
-	}
-	// 未创建任务
-	var count int64
-	e.panel.DB.Model(&model.Task{}).Count(&count)
-	if count != 0 {
-		t.Fatalf("非法 variant 不应创建任务,实际 %d 个", count)
-	}
 }
 
 // ---------- Sites ----------
@@ -772,12 +755,12 @@ func TestSiteConfigPanelAPI(t *testing.T) {
 		t.Fatalf("path 应指向站点 conf: %v", path)
 	}
 	content, _ := conf["content"].(string)
-	if !strings.Contains(content, "root *") || !strings.Contains(content, "handle /api/* {") {
+	if !strings.Contains(content, "root ") || !strings.Contains(content, "location ^~ /api/ {") {
 		t.Fatalf("config 内容应反映面板配置:\n%s", content)
 	}
 
 	// PUT config {content}:手改落盘 + rawMode=true
-	handEdited := "# hand-edited\nhttp://panel.example.com {\n\trespond \"hi\" 200\n}\n"
+	handEdited := "# hand-edited\nserver {\n    listen 80;\n    server_name panel.example.com;\n    location / { return 200 \"hi\"; }\n}\n"
 	resp = e.do(t, http.MethodPut, fmt.Sprintf("/api/v1/sites/%d/config", id), map[string]any{"content": handEdited}, e.token)
 	out = expectEnvelope(t, resp, 200)
 	saved := out["data"].(map[string]any)

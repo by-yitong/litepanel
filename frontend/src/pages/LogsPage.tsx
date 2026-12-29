@@ -3,6 +3,7 @@ import { ScrollText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, qk } from '../api/client'
 import { Card } from '../components/ui/Card'
+import { DataTable } from '../components/ui/DataTable'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { Pagination } from '../components/ui/Pagination'
@@ -102,47 +103,59 @@ export default function LogsPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="lp-table">
-                <thead>
-                  <tr>
-                    <th>时间</th>
-                    <th>操作人</th>
-                    <th>动作</th>
-                    <th>对象</th>
-                    <th>摘要</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logs.map((log) => (
-                    <tr key={log.id}>
-                      <td className="whitespace-nowrap text-xs">{formatDateTime(log.createdAt)}</td>
-                      <td className="whitespace-nowrap font-medium text-slate-800">{log.username}</td>
-                      <td className="whitespace-nowrap">{auditActionLabel(log.action)}</td>
-                      <td>
-                        {log.targetName ? (
-                          <span
-                            className="block max-w-48 truncate"
-                            title={`${log.targetType} #${log.targetId ?? '—'}`}
-                          >
-                            {log.targetName}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td>
-                        {log.detail ? (
-                          <span className="block max-w-64 truncate text-xs text-slate-500" title={log.detail}>
-                            {log.detail}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                data={logs}
+                rowKey={(log) => log.id}
+                columns={[
+                  {
+                    id: 'createdAt',
+                    header: '时间',
+                    accessor: (log) => log.createdAt,
+                    cellClassName: 'whitespace-nowrap text-xs',
+                    cell: (log) => formatDateTime(log.createdAt),
+                  },
+                  {
+                    id: 'username',
+                    header: '操作人',
+                    accessor: (log) => log.username,
+                    cellClassName: 'whitespace-nowrap font-medium text-slate-800',
+                    cell: (log) => log.username,
+                  },
+                  {
+                    id: 'action',
+                    header: '动作',
+                    accessor: (log) => log.action,
+                    cellClassName: 'whitespace-nowrap',
+                    cell: (log) => auditActionLabel(log.action),
+                  },
+                  {
+                    id: 'target',
+                    header: '对象',
+                    accessor: (log) => log.targetName,
+                    cell: (log) =>
+                      log.targetName ? (
+                        <span className="block max-w-48 truncate" title={`${log.targetType} #${log.targetId ?? '—'}`}>
+                          {log.targetName}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      ),
+                  },
+                  {
+                    id: 'detail',
+                    header: '摘要',
+                    accessor: (log) => log.detail,
+                    cell: (log) =>
+                      log.detail ? (
+                        <span className="block max-w-64 truncate text-xs text-slate-500" title={log.detail}>
+                          {log.detail}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      ),
+                  },
+                ]}
+              />
             </div>
             <Pagination
               page={page}

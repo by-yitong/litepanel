@@ -13,7 +13,7 @@ export interface StatusChipProps {
 }
 
 /**
- * header 右侧服务状态 chip(样式照抄 SitesPage 的 Caddy 按钮):
+ * header 右侧服务状态 chip(样式照抄 SitesPage 的 Nginx 按钮):
  * 状态点 + 服务名 + mono 版本号,点击打开对应服务详情弹窗。
  */
 export function StatusChip({ label, version, tone, pulse = false, title, onClick }: StatusChipProps) {

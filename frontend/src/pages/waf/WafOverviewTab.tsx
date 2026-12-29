@@ -121,7 +121,7 @@ const TrendsChart = memo(function TrendsChart({
           stroke={colors.events}
           strokeWidth={2}
           fill="url(#wafFillEvents)"
-          isAnimationActive={false}
+          animationDuration={600}
         />
         <Area
           type="monotone"
@@ -130,7 +130,7 @@ const TrendsChart = memo(function TrendsChart({
           stroke={colors.blocked}
           strokeWidth={2}
           fill="url(#wafFillBlocked)"
-          isAnimationActive={false}
+          animationDuration={600}
         />
       </AreaChart>
     </ResponsiveContainer>
@@ -216,7 +216,7 @@ export function WafOverviewTab() {
       {!status.available ? (
         <Card>
           <CardBody>
-            <InfoStrip text="当前 Caddy 未包含 WAF 引擎,请通过部署脚本更新为 WAF 增强版,更新完成后此页自动恢复防护数据。" />
+            <InfoStrip text="Nginx 尚未安装,WAF 内置规则不可用;请先在「站点」页安装 Nginx。" />
           </CardBody>
         </Card>
       ) : null}
@@ -229,8 +229,8 @@ export function WafOverviewTab() {
           valueClass={status.available ? 'text-ok-ink' : 'text-danger-ink'}
           sub={
             <span className="inline-flex items-center gap-1.5">
-              <StatusDot tone={status.caddyRunning ? 'emerald' : 'slate'} pulse={status.caddyRunning} />
-              Caddy {status.caddyRunning ? '运行中' : '未运行'}
+              <StatusDot tone={status.nginxRunning ? 'blue' : 'slate'} pulse={status.nginxRunning} />
+              Nginx {status.nginxRunning ? '运行中' : '未运行'}
             </span>
           }
         />

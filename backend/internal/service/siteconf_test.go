@@ -6,121 +6,61 @@ import (
 	"strings"
 	"testing"
 
-	"litepanel/internal/config"
 	"litepanel/internal/model"
 )
 
 // strPtr 字符串指针助手。
 func strPtr(s string) *string { return &s }
 
-// withFakeCaddyBinary 在数据目录落一个假 caddy 二进制(validate 按参数决定成败),
-// 用于验证 validate 管线的成功/失败两条路径(测试环境默认无二进制 → 跳过 validate)。
-func withFakeCaddyBinary(t *testing.T, ws *WebsiteService, validateOK bool) {
-	t.Helper()
-	if err := os.MkdirAll(ws.caddyDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\nif [ \"$1\" = \"validate\" ]; then\n"
-	if validateOK {
-		script += "  exit 0\n"
-	} else {
-		script += "  echo 'validation error boom' >&2\n  exit 1\n"
-	}
-	script += "fi\nexit 0\n"
-	if err := os.WriteFile(ws.binaryPath, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestMigrateCaddyLayout 存量单文件布局一次性迁移:写全部站点 conf(enabled 正常块/disabled 占位)、
-// 重写主文件为 import 行、置 Setting caddy_layout=v2;已是 v2 布局或无主文件时不动作(幂等)。
-func TestMigrateCaddyLayout(t *testing.T) {
-	dir := t.TempDir()
-	db, err := OpenDB(filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatalf("打开测试数据库失败: %v", err)
-	}
-	t.Cleanup(func() { sqlDB, _ := db.DB(); sqlDB.Close() })
-	cfg := &config.Config{Port: "8899", DataDir: dir}
-	ws := newWebsiteService(db, cfg, newTaskManager(db, dir), newDockerService(), newPHPFPMService(db, cfg))
-
-	// 直落库两个站点(enabled + disabled),不走 CreateSite(避免其 applyConfig 按新布局写盘)
-	if err := db.Create(&model.Site{
+// TestMigrateLegacyCaddy 存量 Caddy 目录存在时按站点数据生成 Nginx 配置,旧目录保留;幂等。
+func TestMigrateLegacyCaddy(t *testing.T) {
+	ws := newTestWebsiteService(t)
+	if err := ws.DB.Create(&model.Site{
 		Domains: []string{"on.example.com"}, Type: model.SiteTypeProxy, Mode: model.SiteModeProxy,
-		Upstream: "127.0.0.1:8080", HTTPSMode: model.SiteHTTPSModeAuto, Enabled: true,
+		Upstream: "127.0.0.1:8080", HTTPSMode: model.SiteHTTPSModeHTTP, Enabled: true,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.Site{
+	if err := ws.DB.Create(&model.Site{
 		Domains: []string{"off.example.com"}, Type: model.SiteTypeProxy, Mode: model.SiteModeProxy,
-		Upstream: "127.0.0.1:8081", HTTPSMode: model.SiteHTTPSModeAuto, Enabled: false,
+		Upstream: "127.0.0.1:8081", HTTPSMode: model.SiteHTTPSModeHTTP, Enabled: false,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 旧布局主文件
-	legacy := "# legacy v1 layout\non.example.com {\n\treverse_proxy 127.0.0.1:8080\n}\n"
-	if err := os.MkdirAll(ws.caddyDir, 0o755); err != nil {
+	legacyDir := filepath.Join(ws.Cfg.DataDir, "caddy")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(ws.configPath, []byte(legacy), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(legacyDir, "Caddyfile"), []byte("# legacy\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	ws.migrateCaddyLayout()
+	ws.migrateLegacyCaddy()
 
-	// 主文件已重写为 import 行
 	main, err := os.ReadFile(ws.configPath)
 	if err != nil {
-		t.Fatalf("主文件应存在: %v", err)
+		t.Fatalf("nginx.conf 应生成: %v", err)
 	}
-	if string(main) != "import sites/*.conf\n" {
-		t.Fatalf("主文件应重写为 v2 布局:\n%s", main)
+	if !strings.Contains(string(main), "include ") {
+		t.Fatalf("主配置不符:\n%s", main)
 	}
-	// enabled 站点 conf 含站点块;disabled 站点 conf 为占位
 	on, err := os.ReadFile(ws.siteConfPath(1))
-	if err != nil {
-		t.Fatalf("enabled 站点 conf 应落盘: %v", err)
-	}
-	if !strings.HasPrefix(string(on), "on.example.com {") {
-		t.Fatalf("enabled 站点 conf 不符:\n%s", on)
+	if err != nil || !strings.Contains(string(on), "server_name on.example.com;") {
+		t.Fatalf("enabled 站点 conf 不符: %v\n%s", err, on)
 	}
 	off, err := os.ReadFile(ws.siteConfPath(2))
-	if err != nil {
-		t.Fatalf("disabled 站点 conf 应落盘: %v", err)
+	if err != nil || string(off) != "# 站点已停用\n" {
+		t.Fatalf("disabled 站点 conf 应为占位: %v\n%s", err, off)
 	}
-	if string(off) != "# 站点已停用\n" {
-		t.Fatalf("disabled 站点 conf 应为占位:\n%s", off)
-	}
-	// Setting 标记
-	var setting model.Setting
-	if err := db.First(&setting, "key = ?", caddyLayoutSetting).Error; err != nil {
-		t.Fatalf("应写入 caddy_layout Setting: %v", err)
-	}
-	if setting.Value != "v2" {
-		t.Fatalf("caddy_layout 应为 v2: %s", setting.Value)
-	}
-
-	// 已是 v2 布局:迁移不再改写主文件(幂等)
-	custom := "import sites/*.conf\n# hand-tuned\n"
+	// 幂等:已生成后不再改写
+	custom := "# hand-tuned\n"
 	if err := os.WriteFile(ws.configPath, []byte(custom), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ws.migrateCaddyLayout()
+	ws.migrateLegacyCaddy()
 	main, _ = os.ReadFile(ws.configPath)
 	if string(main) != custom {
-		t.Fatalf("v2 布局下迁移不应改写主文件:\n%s", main)
-	}
-
-	// 无主文件:迁移不动作
-	if err := os.Remove(ws.configPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(ws.sitesDir); err != nil {
-		t.Fatal(err)
-	}
-	ws.migrateCaddyLayout()
-	if _, err := os.Stat(ws.configPath); !os.IsNotExist(err) {
-		t.Fatal("无主文件时迁移不应创建主文件")
+		t.Fatalf("迁移幂等失败:\n%s", main)
 	}
 }
 
@@ -151,9 +91,9 @@ func TestUpdateSiteConfigPanelFields(t *testing.T) {
 		t.Fatalf("站点 conf 应重生成: %v", err)
 	}
 	confStr := string(conf)
-	if !strings.Contains(confStr, "root * "+filepath.Join(site.Root, "public")) ||
-		!strings.Contains(confStr, "index index.php index.html") ||
-		!strings.Contains(confStr, "# WordPress 固定链接") {
+	if !strings.Contains(confStr, "root "+filepath.Join(site.Root, "public")+";") ||
+		!strings.Contains(confStr, "index index.php index.html;") ||
+		!strings.Contains(confStr, "try_files $uri $uri/ /index.php?$query_string;") {
 		t.Fatalf("conf 应含运行目录/默认文档/伪静态:\n%s", confStr)
 	}
 
@@ -185,12 +125,13 @@ func TestUpdateSiteConfigPanelFields(t *testing.T) {
 	conf, _ = os.ReadFile(ws.siteConfPath(site.ID))
 	confStr = string(conf)
 	for _, frag := range []string{
-		"redir /old* /new 302",
-		"www.cfg.example.com {",
-		"redir https://cfg.example.com{uri} 301",
-		"handle /api/* {",
-		"@hotlink_ref {",
-		"respond @acl_deny 403",
+		"location ^~ /old {",
+		"return 302 /new;",
+		"server_name www.cfg.example.com;",
+		"return 301 https://cfg.example.com$request_uri;",
+		"location ^~ /api/ {",
+		"valid_referers none blocked cfg.example.com;",
+		"deny 10.0.0.0/8;",
 	} {
 		if !strings.Contains(confStr, frag) {
 			t.Fatalf("conf 应包含 %q:\n%s", frag, confStr)
@@ -293,7 +234,7 @@ func TestUpdateSiteConfigPanelValidation(t *testing.T) {
 	}
 }
 
-// TestSiteConfigPipeline validate 管线:假 caddy validate 失败 → 变更 500 且不落盘;
+// TestSiteConfigPipeline validate 管线:假 nginx -t 失败 → 变更 500 且不落盘;
 // 通过 → 原子落盘 + conf 内容正确;config 手改置 RawMode,reset 复位。
 func TestSiteConfigPipeline(t *testing.T) {
 	ws := newTestWebsiteService(t)
@@ -305,7 +246,7 @@ func TestSiteConfigPipeline(t *testing.T) {
 		t.Fatalf("创建站点失败: %v", err)
 	}
 	// 装上 validate 恒失败的假二进制:变更返回 500 且不落盘
-	withFakeCaddyBinary(t, ws, false)
+	withFakeNginxBinary(t, ws, false)
 	if _, err := ws.UpdateSite(site, SiteUpdate{Remark: strPtr("x")}); err == nil {
 		t.Fatal("validate 失败的变更应返回错误")
 	} else if !strings.Contains(err.Error(), "配置校验失败") || !strings.Contains(err.Error(), "validation error boom") {
@@ -320,8 +261,8 @@ func TestSiteConfigPipeline(t *testing.T) {
 	}
 
 	// 换成 validate 通过的假二进制:config 手改 → 落盘 + RawMode=true
-	withFakeCaddyBinary(t, ws, true)
-	handEdited := "# hand-marker\npipe.example.com {\n\treverse_proxy 127.0.0.1:8080\n}\n"
+	withFakeNginxBinary(t, ws, true)
+	handEdited := "# hand-marker\nserver {\n    listen 80;\n    server_name pipe.example.com;\n    location / { proxy_pass http://127.0.0.1:8080; }\n}\n"
 	res, err := ws.UpdateSiteConfig(site, UpdateSiteConfigRequest{Content: &handEdited})
 	if err != nil {
 		t.Fatalf("config 手改失败: %v", err)
@@ -354,7 +295,7 @@ func TestSiteConfigPipeline(t *testing.T) {
 	if strings.Contains(res.Content, "# hand-marker") {
 		t.Fatalf("reset 应重生成面板配置:\n%s", res.Content)
 	}
-	if !strings.Contains(res.Content, "reverse_proxy 127.0.0.1:8080") {
+	if !strings.Contains(res.Content, "proxy_pass http://127.0.0.1:8080;") {
 		t.Fatalf("reset 内容应为面板生成的站点块:\n%s", res.Content)
 	}
 
@@ -368,7 +309,7 @@ func TestSiteConfigPipeline(t *testing.T) {
 	}
 }
 
-// TestApplyConfigZeroEnabled 零启用站点:占位 conf 落盘、主文件保持 import 行、Stop 幂等不报错。
+// TestApplyConfigZeroEnabled 零启用站点:占位 conf 落盘、主配置保持 include、Stop 幂等不报错。
 func TestApplyConfigZeroEnabled(t *testing.T) {
 	ws := newTestWebsiteService(t)
 	site, err := ws.CreateSite(nil, &model.Site{
@@ -391,12 +332,12 @@ func TestApplyConfigZeroEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("主文件应存在: %v", err)
 	}
-	if string(main) != "import sites/*.conf\n" {
-		t.Fatalf("零启用时主文件应保持 import 行:\n%s", main)
+	if !strings.Contains(string(main), "include ") {
+		t.Fatalf("零启用时主配置应保持 include:\n%s", main)
 	}
 }
 
-// TestSiteConfDeletedWithSite 删除站点:站点 conf 一并删除,主文件不再引用(重写后仅剩 import)。
+// TestSiteConfDeletedWithSite 删除站点:站点 conf 一并删除。
 func TestSiteConfDeletedWithSite(t *testing.T) {
 	ws := newTestWebsiteService(t)
 	site, err := ws.CreateSite(nil, &model.Site{

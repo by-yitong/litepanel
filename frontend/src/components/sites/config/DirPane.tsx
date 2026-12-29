@@ -80,7 +80,7 @@ export function DirPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="网站目录"
-      description="站点根目录与运行目录;保存后 Caddy 立即按新目录对外服务"
+      description="站点根目录与运行目录;保存后 Nginx 立即按新目录对外服务"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">

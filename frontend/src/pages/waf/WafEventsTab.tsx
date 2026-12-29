@@ -13,6 +13,7 @@ import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { DataTable } from '../../components/ui/DataTable'
 import { Dialog } from '../../components/ui/Dialog'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
@@ -337,58 +338,80 @@ export function WafEventsTab() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="lp-table">
-                <thead>
-                  <tr>
-                    <th>时间</th>
-                    <th>站点</th>
-                    <th>来源 IP</th>
-                    <th className="hidden sm:table-cell">方法</th>
-                    <th>URI</th>
-                    <th>类别</th>
-                    <th className="hidden md:table-cell">规则 ID</th>
-                    <th>动作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((event) => {
-                    const actionMeta = wafActionMeta(event.action)
-                    return (
-                      <tr
-                        key={event.id}
-                        className="cursor-pointer"
-                        title="点击查看详情"
-                        onClick={() => setDetail(event)}
-                      >
-                        <td className="whitespace-nowrap font-mono text-xs text-slate-500 tabular-nums">
-                          {formatDateTime(event.createdAt)}
-                        </td>
-                        <td className="max-w-40 truncate" title={event.siteName}>
-                          {event.siteName || `#${event.siteId}`}
-                        </td>
-                        <td className="font-mono text-xs">{event.clientIp}</td>
-                        <td className="hidden sm:table-cell">
-                          <Badge tone="slate" className="font-mono uppercase">
-                            {event.method}
-                          </Badge>
-                        </td>
-                        <td className="max-w-56 truncate font-mono text-xs" title={event.uri}>
-                          {event.uri}
-                        </td>
-                        <td>
-                          <Badge tone="slate">{wafCategoryLabel(event.category)}</Badge>
-                        </td>
-                        <td className="hidden md:table-cell">
-                          <RulesBadges ruleIds={event.ruleIds} />
-                        </td>
-                        <td>
-                          <Badge tone={actionMeta.tone}>{actionMeta.label}</Badge>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+              <DataTable
+                data={items}
+                rowKey={(event) => event.id}
+                onRowClick={(event) => setDetail(event)}
+                columns={[
+                  {
+                    id: 'createdAt',
+                    header: '时间',
+                    accessor: (event) => event.createdAt,
+                    cellClassName: 'whitespace-nowrap font-mono text-xs text-slate-500 tabular-nums',
+                    cell: (event) => (
+                      <span title="点击查看详情">{formatDateTime(event.createdAt)}</span>
+                    ),
+                  },
+                  {
+                    id: 'siteName',
+                    header: '站点',
+                    accessor: (event) => event.siteName || `#${event.siteId}`,
+                    cellClassName: 'max-w-40 truncate',
+                    cell: (event) => (
+                      <span title={event.siteName}>{event.siteName || `#${event.siteId}`}</span>
+                    ),
+                  },
+                  {
+                    id: 'clientIp',
+                    header: '来源 IP',
+                    accessor: (event) => event.clientIp,
+                    cellClassName: 'font-mono text-xs',
+                    cell: (event) => event.clientIp,
+                  },
+                  {
+                    id: 'method',
+                    header: '方法',
+                    accessor: (event) => event.method,
+                    headerClassName: 'hidden sm:table-cell',
+                    cellClassName: 'hidden sm:table-cell',
+                    cell: (event) => (
+                      <Badge tone="slate" className="font-mono uppercase">
+                        {event.method}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    id: 'uri',
+                    header: 'URI',
+                    accessor: (event) => event.uri,
+                    cellClassName: 'max-w-56 truncate font-mono text-xs',
+                    cell: (event) => <span title={event.uri}>{event.uri}</span>,
+                  },
+                  {
+                    id: 'category',
+                    header: '类别',
+                    accessor: (event) => wafCategoryLabel(event.category),
+                    cell: (event) => <Badge tone="slate">{wafCategoryLabel(event.category)}</Badge>,
+                  },
+                  {
+                    id: 'ruleIds',
+                    header: '规则 ID',
+                    accessor: (event) => event.ruleIds[0] ?? -1,
+                    headerClassName: 'hidden md:table-cell',
+                    cellClassName: 'hidden md:table-cell',
+                    cell: (event) => <RulesBadges ruleIds={event.ruleIds} />,
+                  },
+                  {
+                    id: 'action',
+                    header: '动作',
+                    accessor: (event) => event.action,
+                    cell: (event) => {
+                      const actionMeta = wafActionMeta(event.action)
+                      return <Badge tone={actionMeta.tone}>{actionMeta.label}</Badge>
+                    },
+                  },
+                ]}
+              />
             </div>
             <Pagination
               page={events?.page ?? page}

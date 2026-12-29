@@ -1,20 +1,18 @@
-// WAF 模块(P1):全局/站点级配置、Caddy 插件探测、Coraza 审计日志事件采集与查询统计。
-// 底层为定制 Caddy 内嵌的 coraza-caddy 插件(指令 coraza_waf,模块 ID http.handlers.waf),
-// 站点流量经 Caddy 子进程过滤,攻击事件由后台采集器从审计日志解析入库。
+// WAF 模块:全局/站点级配置、Nginx 内置规则事件采集与查询统计。
+// 底层为 Nginx 配置注入的内置规则(攻击特征匹配 + limit_req 限流,见 nginxconf.go wafFragment),
+// 命中事件经站点访问日志(litepanel_waf JSON 格式)由后台采集器解析入库。
+// 注意:与旧版 Coraza/OWASP CRS 不等价,规则覆盖面明显更小(见 README 功能差距说明)。
 package service
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,18 +26,10 @@ import (
 	"litepanel/internal/model"
 )
 
-// wafCaddyModuleID 定制 Caddy 内嵌的 Coraza 插件模块 ID(list-modules 探测目标)。
-const wafCaddyModuleID = "http.handlers.waf"
-
-// wafCategeryPriority 类别优先级:命中多个 attack-* tag 时取最高(小值优先)。
-var wafCategoryPriority = map[string]int{
-	"sqli":     1,
-	"xss":      2,
-	"rce":      3,
-	"lfi":      4,
-	"rfi":      5,
-	"scanner":  6,
-	"protocol": 7,
+// wafCategories 内置规则类别集合。
+var wafCategories = map[string]bool{
+	"sqli": true, "xss": true, "rce": true, "lfi": true,
+	"scanner": true, "protocol": true, "other": true,
 }
 
 // wafCategoryOther 未命中 attack tag 或不在优先级表内的类别。
@@ -51,18 +41,6 @@ const (
 	WafEventActionDetected = "detected" // 检测放行
 )
 
-// wafNoiseRuleIDs 噪音规则黑名单:920350(Host header 为数字 IP,面板场景常见误报)。
-// 事件必须至少含一条非黑名单 message,否则整条跳过不入库。
-var wafNoiseRuleIDs = map[int]bool{920350: true}
-
-// 审计日志 message 字段提取正则(error_message 内的 Coraza 键值对)。
-var (
-	wafRuleIDRe = regexp.MustCompile(`\[id "(\d+)"\]`)
-	wafTagRe    = regexp.MustCompile(`\[tag "([^"]*)"\]`)
-	wafMsgRe    = regexp.MustCompile(`\[msg "([^"]*)"\]`)
-	wafDataRe   = regexp.MustCompile(`\[data "([^"]*)"\]`)
-)
-
 // 采集器常量。
 const (
 	wafCollectInterval = 2 * time.Second // 采集 tick
@@ -72,9 +50,9 @@ const (
 
 // WafStatus GET /waf/status 载荷。
 type WafStatus struct {
-	Available     bool   `json:"available"`     // 定制 Caddy 是否内嵌 coraza_waf 插件
-	CaddyRunning  bool   `json:"caddyRunning"`  // Caddy 进程是否运行
-	ActiveSites   int    `json:"activeSites"`   // WAF 生效站点数(全局开 && 插件可用 && 站点开)
+	Available     bool   `json:"available"`     // Nginx 是否已安装(WAF 内置规则前提)
+	NginxRunning  bool   `json:"nginxRunning"`  // Nginx 进程是否运行
+	ActiveSites   int    `json:"activeSites"`   // WAF 生效站点数(全局开 && nginx 可用 && 站点开)
 	GlobalEnabled bool   `json:"globalEnabled"` // 全局 WAF 开关
 	DefaultMode   string `json:"defaultMode"`   // 全局默认模式 detection | blocking
 }
@@ -136,75 +114,34 @@ type WafService struct {
 	DB               *gorm.DB
 	Cfg              *config.Config
 	Websites         *WebsiteService // 配置更新后走 applyConfig 管线热加载;nil 时跳过联动
-	auditDir         string
-	binaryFn         func() string                    // Caddy 二进制路径(测试可注入)
-	listModFn        func(bin string) (string, error) // list-modules 执行(测试可注入;nil → wafExecListModules)
+	siteLogDir       string          // 站点访问日志目录(采集源)
 	mu               sync.Mutex
-	offsets          map[string]int64 // 审计日志文件 → 已消费字节 offset(内存态,重启从头读,靠 TxID 唯一索引去重)
+	offsets          map[string]int64 // 访问日志文件 → 已消费字节 offset(内存态,重启从头读,靠 TxID 唯一索引去重)
 	stopCh           chan struct{}
 	lastSweep        time.Time
 	collectorStarted bool // StartCollector 幂等标记
 }
 
-// wafExecListModules 生产实现:执行 <caddy> list-modules(10s 超时,合并输出)。
-func wafExecListModules(bin string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "list-modules").CombinedOutput()
-	return string(out), err
-}
-
 // newWafService 构造 WAF 服务。
 func newWafService(db *gorm.DB, cfg *config.Config, websites *WebsiteService) *WafService {
-	binPath := ""
-	if websites != nil {
-		binPath = websites.binaryPath
-	}
 	return &WafService{
-		DB:       db,
-		Cfg:      cfg,
-		Websites: websites,
-		auditDir: filepath.Join(cfg.DataDir, "caddy", "waf"),
-		binaryFn: func() string {
-			if binPath != "" {
-				return binPath
-			}
-			return filepath.Join(cfg.DataDir, "caddy", "caddy")
-		},
-		offsets: map[string]int64{},
-		stopCh:  make(chan struct{}),
+		DB:         db,
+		Cfg:        cfg,
+		Websites:   websites,
+		siteLogDir: filepath.Join(cfg.DataDir, "logs", "sites"),
+		offsets:    map[string]int64{},
+		stopCh:     make(chan struct{}),
 	}
 }
 
-// AuditDir 审计日志目录(<DataDir>/caddy/waf)。
-func (s *WafService) AuditDir() string { return s.auditDir }
-
-// AuditLogPath 站点审计日志文件路径 <auditDir>/audit-site-<ID>.log。
-func (s *WafService) AuditLogPath(siteID uint) string {
-	return filepath.Join(s.auditDir, fmt.Sprintf("audit-site-%d.log", siteID))
-}
-
-// Available 定制 Caddy 是否内嵌 coraza_waf 插件:执行 <caddy> list-modules,
-// 输出包含 http.handlers.waf 即 true;caddy 未安装/命令失败 → false(不缓存,实时探测)。
+// Available Nginx 是否已安装(内置 WAF 规则前提)。
 func (s *WafService) Available() bool {
-	bin := s.binaryFn()
-	if info, err := os.Stat(bin); err != nil || info.IsDir() {
-		return false
-	}
-	listFn := s.listModFn
-	if listFn == nil {
-		listFn = wafExecListModules
-	}
-	out, err := listFn(bin)
-	if err != nil {
-		return false
-	}
-	return strings.Contains(out, wafCaddyModuleID)
+	return s.Websites != nil && s.Websites.IsInstalled()
 }
 
 // EnsureConfig 确保全局 WAF 配置单行存在(启动时调用,幂等;失败仅记日志)。
 func (s *WafService) EnsureConfig() {
-	_ = os.MkdirAll(s.auditDir, 0o755)
+	_ = os.MkdirAll(s.siteLogDir, 0o755)
 	if _, err := s.Config(); err != nil {
 		log.Printf("[litepanel] 初始化 WAF 配置失败: %v", err)
 	}
@@ -253,7 +190,7 @@ func (s *WafService) UpdateConfig(enabled bool, defaultMode string) (*model.WafC
 }
 
 // GenContextFor 计算站点配置生成用 WAF 上下文(nil=不注入):
-// 全局开 && 存在 enabled+Waf.Enabled 站点 && 插件可用(降级);同时确保审计目录存在。
+// 全局开 && nginx 已安装 && 存在 enabled+Waf.Enabled 站点。
 func (s *WafService) GenContextFor(sites []model.Site) *WafGenContext {
 	cfg, err := s.Config()
 	if err != nil || !cfg.Enabled {
@@ -269,11 +206,7 @@ func (s *WafService) GenContextFor(sites []model.Site) *WafGenContext {
 	if !active || !s.Available() {
 		return nil
 	}
-	if err := os.MkdirAll(s.auditDir, 0o755); err != nil {
-		log.Printf("[litepanel] 创建 WAF 审计目录失败 %s: %v", s.auditDir, err)
-		return nil
-	}
-	return &WafGenContext{AuditDir: s.auditDir}
+	return &WafGenContext{}
 }
 
 // Status WAF 当前状态(/waf/status;Available 实时探测)。
@@ -296,7 +229,7 @@ func (s *WafService) Status() (*WafStatus, error) {
 	}
 	return &WafStatus{
 		Available:     available,
-		CaddyRunning:  s.Websites != nil && s.Websites.IsRunning(),
+		NginxRunning:  s.Websites != nil && s.Websites.IsRunning(),
 		ActiveSites:   activeSites,
 		GlobalEnabled: cfg.Enabled,
 		DefaultMode:   cfg.DefaultMode,
@@ -306,7 +239,7 @@ func (s *WafService) Status() (*WafStatus, error) {
 // ---------- 事件采集器 ----------
 
 // StartCollector 启动后台采集循环(Panel 启动时调用,幂等)。
-// 不以 Caddy 已安装为前提:运行期才 Install Caddy 的面板,采集循环空转
+// 不以 Nginx 已安装为前提:运行期才安装的面板,采集循环空转
 // (glob 空目录开销可忽略)即可在安装后自然开始消费,无需再拉起。
 func (s *WafService) StartCollector() {
 	s.mu.Lock()
@@ -346,14 +279,14 @@ func (s *WafService) collectLoop() {
 	}
 }
 
-// collectOnce 扫描 <auditDir>/audit-site-*.log,按内存 offset 增量消费新行。
+// collectOnce 扫描站点访问日志 site-<ID>.log,按内存 offset 增量消费新行。
 func (s *WafService) collectOnce() {
-	matches, err := filepath.Glob(filepath.Join(s.auditDir, "audit-site-*.log"))
+	matches, err := filepath.Glob(filepath.Join(s.siteLogDir, "site-*.log"))
 	if err != nil {
 		return
 	}
 	for _, path := range matches {
-		siteID, ok := wafSiteIDFromAuditPath(path)
+		siteID, ok := wafSiteIDFromLogPath(path)
 		if !ok {
 			continue
 		}
@@ -361,20 +294,20 @@ func (s *WafService) collectOnce() {
 	}
 }
 
-// wafSiteIDFromAuditPath 从 audit-site-<ID>.log 文件名解析 SiteID。
-func wafSiteIDFromAuditPath(path string) (uint, bool) {
+// wafSiteIDFromLogPath 从 site-<ID>.log 文件名解析 SiteID(排除 -error/-php 日志)。
+func wafSiteIDFromLogPath(path string) (uint, bool) {
 	base := strings.TrimSuffix(filepath.Base(path), ".log")
-	if !strings.HasPrefix(base, "audit-site-") {
+	if !strings.HasPrefix(base, "site-") {
 		return 0, false
 	}
-	id, err := strconv.ParseUint(strings.TrimPrefix(base, "audit-site-"), 10, 64)
+	id, err := strconv.ParseUint(strings.TrimPrefix(base, "site-"), 10, 64)
 	if err != nil || id == 0 {
 		return 0, false
 	}
 	return uint(id), true
 }
 
-// collectFile 增量读取单个审计日志文件:从内存 offset 起读完整行(末尾无换行的半行留待下次),
+// collectFile 增量读取单个访问日志文件:从内存 offset 起读完整行(末尾无换行的半行留待下次),
 // 逐行解析入库;文件变短(轮转/清空)时从头重读(重复事件靠 TxID 唯一索引去重)。
 func (s *WafService) collectFile(path string, siteID uint) {
 	f, err := os.Open(path)
@@ -410,7 +343,7 @@ func (s *WafService) collectFile(path string, siteID uint) {
 	s.mu.Unlock()
 }
 
-// handleAuditLine 解析单条审计日志(JSON 行)并入库;坏行跳过并计数日志。
+// handleAuditLine 解析单条访问日志(JSON 行)并入库;无 WAF 命中的行跳过。
 func (s *WafService) handleAuditLine(siteID uint, line string) {
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -431,114 +364,63 @@ func (s *WafService) handleAuditLine(siteID uint, line string) {
 	}
 }
 
-// corazaAuditLine Coraza 审计日志 JSON 行结构(真实样例见 testdata/fixture-*.jsonl)。
-type corazaAuditLine struct {
-	Transaction struct {
-		Timestamp     string `json:"timestamp"`
-		UnixTimestamp int64  `json:"unix_timestamp"` // 纳秒
-		ID            string `json:"id"`
-		ClientIP      string `json:"client_ip"`
-		Request       struct {
-			Method string `json:"method"`
-			URI    string `json:"uri"`
-		} `json:"request"`
-		Response struct {
-			Status int `json:"status"`
-		} `json:"response"`
-		IsInterrupted bool `json:"is_interrupted"`
-	} `json:"transaction"`
-	Messages []struct {
-		ErrorMessage string `json:"error_message"`
-	} `json:"messages"`
+// nginxAccessLine Nginx litepanel_waf 访问日志 JSON 行结构。
+type nginxAccessLine struct {
+	Time       string `json:"time"`
+	RemoteAddr string `json:"remote_addr"`
+	Method     string `json:"method"`
+	URI        string `json:"uri"`
+	Status     int    `json:"status"`
+	RequestID  string `json:"request_id"`
+	WafRule    string `json:"waf_rule"`
+	WafCat     string `json:"waf_category"`
+	WafDetail  string `json:"waf_detail"`
 }
 
-// parseWafAuditLine 解析单条审计日志为 WafEvent;纯噪音(仅黑名单规则)或坏 JSON → ok=false。
+// parseWafAuditLine 解析单条访问日志为 WafEvent;无 waf_rule 命中或坏 JSON → ok=false。
 func parseWafAuditLine(siteID uint, line string) (*model.WafEvent, bool) {
-	var entry corazaAuditLine
+	var entry nginxAccessLine
 	if err := json.Unmarshal([]byte(line), &entry); err != nil {
 		return nil, false
 	}
-	tx := entry.Transaction
-	if tx.ID == "" {
+	if entry.WafRule == "" {
 		return nil, false
 	}
-	// 逐 message 提取规则 ID / attack tag / msg / data,过滤噪音规则
-	var ruleIDs []int
-	tagSet := map[string]bool{}
-	firstDetail := ""
-	for i := range entry.Messages {
-		msg := entry.Messages[i].ErrorMessage
-		m := wafRuleIDRe.FindStringSubmatch(msg)
-		if m == nil {
-			continue
-		}
-		id, err := strconv.Atoi(m[1])
-		if err != nil {
-			continue
-		}
-		if wafNoiseRuleIDs[id] {
-			continue // 噪音(920350 数字 IP Host):不参与类别/规则/摘要
-		}
-		ruleIDs = append(ruleIDs, id)
-		for _, tag := range wafTagRe.FindAllStringSubmatch(msg, -1) {
-			if strings.HasPrefix(tag[1], "attack-") {
-				tagSet[strings.TrimPrefix(tag[1], "attack-")] = true
-			}
-		}
-		if firstDetail == "" {
-			msgText := ""
-			if mm := wafMsgRe.FindStringSubmatch(msg); mm != nil {
-				msgText = mm[1]
-			}
-			dataText := ""
-			if dm := wafDataRe.FindStringSubmatch(msg); dm != nil {
-				dataText = dm[1]
-			}
-			firstDetail = strings.TrimSpace(msgText + " " + dataText)
-		}
+	ruleID, err := strconv.Atoi(entry.WafRule)
+	if err != nil {
+		return nil, false
 	}
-	if len(ruleIDs) == 0 {
-		return nil, false // 仅噪音 message:整条跳过
-	}
-	// 类别:按优先级取最高的 attack tag;无/未知 → other(原始 tag 保留在 Detail)
-	category := wafCategoryOther
-	best := 0
-	for tag := range tagSet {
-		if p, ok := wafCategoryPriority[tag]; ok && (best == 0 || p < best) {
-			category, best = tag, p
-		}
-	}
-	detail := firstDetail
-	if category == wafCategoryOther && len(tagSet) > 0 {
-		raw := make([]string, 0, len(tagSet))
-		for tag := range tagSet {
-			raw = append(raw, tag)
-		}
-		sort.Strings(raw)
-		detail = strings.TrimSpace(detail + " [tags: " + strings.Join(raw, ",") + "]")
-	}
-	if len([]rune(detail)) > 1024 {
-		detail = string([]rune(detail)[:1024])
+	category := entry.WafCat
+	if !wafCategories[category] {
+		category = wafCategoryOther
 	}
 	action := WafEventActionDetected
-	if tx.IsInterrupted {
+	if entry.Status == 403 {
 		action = WafEventActionBlocked
 	}
-	uri := tx.Request.URI
+	uri := entry.URI
 	if len([]rune(uri)) > 512 {
 		uri = string([]rune(uri)[:512])
 	}
+	detail := entry.WafDetail
+	if len([]rune(detail)) > 1024 {
+		detail = string([]rune(detail)[:1024])
+	}
 	createdAt := time.Now()
-	if tx.UnixTimestamp > 0 {
-		createdAt = time.UnixMilli(tx.UnixTimestamp / 1e6) // 纳秒 → 毫秒
+	if t, err := time.Parse(time.RFC3339, entry.Time); err == nil {
+		createdAt = t
+	}
+	txID := entry.RequestID
+	if txID == "" {
+		txID = fmt.Sprintf("site%d-%s-%s", siteID, entry.Time, entry.RemoteAddr)
 	}
 	return &model.WafEvent{
-		TxID:      tx.ID,
+		TxID:      txID,
 		SiteID:    siteID,
-		ClientIP:  tx.ClientIP,
-		Method:    tx.Request.Method,
+		ClientIP:  entry.RemoteAddr,
+		Method:    entry.Method,
 		URI:       uri,
-		RuleIDs:   ruleIDs,
+		RuleIDs:   []int{ruleID},
 		Category:  category,
 		Action:    action,
 		Detail:    detail,

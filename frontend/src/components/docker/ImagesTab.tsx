@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Container, Download, Trash2 } from 'lucide-react'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { DockerImage } from '../../api/types'
 import { Button } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
@@ -21,36 +22,6 @@ import { formatDateTime } from '../../lib/format'
 
 /** 与后端同款的镜像 ref 校验(前端先挡一轮,后端仍权威) */
 const IMAGE_REF_RE = /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/
-
-interface ImageRowProps {
-  image: DockerImage
-  onDelete: (image: DockerImage) => void
-}
-
-/** 镜像行:memo 化,删除回调由父级 useCallback 包稳 */
-const ImageRow = memo(function ImageRow({ image, onDelete }: ImageRowProps) {
-  return (
-    <tr>
-      <td className="max-w-56">
-        <span className="block truncate font-mono text-xs font-medium text-slate-900" title={image.repository}>
-          {image.repository}
-        </span>
-      </td>
-      <td className="font-mono text-xs">{image.tag}</td>
-      <td className="font-mono text-xs text-slate-500">{image.id}</td>
-      <td className="whitespace-nowrap tabular-nums text-xs">{image.size}</td>
-      <td className="whitespace-nowrap text-xs">{formatDateTime(image.createdAt)}</td>
-      <td>
-        <div className="flex justify-end">
-          <Button size="sm" variant="danger" onClick={() => onDelete(image)}>
-            <Trash2 className="size-3.5" />
-            删除
-          </Button>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 export function ImagesTab() {
   const queryClient = useQueryClient()
@@ -149,23 +120,67 @@ export function ImagesTab() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>仓库</th>
-                  <th>标签</th>
-                  <th>ID</th>
-                  <th>大小</th>
-                  <th>创建时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {images.map((image) => (
-                  <ImageRow key={image.id} image={image} onDelete={openRemove} />
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              data={images}
+              rowKey={(image) => image.id}
+              columns={[
+                {
+                  id: 'repository',
+                  header: '仓库',
+                  accessor: (image) => image.repository,
+                  cellClassName: 'max-w-56',
+                  cell: (image) => (
+                    <span
+                      className="block truncate font-mono text-xs font-medium text-slate-900"
+                      title={image.repository}
+                    >
+                      {image.repository}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'tag',
+                  header: '标签',
+                  accessor: (image) => image.tag,
+                  cellClassName: 'font-mono text-xs',
+                  cell: (image) => image.tag,
+                },
+                {
+                  id: 'id',
+                  header: 'ID',
+                  accessor: (image) => image.id,
+                  cellClassName: 'font-mono text-xs text-slate-500',
+                  cell: (image) => image.id,
+                },
+                {
+                  id: 'size',
+                  header: '大小',
+                  accessor: (image) => image.size,
+                  cellClassName: 'whitespace-nowrap tabular-nums text-xs',
+                  cell: (image) => image.size,
+                },
+                {
+                  id: 'createdAt',
+                  header: '创建时间',
+                  accessor: (image) => image.createdAt,
+                  cellClassName: 'whitespace-nowrap text-xs',
+                  cell: (image) => formatDateTime(image.createdAt),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (image) => (
+                    <div className="flex justify-end">
+                      <Button size="sm" variant="danger" onClick={() => openRemove(image)}>
+                        <Trash2 className="size-3.5" />
+                        删除
+                      </Button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </Card>

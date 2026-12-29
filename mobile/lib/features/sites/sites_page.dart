@@ -10,7 +10,7 @@ import '../../core/widgets/widgets.dart';
 import 'site_form_page.dart';
 import 'shares_page.dart';
 
-/// 站点页:Caddy 状态条 + 类型筛选 + 站点列表(操作 sheet)。
+/// 站点页:Nginx 状态条 + 类型筛选 + 站点列表(操作 sheet)。
 class SitesPage extends ConsumerStatefulWidget {
   const SitesPage({super.key});
 
@@ -35,10 +35,10 @@ class _SitesPageState extends ConsumerState<SitesPage> {
   bool _loading = true;
   String? _error;
   String _filter = '';
-  Map<String, dynamic>? _caddy;
+  Map<String, dynamic>? _nginx;
 
   bool get _isAdmin => ref.read(isAdminProvider);
-  bool get _caddyInstalled => _caddy?['installed'] == true;
+  bool get _nginxInstalled => _nginx?['installed'] == true;
 
   @override
   void initState() {
@@ -69,7 +69,7 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     try {
       final st = await api.get<Map<String, dynamic>>('/websites/status');
       if (!mounted) return;
-      setState(() => _caddy = (st['caddy'] as Map?)?.cast<String, dynamic>());
+      setState(() => _nginx = (st['nginx'] as Map?)?.cast<String, dynamic>());
     } catch (_) {
       // 状态条失败不阻塞站点列表
     }
@@ -82,13 +82,13 @@ class _SitesPageState extends ConsumerState<SitesPage> {
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  // ------------------------------------------------------------- Caddy 管理
+  // ------------------------------------------------------------- Nginx 管理
 
-  Future<void> _caddyOp(String op) async {
+  Future<void> _nginxOp(String op) async {
     final api = ref.read(apiClientProvider);
     try {
       await api.post('/websites/operations', body: {'operation': op});
-      _toast('Caddy ${_opLabel(op)}成功');
+      _toast('Nginx ${_opLabel(op)}成功');
       _load(silent: true);
     } catch (e) {
       _toast(e.toString());
@@ -98,23 +98,23 @@ class _SitesPageState extends ConsumerState<SitesPage> {
   String _opLabel(String op) =>
       op == 'start' ? '启动' : (op == 'stop' ? '停止' : '重启');
 
-  Future<void> _installCaddy() async {
+  Future<void> _installNginx() async {
     final api = ref.read(apiClientProvider);
     try {
       await api.post<Map<String, dynamic>>('/websites/install');
-      _toast('Caddy 安装任务已创建,请在「任务」页查看进度');
+      _toast('Nginx 安装任务已创建,请在「任务」页查看进度');
       _load(silent: true);
     } catch (e) {
       _toast(e.toString());
     }
   }
 
-  void _openCaddyLogs() {
+  void _openNginxLogs() {
     final api = ref.read(apiClientProvider);
     pushRoot<void>(
       context,
       (_) => LogViewPage(
-        title: 'Caddy 日志',
+        title: 'Nginx 日志',
         // 历史行由 SSE 流尾部携带(tail=200),initialLines 置空避免重复
         initialLines: Future.value(const <String>[]),
         follow: api.sseLines(path: '/websites/logs',
@@ -123,12 +123,12 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     );
   }
 
-  void _openCaddyfile() {
+  void _openNginxConf() {
     final api = ref.read(apiClientProvider);
     pushRoot<void>(
       context,
       (_) => LogViewPage(
-        title: 'Caddyfile',
+        title: 'nginx.conf',
         initialLines: api.get<Map<String, dynamic>>('/websites/config').then((m) {
           final content = (m['content'] as String?) ?? '';
           return content.isEmpty ? const <String>[] : content.split('\n');
@@ -137,13 +137,13 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     );
   }
 
-  void _onCaddyMenu(String value) {
+  void _onNginxMenu(String value) {
     if (value == 'logs') {
-      _openCaddyLogs();
+      _openNginxLogs();
     } else if (value == 'config') {
-      _openCaddyfile();
+      _openNginxConf();
     } else {
-      _caddyOp(value);
+      _nginxOp(value);
     }
   }
 
@@ -157,17 +157,17 @@ class _SitesPageState extends ConsumerState<SitesPage> {
         actions: [
           if (_isAdmin)
             PopupMenuButton<String>(
-              tooltip: 'Caddy 管理',
+              tooltip: 'Nginx 管理',
               icon: const Icon(Icons.tune),
-              onSelected: _onCaddyMenu,
+              onSelected: _onNginxMenu,
               itemBuilder: (_) => [
-                if (_caddyInstalled) ...[
-                  const PopupMenuItem(value: 'start', child: Text('启动 Caddy')),
-                  const PopupMenuItem(value: 'stop', child: Text('停止 Caddy')),
-                  const PopupMenuItem(value: 'restart', child: Text('重启 Caddy')),
+                if (_nginxInstalled) ...[
+                  const PopupMenuItem(value: 'start', child: Text('启动 Nginx')),
+                  const PopupMenuItem(value: 'stop', child: Text('停止 Nginx')),
+                  const PopupMenuItem(value: 'restart', child: Text('重启 Nginx')),
                 ],
-                const PopupMenuItem(value: 'logs', child: Text('Caddy 日志')),
-                const PopupMenuItem(value: 'config', child: Text('查看 Caddyfile')),
+                const PopupMenuItem(value: 'logs', child: Text('Nginx 日志')),
+                const PopupMenuItem(value: 'config', child: Text('查看 nginx.conf')),
               ],
             ),
           const SizedBox(width: 4),
@@ -208,10 +208,10 @@ class _SitesPageState extends ConsumerState<SitesPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
-          _caddyBar(),
-          if (!_isAdmin && _caddy != null && !_caddyInstalled) ...[
+          _nginxBar(),
+          if (!_isAdmin && _nginx != null && !_nginxInstalled) ...[
             const SizedBox(height: 12),
-            const WarnBar(text: '站点功能需要管理员安装 Caddy'),
+            const WarnBar(text: '站点功能需要管理员安装 Nginx'),
           ],
           const SizedBox(height: 12),
           _filterBar(),
@@ -232,8 +232,8 @@ class _SitesPageState extends ConsumerState<SitesPage> {
     );
   }
 
-  Widget _caddyBar() {
-    final c = _caddy;
+  Widget _nginxBar() {
+    final c = _nginx;
     final installed = c?['installed'] == true;
     final running = c?['running'] == true;
     final version = (c?['version'] as String?) ?? '';
@@ -260,7 +260,7 @@ class _SitesPageState extends ConsumerState<SitesPage> {
               children: [
                 Row(
                   children: [
-                    const Text('Caddy',
+                    const Text('Nginx',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 8),
                     Container(
@@ -292,7 +292,7 @@ class _SitesPageState extends ConsumerState<SitesPage> {
           ),
           if (_isAdmin && !installed)
             FilledButton.tonal(
-              onPressed: _installCaddy,
+              onPressed: _installNginx,
               style: FilledButton.styleFrom(
                 backgroundColor: context.panel.primary.withValues(alpha: 0.15),
                 foregroundColor: context.panel.primary,
@@ -301,7 +301,7 @@ class _SitesPageState extends ConsumerState<SitesPage> {
                 textStyle:
                     const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
-              child: const Text('安装 Caddy'),
+              child: const Text('安装 Nginx'),
             ),
         ],
       ),

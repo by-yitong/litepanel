@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/format'
 
-export type BadgeTone = 'blue' | 'emerald' | 'red' | 'slate' | 'cyan'
+export type BadgeTone = 'blue' | 'red' | 'slate' | 'cyan'
 
 const toneClasses: Record<BadgeTone, string> = {
-  blue: 'bg-blue-500/15 text-accent-ink-hi',
-  emerald: 'bg-emerald-500/15 text-ok-ink',
+  blue: 'bg-blue-500/15 text-ok-ink',
   red: 'bg-red-500/15 text-danger-ink',
   slate: 'bg-slate-400/15 text-slate-400',
   cyan: 'bg-cyan-500/15 text-info-ink',
@@ -29,7 +28,6 @@ export function Badge({ tone = 'slate', className, children }: { tone?: BadgeTon
 export function StatusDot({ tone, pulse = false }: { tone: BadgeTone; pulse?: boolean }) {
   const dotColor: Record<BadgeTone, string> = {
     blue: 'bg-blue-500',
-    emerald: 'bg-emerald-500',
     red: 'bg-red-500',
     slate: 'bg-slate-400',
     cyan: 'bg-cyan-500',

@@ -139,18 +139,21 @@ func TestWafSitesListScope(t *testing.T) {
 }
 
 // TestWafSitesSetBatchAppliesOnce 批量两个站点各改一次:落库正确、applyConfig 只跑一次
-// (假 Caddy 二进制按 validate 调用计数)、conf 落盘含 coraza_waf、响应 updated=2。
+// (假 nginx 按 -t 调用计数)、conf 落盘含 WAF 规则、响应 updated=2。
 func TestWafSitesSetBatchAppliesOnce(t *testing.T) {
 	svc, ws := newWafSitesSvc(t)
-	// 假 Caddy:list-modules 报插件可用;validate 调用追加一行到 marker(计数 applyConfig 次数)
+	// 假 nginx:-t 调用追加一行到 marker(计数 applyConfig 次数)
 	marker := filepath.Join(t.TempDir(), "validate.log")
-	if err := os.MkdirAll(filepath.Dir(ws.binaryPath), 0o755); err != nil {
+	if err := os.MkdirAll(ws.nginxDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\n  list-modules) echo \"http.handlers.waf\";;\n  validate) echo validate >> %q;;\nesac\nexit 0\n", marker)
-	if err := os.WriteFile(ws.binaryPath, []byte(script), 0o755); err != nil {
+	bin := filepath.Join(ws.nginxDir, "nginx")
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\n  -v) echo 'nginx version: nginx/1.24.0' >&2;;\n  -t) echo validate >> %q;;\n  *) trap '' HUP; while true; do sleep 1; done;;\nesac\nexit 0\n", marker)
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("LITEPANEL_NGINX_BIN", bin)
+	t.Cleanup(func() { _ = ws.Stop() })
 	site1 := createWafTestSite(t, svc, 1, "batch1.example.com", true, nil)
 	site2 := createWafTestSite(t, svc, 1, "batch2.example.com", true, nil)
 
@@ -190,14 +193,14 @@ func TestWafSitesSetBatchAppliesOnce(t *testing.T) {
 	if lines := strings.Count(strings.TrimSpace(string(data)), "validate"); lines != 1 {
 		t.Fatalf("validate 应只执行 1 次: %d (%s)", lines, data)
 	}
-	// conf 落盘:两站均注入 coraza_waf 块
+	// conf 落盘:两站均注入 WAF 规则
 	for _, want := range []uint{site1.ID, site2.ID} {
 		b, err := os.ReadFile(ws.siteConfPath(want))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(b), "coraza_waf {") {
-			t.Fatalf("站点 %d conf 应含 coraza_waf 块:\n%s", want, b)
+		if !strings.Contains(string(b), "limit_req zone=litepanel_waf") {
+			t.Fatalf("站点 %d conf 应含 WAF 规则:\n%s", want, b)
 		}
 	}
 }
@@ -208,13 +211,16 @@ func TestWafSitesSetBatchAppliesOnce(t *testing.T) {
 func TestWafSitesSetPermissions(t *testing.T) {
 	svc, ws := newWafSitesSvc(t)
 	marker := filepath.Join(t.TempDir(), "validate.log")
-	if err := os.MkdirAll(filepath.Dir(ws.binaryPath), 0o755); err != nil {
+	if err := os.MkdirAll(ws.nginxDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\n  list-modules) echo \"http.handlers.waf\";;\n  validate) echo validate >> %q;;\nesac\nexit 0\n", marker)
-	if err := os.WriteFile(ws.binaryPath, []byte(script), 0o755); err != nil {
+	bin := filepath.Join(ws.nginxDir, "nginx")
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\n  -v) echo 'nginx version: nginx/1.24.0' >&2;;\n  -t) echo validate >> %q;;\n  *) trap '' HUP; while true; do sleep 1; done;;\nesac\nexit 0\n", marker)
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("LITEPANEL_NGINX_BIN", bin)
+	t.Cleanup(func() { _ = ws.Stop() })
 	adminSite := createWafTestSite(t, svc, 1, "p-admin.example.com", true, nil)
 	bobSite := createWafTestSite(t, svc, 2, "p-bob.example.com", true, nil)
 	bob := &Viewer{ID: 2, Username: "bob", Role: "user"}

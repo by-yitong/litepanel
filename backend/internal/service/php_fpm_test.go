@@ -303,9 +303,9 @@ func TestRecoverMulti(t *testing.T) {
 	}
 	mk("8.2", true)
 	mk("8.4", true)
-	mk("", true)        // 空 → 默认 minor 8.4(与上一条归并)
-	mk("7.4", false)    // disabled 不拉起
-	mk("9.9", true)     // 未安装:失败仅记日志
+	mk("", true)     // 空 → 默认 minor 8.4(与上一条归并)
+	mk("7.4", false) // disabled 不拉起
+	mk("9.9", true)  // 未安装:失败仅记日志
 
 	svc.Recover()
 	waitRunning(t, svc, "8.2")

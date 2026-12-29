@@ -77,7 +77,7 @@ export function DockerInfoTab() {
           <div className="px-5 py-4">
             <p className="text-sm font-semibold text-slate-900">容器</p>
             <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-lg bg-emerald-500/10 px-3 py-3">
+              <div className="rounded-lg bg-blue-500/10 px-3 py-3">
                 <p className="text-xl font-semibold tabular-nums text-ok-ink">{info.containersRunning}</p>
                 <p className="mt-1 text-xs text-slate-500">运行中</p>
               </div>

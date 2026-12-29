@@ -83,7 +83,7 @@ const (
 	SiteTypeJava   = "java"
 	SiteTypeDocker = "docker"
 	SiteTypeProxy  = "proxy"
-	SiteTypeBinary = "binary" // v0.10.1 二进制站点:建站即建本地进程应用,Caddy 反代 127.0.0.1:<port>
+	SiteTypeBinary = "binary" // v0.10.1 二进制站点:建站即建本地进程应用,Nginx 反代 127.0.0.1:<port>
 )
 
 // projectSiteTypes v0.11 项目类型站点:建站时由 API 层编排创建本地进程应用(v0.10.1 binary 推广)。
@@ -415,10 +415,10 @@ type WafConfig struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-// WafEvent WAF 攻击事件(采集器从 Coraza 审计日志解析入库)。
+// WafEvent WAF 攻击事件(采集器从站点访问日志 litepanel_waf 行解析入库)。
 type WafEvent struct {
 	ID        uint      `json:"id" gorm:"primaryKey"`
-	TxID      string    `json:"txId" gorm:"size:32;uniqueIndex"` // Coraza transaction id,防重复入库
+	TxID      string    `json:"txId" gorm:"size:32;uniqueIndex"` // nginx $request_id,防重复入库
 	SiteID    uint      `json:"siteId" gorm:"index"`
 	SiteName  string    `json:"siteName" gorm:"size:255"` // 主域名快照
 	ClientIP  string    `json:"clientIp" gorm:"size:64;index"`
@@ -431,7 +431,7 @@ type WafEvent struct {
 	CreatedAt time.Time `json:"createdAt" gorm:"index"`
 }
 
-// Site 网站站点(Caddy 反向代理/静态站点)。
+// Site 网站站点(Nginx 反向代理/静态站点)。
 type Site struct {
 	ID            uint            `json:"id" gorm:"primaryKey"`
 	UserID        uint            `json:"ownerId" gorm:"index"`           // 归属用户(v0.5)
@@ -455,7 +455,7 @@ type Site struct {
 	PHPVersion    string          `json:"phpVersion" gorm:"size:16"`         // v0.16 PHP 站点版本(major.minor,如 8.2;仅 type=php 有意义;空=遗留站点,启动时回填默认 minor)
 	IndexDocs     []string        `json:"indexDocs" gorm:"serializer:json"`  // v0.8 默认文档(有序)
 	RewriteName   string          `json:"rewriteName" gorm:"size:32"`        // v0.8 ""|generic|wordpress|thinkphp|laravel|typecho|discuz_x3|custom
-	RewriteCustom string          `json:"rewriteCustom"`                     // v0.8 rewriteName=custom 时的自定义 Caddy 指令(≤2000 字符)
+	RewriteCustom string          `json:"rewriteCustom"`                     // v0.8 rewriteName=custom 时的自定义 Nginx 指令(≤2000 字符,server 块内)
 	Redirects     []SiteRedirect  `json:"redirects" gorm:"serializer:json"`  // v0.8 重定向规则,≤20 条
 	ProxyRules    []SiteProxyRule `json:"proxyRules" gorm:"serializer:json"` // v0.8 路径反代规则,≤20 条
 	Hotlink       *SiteHotlink    `json:"hotlink" gorm:"serializer:json"`    // v0.8 防盗链(nil=未设置)

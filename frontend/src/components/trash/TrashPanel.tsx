@@ -5,7 +5,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Database, FileText, Folder, Inbox, RotateCcw, Trash2 } from 'lucide-react'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { dbQk } from '../../api/database'
 import { pgQk } from '../../api/database-pg'
 import { sqliteQk } from '../../api/database-sqlite'
@@ -16,6 +16,7 @@ import { Badge, type BadgeTone } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
 import { SkeletonRows } from '../ui/Skeleton'
@@ -38,122 +39,6 @@ interface PurgeTarget {
   id: number
   name: string
 }
-
-// ---------- 行组件(memo + 稳定回调,行仅随自身数据变化重渲染) ----------
-
-interface TrashFileRowProps {
-  item: TrashFileItem
-  showOwner: boolean
-  /** 该行恢复 / 彻底删除执行中 */
-  busy: boolean
-  onRestore: (item: TrashFileItem) => void
-  onPurge: (item: TrashFileItem) => void
-}
-
-const TrashFileRow = memo(function TrashFileRow({
-  item,
-  showOwner,
-  busy,
-  onRestore,
-  onPurge,
-}: TrashFileRowProps) {
-  return (
-    <tr>
-      <td className="max-w-44">
-        <div className="flex min-w-0 items-center gap-1.5">
-          {item.isDir ? (
-            <Folder className="size-4 shrink-0 text-blue-400" aria-hidden />
-          ) : (
-            <FileText className="size-4 shrink-0 text-slate-400" aria-hidden />
-          )}
-          <span className="truncate font-mono text-xs font-medium text-slate-900" title={item.name}>
-            {item.name}
-          </span>
-        </div>
-      </td>
-      <td className="max-w-52 truncate font-mono text-xs text-slate-500" title={item.origPathView}>
-        {item.origPathView}
-      </td>
-      <td className="whitespace-nowrap text-right text-xs tabular-nums text-slate-600">
-        {formatBytes(item.size)}
-      </td>
-      {showOwner ? (
-        <td>
-          <Badge tone="slate">{item.ownerUsername || '—'}</Badge>
-        </td>
-      ) : null}
-      <td className="whitespace-nowrap text-xs text-slate-600">{formatDateTime(item.deletedAt)}</td>
-      <td className="whitespace-nowrap text-xs text-slate-600">{formatDateTime(item.expiresAt)}</td>
-      <td>
-        <div className="flex items-center justify-end gap-1">
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => onRestore(item)}>
-            <RotateCcw className="size-3.5" />
-            恢复
-          </Button>
-          <IconButton
-            label={`彻底删除 ${item.name}`}
-            tone="danger"
-            disabled={busy}
-            onClick={() => onPurge(item)}
-          >
-            <Trash2 className="size-4" />
-          </IconButton>
-        </div>
-      </td>
-    </tr>
-  )
-})
-
-interface TrashDbRowProps {
-  item: TrashDatabaseItem
-  showOwner: boolean
-  busy: boolean
-  onRestore: (item: TrashDatabaseItem) => void
-  onPurge: (item: TrashDatabaseItem) => void
-}
-
-const TrashDbRow = memo(function TrashDbRow({ item, showOwner, busy, onRestore, onPurge }: TrashDbRowProps) {
-  const typeMeta = DB_TYPE_META[item.dbType]
-  return (
-    <tr>
-      <td className="max-w-44 truncate font-mono text-xs font-medium text-slate-900" title={item.name}>
-        {item.name}
-      </td>
-      <td>
-        <Badge tone={typeMeta?.tone ?? 'slate'}>{typeMeta?.label ?? item.dbType}</Badge>
-      </td>
-      <td className="max-w-40 truncate text-xs text-slate-600" title={item.serverName}>
-        {item.serverName || '—'}
-      </td>
-      <td className="whitespace-nowrap text-right text-xs tabular-nums text-slate-600">
-        {formatBytes(item.size)}
-      </td>
-      {showOwner ? (
-        <td>
-          <Badge tone="slate">{item.ownerUsername || '—'}</Badge>
-        </td>
-      ) : null}
-      <td className="whitespace-nowrap text-xs text-slate-600">{formatDateTime(item.deletedAt)}</td>
-      <td className="whitespace-nowrap text-xs text-slate-600">{formatDateTime(item.expiresAt)}</td>
-      <td>
-        <div className="flex items-center justify-end gap-1">
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => onRestore(item)}>
-            <RotateCcw className="size-3.5" />
-            恢复
-          </Button>
-          <IconButton
-            label={`彻底删除 ${item.name}`}
-            tone="danger"
-            disabled={busy}
-            onClick={() => onPurge(item)}
-          >
-            <Trash2 className="size-4" />
-          </IconButton>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 // ---------- 面板 ----------
 
@@ -330,31 +215,93 @@ export function TrashPanel({ tab, onTabChange }: TrashPanelProps) {
             />
           ) : (
             <div className="lp-scroll overflow-x-auto">
-              <table className="lp-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th>原路径</th>
-                    <th className="text-right">大小</th>
-                    {isAdmin ? <th>归属</th> : null}
-                    <th>删除时间</th>
-                    <th>到期时间</th>
-                    <th className="text-right">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {fileItems.map((item) => (
-                    <TrashFileRow
-                      key={item.id}
-                      item={item}
-                      showOwner={isAdmin === true}
-                      busy={restoringFileId === item.id || purgingFileId === item.id}
-                      onRestore={handleRestoreFile}
-                      onPurge={handlePurgeFile}
-                    />
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                data={fileItems}
+                rowKey={(item) => item.id}
+                columns={[
+                  {
+                    id: 'name',
+                    header: '名称',
+                    accessor: (item) => item.name,
+                    cellClassName: 'max-w-44',
+                    cell: (item) => (
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {item.isDir ? (
+                          <Folder className="size-4 shrink-0 text-blue-400" aria-hidden />
+                        ) : (
+                          <FileText className="size-4 shrink-0 text-slate-400" aria-hidden />
+                        )}
+                        <span className="truncate font-mono text-xs font-medium text-slate-900" title={item.name}>
+                          {item.name}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    id: 'origPath',
+                    header: '原路径',
+                    accessor: (item) => item.origPathView,
+                    cellClassName: 'max-w-52 truncate font-mono text-xs text-slate-500',
+                    cell: (item) => <span title={item.origPathView}>{item.origPathView}</span>,
+                  },
+                  {
+                    id: 'size',
+                    header: '大小',
+                    accessor: (item) => item.size,
+                    headerClassName: 'text-right',
+                    cellClassName: 'whitespace-nowrap text-right text-xs tabular-nums text-slate-600',
+                    cell: (item) => formatBytes(item.size),
+                  },
+                  ...(isAdmin
+                    ? [
+                        {
+                          id: 'owner',
+                          header: '归属',
+                          accessor: (item: TrashFileItem) => item.ownerUsername,
+                          cell: (item: TrashFileItem) => <Badge tone="slate">{item.ownerUsername || '—'}</Badge>,
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'deletedAt',
+                    header: '删除时间',
+                    accessor: (item) => item.deletedAt,
+                    cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                    cell: (item) => formatDateTime(item.deletedAt),
+                  },
+                  {
+                    id: 'expiresAt',
+                    header: '到期时间',
+                    accessor: (item) => item.expiresAt,
+                    cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                    cell: (item) => formatDateTime(item.expiresAt),
+                  },
+                  {
+                    id: 'actions',
+                    header: '操作',
+                    headerClassName: 'text-right',
+                    cell: (item) => {
+                      const busy = restoringFileId === item.id || purgingFileId === item.id
+                      return (
+                        <div className="flex items-center justify-end gap-1">
+                          <Button size="sm" variant="secondary" disabled={busy} onClick={() => handleRestoreFile(item)}>
+                            <RotateCcw className="size-3.5" />
+                            恢复
+                          </Button>
+                          <IconButton
+                            label={`彻底删除 ${item.name}`}
+                            tone="danger"
+                            disabled={busy}
+                            onClick={() => handlePurgeFile(item)}
+                          >
+                            <Trash2 className="size-4" />
+                          </IconButton>
+                        </div>
+                      )
+                    },
+                  },
+                ]}
+              />
             </div>
           )}
         </Card>
@@ -395,32 +342,93 @@ export function TrashPanel({ tab, onTabChange }: TrashPanelProps) {
             />
           ) : (
             <div className="lp-scroll overflow-x-auto">
-              <table className="lp-table">
-                <thead>
-                  <tr>
-                    <th>数据库</th>
-                    <th>类型</th>
-                    <th>服务器</th>
-                    <th className="text-right">大小</th>
-                    {isAdmin ? <th>归属</th> : null}
-                    <th>删除时间</th>
-                    <th>到期时间</th>
-                    <th className="text-right">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dbItems.map((item) => (
-                    <TrashDbRow
-                      key={item.id}
-                      item={item}
-                      showOwner={isAdmin === true}
-                      busy={restoringDbId === item.id || purgingDbId === item.id}
-                      onRestore={handleRestoreDb}
-                      onPurge={handlePurgeDb}
-                    />
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                data={dbItems}
+                rowKey={(item) => item.id}
+                columns={[
+                  {
+                    id: 'name',
+                    header: '数据库',
+                    accessor: (item) => item.name,
+                    cellClassName: 'max-w-44 truncate font-mono text-xs font-medium text-slate-900',
+                    cell: (item) => <span title={item.name}>{item.name}</span>,
+                  },
+                  {
+                    id: 'dbType',
+                    header: '类型',
+                    accessor: (item) => item.dbType,
+                    cell: (item) => {
+                      const typeMeta = DB_TYPE_META[item.dbType]
+                      return <Badge tone={typeMeta?.tone ?? 'slate'}>{typeMeta?.label ?? item.dbType}</Badge>
+                    },
+                  },
+                  {
+                    id: 'serverName',
+                    header: '服务器',
+                    accessor: (item) => item.serverName,
+                    cellClassName: 'max-w-40 truncate text-xs text-slate-600',
+                    cell: (item) => <span title={item.serverName}>{item.serverName || '—'}</span>,
+                  },
+                  {
+                    id: 'size',
+                    header: '大小',
+                    accessor: (item) => item.size,
+                    headerClassName: 'text-right',
+                    cellClassName: 'whitespace-nowrap text-right text-xs tabular-nums text-slate-600',
+                    cell: (item) => formatBytes(item.size),
+                  },
+                  ...(isAdmin
+                    ? [
+                        {
+                          id: 'owner',
+                          header: '归属',
+                          accessor: (item: TrashDatabaseItem) => item.ownerUsername,
+                          cell: (item: TrashDatabaseItem) => (
+                            <Badge tone="slate">{item.ownerUsername || '—'}</Badge>
+                          ),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'deletedAt',
+                    header: '删除时间',
+                    accessor: (item) => item.deletedAt,
+                    cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                    cell: (item) => formatDateTime(item.deletedAt),
+                  },
+                  {
+                    id: 'expiresAt',
+                    header: '到期时间',
+                    accessor: (item) => item.expiresAt,
+                    cellClassName: 'whitespace-nowrap text-xs text-slate-600',
+                    cell: (item) => formatDateTime(item.expiresAt),
+                  },
+                  {
+                    id: 'actions',
+                    header: '操作',
+                    headerClassName: 'text-right',
+                    cell: (item) => {
+                      const busy = restoringDbId === item.id || purgingDbId === item.id
+                      return (
+                        <div className="flex items-center justify-end gap-1">
+                          <Button size="sm" variant="secondary" disabled={busy} onClick={() => handleRestoreDb(item)}>
+                            <RotateCcw className="size-3.5" />
+                            恢复
+                          </Button>
+                          <IconButton
+                            label={`彻底删除 ${item.name}`}
+                            tone="danger"
+                            disabled={busy}
+                            onClick={() => handlePurgeDb(item)}
+                          >
+                            <Trash2 className="size-4" />
+                          </IconButton>
+                        </div>
+                      )
+                    },
+                  },
+                ]}
+              />
             </div>
           )}
         </Card>

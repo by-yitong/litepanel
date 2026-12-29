@@ -72,7 +72,7 @@ export function RuntimePane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="运行环境"
-      description="站点使用的 PHP 版本;保存后 Caddy 将按新版本重新生成配置并转发"
+      description="站点使用的 PHP 版本;保存后 Nginx 将按新版本重新生成配置并转发"
       footer={
         canManage ? (
           <SaveFooter onSave={submit} loading={save.isPending} disabled={unchanged} />

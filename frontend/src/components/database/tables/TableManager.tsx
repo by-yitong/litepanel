@@ -47,6 +47,7 @@ import { Badge } from '../../ui/Badge'
 import { Button, IconButton } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { DataTable, type DataColumn } from '../../ui/DataTable'
 import { Dialog } from '../../ui/Dialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { ErrorState } from '../../ui/ErrorState'
@@ -148,49 +149,6 @@ function exportFilename(title: string, table?: string): string {
 }
 
 // ---------- memo 行组件 ----------
-
-interface DataRowProps {
-  row: unknown[]
-  /** 表有主键才允许行级编辑 / 删除 */
-  canLocate: boolean
-  onEdit: (row: unknown[]) => void
-  onDelete: (row: unknown[]) => void
-}
-
-/** 数据行(memo + 稳定回调;行引用来自 query 缓存,浅比较即可跳过无关重渲染) */
-const DataRow = memo(function DataRow({ row, canLocate, onEdit, onDelete }: DataRowProps) {
-  const locateHint = canLocate ? undefined : '该表没有主键,无法定位行'
-  return (
-    <tr>
-      {row.map((cell, index) => {
-        const text = cellText(cell)
-        return (
-          <td key={index} className="max-w-64 truncate font-mono text-xs" title={text}>
-            {cell === null ? (
-              <span className="italic text-slate-400">NULL</span>
-            ) : text === '' ? (
-              '\u00a0'
-            ) : (
-              text
-            )}
-          </td>
-        )
-      })}
-      <td className="whitespace-nowrap text-right">
-        <div className="flex justify-end gap-1">
-          <Button size="sm" variant="secondary" disabled={!canLocate} title={locateHint} onClick={() => onEdit(row)}>
-            <Pencil className="size-3.5" />
-            编辑
-          </Button>
-          <Button size="sm" variant="danger" disabled={!canLocate} title={locateHint} onClick={() => onDelete(row)}>
-            <Trash2 className="size-3.5" />
-            删除
-          </Button>
-        </div>
-      </td>
-    </tr>
-  )
-})
 
 interface TableListItemProps {
   table: DbTableInfo
@@ -632,6 +590,87 @@ export function TableManager({ title, description, adapter, onBack }: TableManag
   )
   const selectedMeta = selectedInfo ? tableMeta(selectedInfo) : ''
 
+  /**
+   * 数据浏览列(动态列 + 操作列):排序走后端分页查询(toggleSort → getRows),
+   * 故不给 accessor、表头保留原排序按钮,避免 DataTable 页内排序顶掉服务端排序。
+   */
+  const dataColumns: DataColumn<unknown[]>[] = rowsPage
+    ? [
+        ...rowsPage.columns.map(
+          (column, columnIndex): DataColumn<unknown[]> => ({
+            id: `col-${columnIndex}`,
+            header: (
+              <button
+                type="button"
+                onClick={() => toggleSort(column)}
+                title="点击按此列排序"
+                className="inline-flex items-center gap-1.5 rounded font-mono text-xs transition-colors hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+              >
+                {column}
+                {primaryKey.includes(column) ? <Badge tone="blue">PK</Badge> : null}
+                {sort?.column === column ? (
+                  sort.order === 'asc' ? (
+                    <ArrowUp className="size-3" aria-label="升序" />
+                  ) : (
+                    <ArrowDown className="size-3" aria-label="降序" />
+                  )
+                ) : null}
+              </button>
+            ),
+            cellClassName: 'max-w-64 truncate font-mono text-xs',
+            cell: (row) => {
+              const cell = row[columnIndex]
+              const text = cellText(cell)
+              return (
+                <span title={text}>
+                  {cell === null ? (
+                    <span className="italic text-slate-400">NULL</span>
+                  ) : text === '' ? (
+                    '\u00a0'
+                  ) : (
+                    text
+                  )}
+                </span>
+              )
+            },
+          }),
+        ),
+        {
+          id: 'actions',
+          header: '操作',
+          headerClassName: 'text-right',
+          cellClassName: 'whitespace-nowrap text-right',
+          cell: (row) => {
+            const locateHint = canLocateRow ? undefined : '该表没有主键,无法定位行'
+            return (
+              <div className="flex justify-end gap-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!canLocateRow}
+                  title={locateHint}
+                  onClick={() => openUpdate(row)}
+                >
+                  <Pencil className="size-3.5" />
+                  编辑
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={!canLocateRow}
+                  title={locateHint}
+                  onClick={() => openDelete(row)}
+                >
+                  <Trash2 className="size-3.5" />
+                  删除
+                </Button>
+              </div>
+            )
+          },
+        },
+      ]
+    : []
+
   const editorReady = selectedTable !== null && structure !== null
   const insertTitle = !editorReady
     ? '表结构未就绪,暂不能新增行'
@@ -841,44 +880,7 @@ export function TableManager({ title, description, adapter, onBack }: TableManag
                 />
               ) : (
                 <div className="lp-scroll overflow-x-auto">
-                  <table className="lp-table">
-                    <thead>
-                      <tr>
-                        {rowsPage.columns.map((column) => (
-                          <th key={column}>
-                            <button
-                              type="button"
-                              onClick={() => toggleSort(column)}
-                              title="点击按此列排序"
-                              className="inline-flex items-center gap-1.5 rounded font-mono text-xs transition-colors hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
-                            >
-                              {column}
-                              {primaryKey.includes(column) ? <Badge tone="blue">PK</Badge> : null}
-                              {sort?.column === column ? (
-                                sort.order === 'asc' ? (
-                                  <ArrowUp className="size-3" aria-label="升序" />
-                                ) : (
-                                  <ArrowDown className="size-3" aria-label="降序" />
-                                )
-                              ) : null}
-                            </button>
-                          </th>
-                        ))}
-                        <th className="text-right">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rowsPage.rows.map((row, index) => (
-                        <DataRow
-                          key={index}
-                          row={row}
-                          canLocate={canLocateRow}
-                          onEdit={openUpdate}
-                          onDelete={openDelete}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
+                  <DataTable data={rowsPage.rows} rowKey={(_row, index) => index} columns={dataColumns} />
                 </div>
               )}
 

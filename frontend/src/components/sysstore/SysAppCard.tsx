@@ -79,7 +79,7 @@ function SysAppCardImpl({ app, canInstall, installHint, onInstall, onUninstall }
             <h3 className="truncate text-sm font-semibold text-slate-900">{app.name}</h3>
             {installed ? (
               installed.status === 'installed' ? (
-                <Badge tone="emerald">已安装</Badge>
+                <Badge tone="blue">已安装</Badge>
               ) : installed.status === 'installing' ? (
                 <Badge tone="blue">安装中</Badge>
               ) : (
@@ -157,7 +157,7 @@ function SysAppCardImpl({ app, canInstall, installHint, onInstall, onUninstall }
               {installed.version || '—'}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1.5 text-slate-500">
-              <StatusDot tone={installed.serviceActive ? 'emerald' : 'slate'} />
+              <StatusDot tone={installed.serviceActive ? 'blue' : 'slate'} />
               {installed.serviceActive ? '运行中' : '已停止'}
             </span>
           </div>

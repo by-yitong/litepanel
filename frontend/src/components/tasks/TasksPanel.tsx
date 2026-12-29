@@ -12,6 +12,7 @@ import { formatDateTime } from '../../lib/format'
 import { taskStatusMeta, taskTypeLabel } from '../../lib/labels'
 import { Badge, StatusDot } from '../ui/Badge'
 import { Button } from '../ui/Button'
+import { DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { ErrorState } from '../ui/ErrorState'
 import { Pagination } from '../ui/Pagination'
@@ -125,69 +126,94 @@ export function TasksPanel() {
       ) : (
         <>
           <div className="overflow-x-auto rounded-lg">
-            <table className="lp-table">
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>类型</th>
-                  {isAdmin ? <th>发起人</th> : null}
-                  <th>状态</th>
-                  <th>创建时间</th>
-                  <th className="text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.map((task) => {
-                  const meta = taskStatusMeta(task.status)
-                  const cancellable = task.status === 'pending' || task.status === 'running'
-                  return (
-                    <tr
-                      key={task.id}
-                      onClick={() => openLog(task.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          // 焦点在行内按钮(如「取消」)时交给按钮自身处理
-                          if (e.target !== e.currentTarget) return
-                          e.preventDefault()
-                          openLog(task.id)
-                        }
-                      }}
-                      tabIndex={0}
+            <DataTable
+              data={tasks}
+              rowKey={(task) => task.id}
+              onRowClick={(task) => openLog(task.id)}
+              columns={[
+                {
+                  id: 'name',
+                  header: '名称',
+                  accessor: (task) => task.name,
+                  cellClassName: 'max-w-64 font-medium text-slate-900',
+                  // 名称做成按钮:保留原行 tabIndex/Enter/空格打开日志的键盘可达性(点击冒泡到行)
+                  cell: (task) => (
+                    <button
+                      type="button"
+                      className="block max-w-full cursor-pointer truncate text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-400"
+                      title={task.name}
                       aria-label={`查看任务 ${task.name} 日志`}
-                      className="cursor-pointer transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-400"
                     >
-                      <td className="max-w-64 truncate font-medium text-slate-900" title={task.name}>
-                        {task.name}
-                      </td>
-                      <td className="whitespace-nowrap">{taskTypeLabel(task.type)}</td>
-                      {isAdmin ? <td className="whitespace-nowrap text-xs">{task.username || '—'}</td> : null}
-                      <td>
-                        <Badge tone={meta.tone}>
-                          <StatusDot tone={meta.tone} pulse={task.status === 'running'} />
-                          {meta.label}
-                        </Badge>
-                      </td>
-                      <td className="whitespace-nowrap text-xs">{formatDateTime(task.createdAt)}</td>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        {cancellable ? (
-                          <div className="flex justify-end">
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              loading={cancelMutation.isPending && cancelMutation.variables === task.id}
-                              onClick={() => cancelMutation.mutate(task.id)}
-                            >
-                              <XCircle className="size-3.5" />
-                              取消
-                            </Button>
-                          </div>
-                        ) : null}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                      {task.name}
+                    </button>
+                  ),
+                },
+                {
+                  id: 'type',
+                  header: '类型',
+                  accessor: (task) => taskTypeLabel(task.type),
+                  cellClassName: 'whitespace-nowrap',
+                  cell: (task) => taskTypeLabel(task.type),
+                },
+                ...(isAdmin
+                  ? [
+                      {
+                        id: 'username',
+                        header: '发起人',
+                        accessor: (task: (typeof tasks)[number]) => task.username,
+                        cellClassName: 'whitespace-nowrap text-xs',
+                        cell: (task: (typeof tasks)[number]) => task.username || '—',
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'status',
+                  header: '状态',
+                  accessor: (task) => task.status,
+                  cell: (task) => {
+                    const meta = taskStatusMeta(task.status)
+                    return (
+                      <Badge tone={meta.tone}>
+                        <StatusDot tone={meta.tone} pulse={task.status === 'running'} />
+                        {meta.label}
+                      </Badge>
+                    )
+                  },
+                },
+                {
+                  id: 'createdAt',
+                  header: '创建时间',
+                  accessor: (task) => task.createdAt,
+                  cellClassName: 'whitespace-nowrap text-xs',
+                  cell: (task) => formatDateTime(task.createdAt),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (task) => {
+                    const cancellable = task.status === 'pending' || task.status === 'running'
+                    return cancellable ? (
+                      <div className="flex justify-end">
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          loading={cancelMutation.isPending && cancelMutation.variables === task.id}
+                          onClick={(e) => {
+                            // 原 td stopPropagation:取消不触发行点击打开日志
+                            e.stopPropagation()
+                            cancelMutation.mutate(task.id)
+                          }}
+                        >
+                          <XCircle className="size-3.5" />
+                          取消
+                        </Button>
+                      </div>
+                    ) : null
+                  },
+                },
+              ]}
+            />
           </div>
           <Pagination page={page} pageSize={PAGE_SIZE} total={taskPage?.total ?? 0} onChange={setPage} />
         </>

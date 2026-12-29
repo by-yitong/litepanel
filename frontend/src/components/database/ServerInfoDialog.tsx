@@ -57,8 +57,8 @@ export function ServerInfoDialog({
               ) : test.isError ? (
                 <Badge tone="red">连接失败</Badge>
               ) : (
-                <Badge tone="emerald">
-                  <StatusDot tone="emerald" pulse />
+                <Badge tone="blue">
+                  <StatusDot tone="blue" pulse />
                   运行中
                 </Badge>
               )}
