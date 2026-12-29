@@ -24,6 +24,8 @@ export interface DataColumn<T> {
   cell: (row: T, index: number) => ReactNode
   sortable?: boolean
   headerClassName?: string
+  /** 移动端卡片标签(header 非字符串时用) */
+  mobileLabel?: string
   cellClassName?: string | ((row: T) => string | undefined)
 }
 
@@ -87,7 +89,7 @@ export function DataTable<T>({
   const isActionColumn = (col: DataColumn<T>) =>
     ['actions', 'action', 'operations', 'operation', 'ops'].includes(col.id)
   const columnLabel = (col: DataColumn<T>) =>
-    typeof col.header === 'string' || typeof col.header === 'number' ? String(col.header) : col.id
+    col.mobileLabel ?? (typeof col.header === 'string' || typeof col.header === 'number' ? String(col.header) : col.id)
 
   const mobileList = mobileCards ? (
     <div className="space-y-2.5 p-3 sm:hidden">

@@ -361,6 +361,7 @@ export default function ProcessesPage() {
               columns={[
                 {
                   id: 'pid',
+                  mobileLabel: 'PID',
                   header: (
                     <SortHeaderButton
                       label="PID"
@@ -400,6 +401,7 @@ export default function ProcessesPage() {
                 },
                 {
                   id: 'cpu',
+                  mobileLabel: 'CPU',
                   header: (
                     <SortHeaderButton
                       label="CPU"
@@ -430,6 +432,7 @@ export default function ProcessesPage() {
                 },
                 {
                   id: 'memory',
+                  mobileLabel: '内存',
                   header: (
                     <SortHeaderButton
                       label="内存"
@@ -447,12 +450,14 @@ export default function ProcessesPage() {
                 },
                 {
                   id: 'threads',
+                  mobileLabel: '线程',
                   header: '线程',
                   cellClassName: 'font-mono text-xs tabular-nums text-slate-600',
                   cell: (process) => process.threads,
                 },
                 {
                   id: 'startTime',
+                  mobileLabel: '启动时间',
                   header: (
                     <SortHeaderButton
                       label="启动时间"
@@ -471,6 +476,7 @@ export default function ProcessesPage() {
                 },
                 {
                   id: 'actions',
+                  mobileLabel: '操作',
                   header: '操作',
                   headerClassName: 'text-right',
                   cell: (process) =>
