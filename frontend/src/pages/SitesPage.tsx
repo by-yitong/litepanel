@@ -536,13 +536,7 @@ export default function SitesPage() {
           nginxPending={statusQuery.isPending}
           nginxError={statusQuery.isError}
           nginxInstalling={nginxInstalling}
-          nginxPendingOp={nginxPendingOp}
-          onNginxOperation={(operation) => nginxOpMutation.mutate(operation)}
-          onNginxInstall={() => setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })}
-          onNginxInstallLog={() => setInstallDialog({ open: true, mode: 'log', taskId: null, replay: false })}
           onNginxDetail={() => setNginxOpen(true)}
-          onNginxLogs={isAdmin === true ? () => setLogsOpen(true) : undefined}
-          onNginxRetry={() => void statusQuery.refetch()}
           runtimes={runtimesQuery.data}
           runtimesPending={runtimesQuery.isPending}
           runtimesError={runtimesQuery.isError}
@@ -889,14 +883,23 @@ export default function SitesPage() {
       {/* PHP-FPM 实例弹窗:各版本启停与日志 */}
       <PhpFpmDialog open={phpFpmOpen} onClose={() => setPhpFpmOpen(false)} />
 
-      {/* Nginx 服务弹窗:右上角入口的状态与全部操作(原页面大卡片) */}
+      {/* Nginx 服务弹窗:工具栏「Nginx ●」指示点击打开,状态与全部操作都在这里 */}
       <Dialog
         open={nginxOpen}
-        title="Nginx 服务"
+        title="Nginx"
         onClose={() => setNginxOpen(false)}
         widthClassName="max-w-xl"
       >
         <div className="space-y-4">
+          {statusQuery.isError ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-danger-ink">状态加载失败</p>
+              <Button size="sm" variant="secondary" onClick={() => void statusQuery.refetch()}>
+                <RotateCw className="size-3.5" />
+                重试
+              </Button>
+            </div>
+          ) : null}
           <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
             <div>
               <dt className="text-xs text-slate-500">运行状态</dt>
@@ -951,36 +954,54 @@ export default function SitesPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2 pt-3">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={running}
-              loading={nginxPendingOp === 'start'}
-              onClick={() => nginxOpMutation.mutate('start')}
-            >
-              <Play className="size-3.5" />
-              启动
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!running}
-              loading={nginxPendingOp === 'stop'}
-              onClick={() => nginxOpMutation.mutate('stop')}
-            >
-              <Square className="size-3.5" />
-              停止
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!running}
-              loading={nginxPendingOp === 'restart'}
-              onClick={() => nginxOpMutation.mutate('restart')}
-            >
-              <RotateCw className="size-3.5" />
-              重启
-            </Button>
+            {!installed ? (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={nginxInstalling}
+                loading={nginxInstalling}
+                onClick={() => {
+                  setNginxOpen(false)
+                  setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })
+                }}
+              >
+                <Download className="size-3.5" />
+                {nginxInstalling ? '正在安装…' : '安装 Nginx'}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={running}
+                  loading={nginxPendingOp === 'start'}
+                  onClick={() => nginxOpMutation.mutate('start')}
+                >
+                  <Play className="size-3.5" />
+                  启动
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!running}
+                  loading={nginxPendingOp === 'stop'}
+                  onClick={() => nginxOpMutation.mutate('stop')}
+                >
+                  <Square className="size-3.5" />
+                  停止
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!running}
+                  loading={nginxPendingOp === 'restart'}
+                  onClick={() => nginxOpMutation.mutate('restart')}
+                >
+                  <RotateCw className="size-3.5" />
+                  重启
+                </Button>
+              </>
+            )}
             <Button
               size="sm"
               variant="secondary"
