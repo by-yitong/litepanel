@@ -44,12 +44,12 @@ function InfoStrip({ text }: { text: string }) {
 
 function StatCard({ label, value, valueClass, sub }: { label: string; value: string; valueClass?: string; sub?: ReactNode }) {
   return (
-    <Card className="p-5">
-      <p className="text-xs font-medium text-slate-500">{label}</p>
-      <p className={cn('mt-2 text-2xl font-semibold tabular-nums tracking-tight text-slate-900', valueClass)}>
+    <Card className="h-full p-4 sm:p-5">
+      <p className="truncate text-xs font-medium text-slate-500">{label}</p>
+      <p className={cn('mt-1.5 text-xl font-semibold tabular-nums tracking-tight text-slate-900 sm:mt-2 sm:text-2xl', valueClass)}>
         {value}
       </p>
-      {sub ? <div className="mt-2 text-xs text-slate-500">{sub}</div> : null}
+      {sub ? <div className="mt-1.5 text-[11px] leading-snug text-slate-500 sm:mt-2 sm:text-xs">{sub}</div> : null}
     </Card>
   )
 }
@@ -226,7 +226,7 @@ export function WafOverviewTab() {
       ) : null}
 
       {/* 状态指标行 */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard
           label="WAF 引擎"
           value={status.available ? '可用' : '不可用'}

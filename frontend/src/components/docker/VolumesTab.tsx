@@ -123,6 +123,7 @@ export function VolumesTab() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+              mobileCards
               data={volumes}
               rowKey={(volume) => volume.name}
               columns={[

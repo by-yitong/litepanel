@@ -334,7 +334,7 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main className="lp-scroll flex-1 overflow-y-auto p-4 lg:px-6 lg:py-5">
+        <main className="lp-scroll min-w-0 flex-1 overflow-x-clip overflow-y-auto p-4 lg:px-6 lg:py-5">
           {/* 页面级 Suspense 必须在布局内部:懒加载 fallback 只替换内容区,侧边栏不卸载 */}
           <Suspense
             fallback={
@@ -343,7 +343,7 @@ export function AppLayout() {
               </div>
             }
           >
-            <div key={location.pathname} className="lp-page-in">
+            <div key={location.pathname} className="lp-page-in min-w-0 max-w-full">
               <Outlet />
             </div>
           </Suspense>

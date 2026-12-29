@@ -258,6 +258,7 @@ export function ComposeTab() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+              mobileCards
               data={projects}
               rowKey={(project) => project.name}
               columns={[

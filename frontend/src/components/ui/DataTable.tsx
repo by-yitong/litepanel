@@ -37,6 +37,8 @@ export interface DataTableProps<T> {
   onRowClick?: (row: T) => void
   rowClassName?: string | ((row: T) => string | undefined)
   className?: string
+  /** 移动端(<sm)改卡片式列表:首列为主行,其余列标签+值两列网格,操作列整行靠右;不横滚 */
+  mobileCards?: boolean
   initialSorting?: SortingState
 }
 
@@ -50,6 +52,7 @@ export function DataTable<T>({
   onRowClick,
   rowClassName,
   className,
+  mobileCards = false,
   initialSorting,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting ?? [])
@@ -78,8 +81,59 @@ export function DataTable<T>({
 
   const rows = table.getRowModel().rows
 
+  const isActionColumn = (col: DataColumn<T>) =>
+    ['actions', 'action', 'operations', 'operation', 'ops'].includes(col.id)
+  const columnLabel = (col: DataColumn<T>) =>
+    typeof col.header === 'string' || typeof col.header === 'number' ? String(col.header) : col.id
+
+  const mobileList = mobileCards ? (
+    <div className="space-y-2.5 p-3 sm:hidden">
+      {loading ? (
+        <p className="py-8 text-center text-sm text-slate-400">{loadingText}</p>
+      ) : rows.length === 0 ? (
+        <p className="py-8 text-center text-sm text-slate-400">{empty ?? '暂无数据'}</p>
+      ) : (
+        rows.map((row) => {
+          const original = row.original
+          const [primary, ...rest] = columns
+          return (
+            <div
+              key={rowKey(original, row.index)}
+              className={cn(
+                'rounded-xl bg-raised/60 p-3.5 transition-colors',
+                onRowClick && 'cursor-pointer active:bg-raised',
+                typeof rowClassName === 'function' ? rowClassName(original) : rowClassName,
+              )}
+              onClick={onRowClick ? () => onRowClick(original) : undefined}
+            >
+              {primary ? <div className="min-w-0 text-sm">{primary.cell(original, row.index)}</div> : null}
+              {rest.length > 0 ? (
+                <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2">
+                  {rest.map((col) =>
+                    isActionColumn(col) ? (
+                      <div key={col.id} className="col-span-2 flex flex-wrap justify-end gap-1.5 pt-0.5">
+                        {col.cell(original, row.index)}
+                      </div>
+                    ) : (
+                      <div key={col.id} className="min-w-0">
+                        <p className="text-[11px] text-slate-400">{columnLabel(col)}</p>
+                        <div className="mt-0.5 min-w-0 text-sm">{col.cell(original, row.index)}</div>
+                      </div>
+                    ),
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )
+        })
+      )}
+    </div>
+  ) : null
+
   return (
-    <table className={cn('lp-table', className)}>
+    <>
+      {mobileList}
+      <table className={cn('lp-table', mobileCards && 'hidden sm:table', className)}>
       <thead>
         {table.getHeaderGroups().map((headerGroup) => (
           <tr key={headerGroup.id}>
@@ -157,6 +211,7 @@ export function DataTable<T>({
           ))
         )}
       </tbody>
-    </table>
+      </table>
+    </>
   )
 }

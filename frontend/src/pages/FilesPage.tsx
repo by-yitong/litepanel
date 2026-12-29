@@ -969,6 +969,7 @@ export default function FilesPage() {
               ) : (
                 <div className="overflow-x-auto">
                   <DataTable
+            mobileCards
                     data={entries}
                     rowKey={(entry) => `${path}/${entry.name}`}
                     rowClassName={(entry) =>

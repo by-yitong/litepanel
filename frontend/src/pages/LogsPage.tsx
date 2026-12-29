@@ -107,6 +107,7 @@ export default function LogsPage() {
           <>
             <div className="overflow-x-auto">
               <DataTable
+            mobileCards
                 data={logs}
                 rowKey={(log) => log.id}
                 columns={[

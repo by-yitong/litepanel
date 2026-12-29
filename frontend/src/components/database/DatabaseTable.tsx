@@ -356,6 +356,7 @@ export function DatabaseTable({
       ) : (
         <div className="lp-scroll overflow-x-auto">
           <DataTable
+              mobileCards
             data={rows}
             rowKey={(row) => row.name}
             columns={[

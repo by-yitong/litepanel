@@ -32,7 +32,7 @@ export function TabsList({
   return (
     <TabsPrimitive.List
       aria-label={ariaLabel}
-      className={cn('lp-scroll -mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1', className)}
+      className={cn('lp-scroll -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 flex-1 gap-1.5 overflow-x-auto px-1', className)}
     >
       {children}
     </TabsPrimitive.List>

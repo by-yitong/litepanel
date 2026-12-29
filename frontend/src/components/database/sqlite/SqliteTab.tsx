@@ -181,6 +181,7 @@ export function SqliteTab() {
         ) : (
           <div className="lp-scroll overflow-x-auto">
             <DataTable
+              mobileCards
               data={files}
               rowKey={(file) => file.id}
               columns={[

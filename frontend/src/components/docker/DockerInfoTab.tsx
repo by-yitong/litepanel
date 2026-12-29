@@ -22,7 +22,7 @@ function InfoStat({
   mono?: boolean
 }) {
   return (
-    <div className="rounded-xl bg-surface p-5 shadow-xs">
+    <div className="h-full rounded-xl bg-surface p-4 shadow-xs sm:p-5">
       <div className="flex items-center gap-1.5 text-xs text-slate-500">
         <Icon className="size-3.5 shrink-0" aria-hidden />
         {label}
@@ -31,7 +31,7 @@ function InfoStat({
         className={
           mono
             ? 'mt-2 break-all font-mono text-sm font-semibold text-slate-900'
-            : 'mt-2 truncate text-lg font-semibold tracking-tight text-slate-900'
+            : 'mt-1.5 truncate text-base font-semibold tracking-tight text-slate-900 sm:mt-2 sm:text-lg'
         }
         title={value}
       >
@@ -62,7 +62,7 @@ export function DockerInfoTab() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
         <InfoStat icon={Tag} label="Docker 版本" value={info.version || '未知'} />
         <InfoStat icon={Layers} label="Compose 版本" value={info.composeVersion || '未安装'} />
         <InfoStat icon={HardDrive} label="存储驱动" value={info.driver || '未知'} />

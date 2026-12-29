@@ -342,6 +342,7 @@ export function WafEventsTab() {
           <>
             <div className="overflow-x-auto">
               <DataTable
+            mobileCards
                 data={items}
                 rowKey={(event) => event.id}
                 onRowClick={(event) => setDetail(event)}

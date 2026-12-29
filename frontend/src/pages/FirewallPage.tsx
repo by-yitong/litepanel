@@ -264,6 +264,7 @@ export default function FirewallPage() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+            mobileCards
               data={rules}
               rowKey={(rule) => `${rule.index}:${rule.spec}`}
               columns={[

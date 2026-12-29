@@ -141,6 +141,7 @@ export function NetworksTab() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+              mobileCards
               data={networks}
               rowKey={(network) => network.name}
               columns={[

@@ -8,9 +8,9 @@ export function Skeleton({ className }: { className?: string }) {
 /** 页面级骨架:指标卡网格 */
 export function SkeletonCards({ count = 4 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="rounded-xl bg-surface p-5 shadow-xs">
+        <div key={i} className="rounded-xl bg-surface p-4 shadow-xs sm:p-5">
           <Skeleton className="h-4 w-20" />
           <Skeleton className="mt-4 h-8 w-28" />
           <Skeleton className="mt-4 h-3 w-full" />

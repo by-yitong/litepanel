@@ -160,6 +160,7 @@ export function ContainersTab() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+              mobileCards
               data={containers}
               rowKey={(container) => container.id}
               columns={[

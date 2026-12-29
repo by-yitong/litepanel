@@ -121,6 +121,7 @@ export function ImagesTab() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+              mobileCards
               data={images}
               rowKey={(image) => image.id}
               columns={[

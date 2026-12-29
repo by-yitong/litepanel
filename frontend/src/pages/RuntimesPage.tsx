@@ -570,6 +570,7 @@ export default function RuntimesPage() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+            mobileCards
               data={visibleRuntimes}
               rowKey={(runtime) => runtime.id}
               columns={[

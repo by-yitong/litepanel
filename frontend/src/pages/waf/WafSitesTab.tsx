@@ -263,6 +263,7 @@ export function WafSitesTab({ onGoSettings }: { onGoSettings: () => void }) {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+            mobileCards
               data={filtered}
               rowKey={(site) => site.id}
               rowClassName={(site) => (!site.siteEnabled ? 'opacity-60' : undefined)}

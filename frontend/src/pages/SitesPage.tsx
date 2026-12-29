@@ -222,6 +222,7 @@ function LocalAppsCard() {
       ) : (
         <div className="overflow-x-auto">
           <DataTable
+            mobileCards
             data={localApps}
             rowKey={(app) => app.id}
             columns={[
@@ -504,7 +505,7 @@ export default function SitesPage() {
       <Tabs
         value={activeType}
         onValueChange={(v) => setActiveType(v as 'all' | SiteType)}
-        className="min-w-0"
+        className="w-full min-w-0 max-w-full"
       >
         <TabsList aria-label="站点类型">
           {[{ key: 'all' as const, label: '全部' }, ...SITE_TYPE_TABS].map(({ key, label }) => (
@@ -540,8 +541,8 @@ export default function SitesPage() {
           onRuntimesRetry={() => void runtimesQuery.refetch()}
           onOpenPhpFpm={() => setPhpFpmOpen(true)}
         />
-        <div className="ms-auto flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 sm:flex-none">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:ms-auto sm:w-auto sm:shrink-0">
+          <div className="relative min-w-0 basis-full sm:basis-auto sm:flex-none">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
               aria-hidden
@@ -559,7 +560,7 @@ export default function SitesPage() {
             value={enabledFilter}
             onChange={(v) => setEnabledFilter(v as 'all' | 'enabled' | 'disabled')}
             ariaLabel="按启用状态筛选"
-            className="w-28 shrink-0 whitespace-nowrap"
+            className="min-w-0 flex-1 whitespace-nowrap sm:w-28 sm:flex-none"
           >
             <option value="all">全部状态</option>
             <option value="enabled">已启用</option>
@@ -636,6 +637,7 @@ export default function SitesPage() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+            mobileCards
               data={filteredSites}
               rowKey={(site) => site.id}
               columns={[

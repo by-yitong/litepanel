@@ -239,17 +239,17 @@ function MetricCard({
   // 百分比钳制到 0-100(Radix Root 要求 value ∈ [0, max],越界会退化为 indeterminate)
   const pct = progress == null ? 0 : Math.min(100, Math.max(0, progress.percent))
   return (
-    <Card className="p-5">
-      <div className="flex items-start justify-between gap-3">
+    <Card className="h-full p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">{value}</p>
+          <p className="truncate text-xs font-medium text-slate-500">{label}</p>
+          <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight text-slate-900 sm:mt-2 sm:text-2xl">{value}</p>
         </div>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-accent-ink">
-          <Icon className="size-4.5" aria-hidden />
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-accent-ink sm:size-9">
+          <Icon className="size-4 sm:size-4.5" aria-hidden />
         </span>
       </div>
-      {sub ? <p className="mt-2 truncate text-xs text-slate-500" title={sub}>{sub}</p> : null}
+      {sub ? <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-500 sm:mt-2 sm:text-xs" title={sub}>{sub}</p> : null}
       {progress ? (
         <ProgressPrimitive.Root
           value={pct}
@@ -277,7 +277,7 @@ function CountTile({ label, value, hint, tone }: { label: string; value: number;
     cyan: 'text-info-ink',
   }
   return (
-    <div className="rounded-lg bg-slate-50/60 px-4 py-3">
+    <div className="rounded-lg bg-slate-50/60 px-3 py-3 sm:px-4">
       <p className="text-xs text-slate-500">{label}</p>
       <p className={cn('mt-1 text-xl font-semibold tabular-nums', toneText[tone])}>{value}</p>
       {hint ? <p className="mt-0.5 text-[11px] text-slate-400">{hint}</p> : null}
@@ -373,7 +373,7 @@ function SystemOverviewSection({
   return (
     <>
       {/* 指标卡 */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <MetricCard icon={Cpu} label="CPU 使用率" value={`${data.cpu.percent.toFixed(1)}%`} sub={`${data.cpu.cores} 核 · ${data.cpu.model}`} />
         <MetricCard
           icon={MemoryStick}
@@ -670,7 +670,7 @@ function MineDashboard() {
         <SystemOverviewSection data={overviewData} history={history} showDiskIO={false} />
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <MetricCard icon={Boxes} label="我的应用" value={String(counts.apps)} />
         <MetricCard icon={Play} label="运行中应用" value={String(counts.appsRunning)} />
         <MetricCard icon={Globe} label="我的站点" value={String(counts.sites)} />

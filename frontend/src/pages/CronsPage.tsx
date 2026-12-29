@@ -154,6 +154,7 @@ export default function CronsPage() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+            mobileCards
               data={jobs}
               rowKey={(job) => job.id}
               columns={[

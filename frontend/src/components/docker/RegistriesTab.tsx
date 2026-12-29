@@ -182,6 +182,7 @@ export function RegistriesTab() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
+              mobileCards
               data={registries}
               rowKey={(registry) => registry.id}
               columns={[

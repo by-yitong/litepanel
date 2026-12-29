@@ -114,13 +114,13 @@ function StatCard({
   iconClassName: string
 }) {
   return (
-    <Card className="p-5">
-      <div className="flex items-start justify-between gap-3">
+    <Card className="h-full p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">{value}</p>
+          <p className="truncate text-xs font-medium text-slate-500">{label}</p>
+          <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight text-slate-900 sm:mt-2 sm:text-2xl">{value}</p>
         </div>
-        <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg', iconClassName)}>
+        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-9', iconClassName)}>
           <Icon className="size-4.5" aria-hidden />
         </span>
       </div>
@@ -294,7 +294,7 @@ export default function ProcessesPage() {
       </header>
 
       {/* 指标卡:全量统计 */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard icon={List} label="进程总数" value={stats.total} iconClassName="bg-blue-500/15 text-accent-ink" />
         <StatCard
           icon={Activity}
@@ -355,6 +355,7 @@ export default function ProcessesPage() {
             {/* 排序由页面 sort state 驱动 visible 顺序(默认 CPU 降序、各列默认方向不同),
                 列不给 accessor,表头沿用 SortHeaderButton,避免与 DataTable 内部排序双重作用 */}
             <DataTable
+            mobileCards
               data={visible}
               rowKey={(process) => process.pid}
               columns={[

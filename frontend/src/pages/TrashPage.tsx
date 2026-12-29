@@ -33,19 +33,19 @@ const StatCard = memo(function StatCard({
   sub?: string
 }) {
   return (
-    <Card className="p-5">
-      <div className="flex items-start justify-between gap-3">
+    <Card className="h-full p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">{value}</p>
+          <p className="truncate text-xs font-medium text-slate-500">{label}</p>
+          <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight text-slate-900 sm:mt-2 sm:text-2xl">{value}</p>
           {sub ? (
-            <p className="mt-2 truncate text-xs text-slate-500" title={sub}>
+            <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-500 sm:mt-2 sm:text-xs" title={sub}>
               {sub}
             </p>
           ) : null}
         </div>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-accent-ink">
-          <Icon className="size-4.5" aria-hidden />
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-accent-ink sm:size-9">
+          <Icon className="size-4 sm:size-4.5" aria-hidden />
         </span>
       </div>
     </Card>
@@ -175,7 +175,7 @@ export default function TrashPage() {
     <div className="space-y-4">
 
       {/* 统计卡片 */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
         <StatCard
           icon={Folder}
           label="回收站文件"
@@ -187,14 +187,14 @@ export default function TrashPage() {
           value={databasesQuery.isError ? '—' : databasesQuery.isPending ? '…' : String(dbItems.length)}
         />
         {/* 保留天数:admin 显示修改入口,普通用户只读 */}
-        <Card className="p-5">
-          <div className="flex items-start justify-between gap-3">
+        <Card className="col-span-2 h-full p-4 sm:p-5 xl:col-span-1">
+          <div className="flex items-start justify-between gap-2 sm:gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-slate-500">保留天数</p>
               {configQuery.isPending ? (
                 <Skeleton className="mt-3 h-8 w-16" />
               ) : (
-                <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
+                <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight text-slate-900 sm:mt-2 sm:text-2xl">
                   {retainDaysText}
                 </p>
               )}
@@ -211,8 +211,8 @@ export default function TrashPage() {
                   修改
                 </Button>
               ) : null}
-              <span className="flex size-9 items-center justify-center rounded-lg bg-blue-500/15 text-accent-ink">
-                <CalendarClock className="size-4.5" aria-hidden />
+              <span className="flex size-8 items-center justify-center rounded-lg bg-blue-500/15 text-accent-ink sm:size-9">
+                <CalendarClock className="size-4 sm:size-4.5" aria-hidden />
               </span>
             </div>
           </div>
