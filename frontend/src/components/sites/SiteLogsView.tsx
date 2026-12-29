@@ -203,7 +203,7 @@ export function SiteLogsView({ site, initialTab = 'access', heightClass = 'h-[52
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={String(tail)} onChange={(v) => setTail(Number(v))} ariaLabel="日志行数" className="w-32 shrink-0">
+        <Select value={String(tail)} onChange={(v) => setTail(Number(v))} ariaLabel="日志行数" className="w-36 shrink-0">
           {TAIL_OPTIONS.map((n) => (
             <option key={n} value={n}>最近 {n} 行</option>
           ))}

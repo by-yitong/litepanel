@@ -21,7 +21,7 @@ export function SiteLogsModal({ site, initialTab, onClose }: SiteLogsModalProps)
         open={true}
         title={`站点日志 · ${site.domains[0] ?? ''}`}
         onClose={onClose}
-        widthClassName="max-w-3xl"
+        widthClassName="max-w-5xl"
       >
         <SiteLogsView site={site} initialTab={initialTab} heightClass="h-[56vh]" />
       </Dialog>
