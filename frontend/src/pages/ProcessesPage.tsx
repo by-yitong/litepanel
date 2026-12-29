@@ -252,9 +252,6 @@ export default function ProcessesPage() {
   if (listQuery.isError) {
     return (
       <div className="space-y-4">
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">进程</h1>
-        </header>
         <Card>
           <ErrorState
             message={`进程列表加载失败:${listQuery.error instanceof Error ? listQuery.error.message : '未知错误'}`}
@@ -272,7 +269,6 @@ export default function ProcessesPage() {
       {/* 页头:标题 + 自动刷新开关 + 手动刷新 */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">进程</h1>
           <p className="mt-1 text-sm text-slate-500">
             共 {total} 个进程{autoRefresh ? ` · 每 ${POLL_INTERVAL / 1000} 秒自动刷新` : ''}
           </p>

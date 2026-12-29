@@ -64,7 +64,7 @@ function ServiceIndicator({
       title={title}
       aria-label={title}
       onClick={onClick}
-      className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-slate-700 transition duration-200 ease-out hover:bg-raised-hover hover:text-slate-900 active:scale-[0.98] active:bg-raised-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+      className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-raised px-3.5 text-sm font-medium text-slate-700 transition duration-200 ease-out hover:bg-raised-hover hover:text-slate-900 active:scale-[0.98] active:bg-raised-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
     >
       {label}
       <ServiceDot state={dot} />

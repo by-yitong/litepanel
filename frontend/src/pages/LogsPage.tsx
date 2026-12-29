@@ -57,7 +57,6 @@ export default function LogsPage() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">操作日志</h1>
         <p className="mt-1 text-sm text-slate-500">{isAdmin ? '全站记录' : '你的记录'}</p>
       </header>
 

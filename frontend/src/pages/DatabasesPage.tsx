@@ -547,11 +547,6 @@ export default function DatabasesPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">数据库</h1>
-        </div>
-      </header>
 
       {/* 类型 tab(样式照抄 SitesPage 顶部类型 tab) */}
       <Tabs value={activeType} onValueChange={(v) => switchType(v as DbEngineKey)}>

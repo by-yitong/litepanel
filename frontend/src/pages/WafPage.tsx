@@ -38,11 +38,6 @@ export default function WafPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">WAF 防火墙</h1>
-        </div>
-      </header>
 
       <Tabs value={activeTab} onValueChange={switchTab}>
         <TabsList aria-label="WAF 功能分区">

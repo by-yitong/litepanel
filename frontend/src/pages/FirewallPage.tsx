@@ -144,9 +144,6 @@ export default function FirewallPage() {
   if (statusQuery.isError) {
     return (
       <div className="space-y-4">
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">防火墙</h1>
-        </header>
         <Card>
           <ErrorState
             message={`防火墙状态加载失败:${statusQuery.error instanceof Error ? statusQuery.error.message : '未知错误'}`}
@@ -173,7 +170,6 @@ export default function FirewallPage() {
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">防火墙</h1>
           {mode === 'none' ? null : (
             <p className="mt-1 text-sm text-slate-500">共 {rules.length} 条规则 · 每 10 秒自动刷新</p>
           )}

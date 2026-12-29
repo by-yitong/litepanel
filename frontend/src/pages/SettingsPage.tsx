@@ -245,9 +245,6 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">设置</h1>
-      </header>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:gap-6">
         {/* 二级导航:移动端横向 pill 行,桌面端左侧竖列 */}

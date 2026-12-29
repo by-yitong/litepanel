@@ -252,6 +252,7 @@ litepanel site list
 litepanel site create --domain example.com --type static --https-mode auto
 litepanel site create --domain api.example.com --type proxy --upstream http://127.0.0.1:8080
 litepanel site start|stop <id>        # 启用/停用
+litepanel site update <id> --domain example.com --domain www.example.com  # 首个主域名,其余别名
 litepanel site delete <id>
 
 litepanel app list

@@ -534,7 +534,6 @@ function AdminDashboard() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">概览</h1>
         <p className="mt-1 text-sm text-slate-500">
           {data.hostname} · {data.platform} · 每 5 秒自动刷新
         </p>
@@ -654,7 +653,6 @@ function MineDashboard() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">概览</h1>
         {subtitle ? <p className="mt-1 text-sm text-slate-500">{subtitle}</p> : null}
       </header>
 

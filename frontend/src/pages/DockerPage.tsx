@@ -99,9 +99,6 @@ export default function DockerPage() {
   if (isAdmin && systemQuery.data?.docker.installed !== true) {
     return (
       <div className="space-y-4">
-        <header>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Docker</h1>
-        </header>
         <Card>
           <EmptyState
             icon={Container}
@@ -124,7 +121,6 @@ export default function DockerPage() {
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Docker</h1>
           {dockerVersion ? (
             <p className="mt-1 text-sm text-slate-500">Docker {dockerVersion}</p>
           ) : null}

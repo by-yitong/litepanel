@@ -6,9 +6,6 @@ import { SysStoreSection } from '../components/sysstore/SysStoreSection'
 export default function StorePage() {
   return (
     <div className="space-y-4">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">软件商店</h1>
-      </header>
 
       <SysStoreSection />
     </div>

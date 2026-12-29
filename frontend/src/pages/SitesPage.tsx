@@ -499,9 +499,6 @@ export default function SitesPage() {
 
   return (
     <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">站点</h1>
-      </header>
 
       {/* ① 类型 tab 独占一行 */}
       <Tabs

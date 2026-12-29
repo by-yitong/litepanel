@@ -73,6 +73,8 @@ const siteUsage = `用法:
       [--https-mode http|auto|manual] [--root 目录] [--upstream 地址] [--upstream-app-id N]
       [--command 启动命令] [--work-dir 目录] [--port 端口] [--runtime-id N] [--php-version 8.2]
       [--remark 备注] [--env K=V]... [--body '<JSON>']
+  litepanel site update <id> [--domain 域名]... [--listen-port 端口] [--https-port 端口]
+      [--remark 备注] [--body '<JSON>']   (domain 可重复,首个为主域名其余为别名,整体替换)
   litepanel site delete <id>
   litepanel site start|stop <id>    (start=enable 启用,stop=disable 停用)`
 
@@ -95,6 +97,8 @@ func (r *runner) cmdSite(args []string) error {
 		return nil
 	case "create":
 		return r.siteCreate(args[1:])
+	case "update":
+		return r.siteUpdate(args[1:])
 	case "delete":
 		id, err := parseIDArg(args[1:], siteUsage)
 		if err != nil {
@@ -186,6 +190,59 @@ func (r *runner) siteCreate(args []string) error {
 		payload = m
 	}
 	data, err := r.client.Do(http.MethodPost, "/sites", payload)
+	if err != nil {
+		return err
+	}
+	r.printData(data, nil)
+	return nil
+}
+
+// siteUpdate 更新站点(部分字段):--domain 整体替换域名列表(首个主域名,其余别名)。
+func (r *runner) siteUpdate(args []string) error {
+	if len(args) == 0 {
+		return usageErr(siteUsage, "site update 需要站点 id")
+	}
+	id, err := parseIDArg(args[:1], siteUsage)
+	if err != nil {
+		return err
+	}
+	fs := newFlagSet("site update")
+	var domains stringList
+	fs.Var(&domains, "domain", "域名(可重复,首个为主域名其余为别名,整体替换)")
+	listenPort := fs.Int("listen-port", -1, "HTTP 监听端口(0=默认 80)")
+	httpsPort := fs.Int("https-port", -1, "HTTPS 监听端口(0=默认 443)")
+	remark := fs.String("remark", "", "备注")
+	body := fs.String("body", "", "原始 JSON 请求体(与其它旗标互斥,调试用)")
+	if err := r.parseFlags(fs, args[1:], siteUsage); err != nil {
+		if err == errHelpShown {
+			return nil
+		}
+		return err
+	}
+	var payload any
+	if *body != "" {
+		if !json.Valid([]byte(*body)) {
+			return usageErr(siteUsage, "--body 不是合法 JSON")
+		}
+		payload = json.RawMessage(*body)
+	} else {
+		m := map[string]any{}
+		if len(domains) > 0 {
+			m["domains"] = []string(domains)
+		}
+		if *listenPort >= 0 {
+			m["listenPort"] = *listenPort
+		}
+		if *httpsPort >= 0 {
+			m["httpsPort"] = *httpsPort
+		}
+		setIf(m, "remark", *remark)
+		if len(m) == 0 {
+			return usageErr(siteUsage, "site update 至少需要一个更新旗标")
+		}
+		payload = m
+	}
+	data, err := r.client.Do(http.MethodPut, "/sites/"+id, payload)
 	if err != nil {
 		return err
 	}

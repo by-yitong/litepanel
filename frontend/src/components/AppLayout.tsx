@@ -5,7 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, clearToken } from '../api/client'
 import { useMe } from '../hooks/useMe'
 import { cn } from '../lib/format'
-import { mergeNav, type NavItem } from '../lib/nav'
+import { mergeNav, NAV_ITEMS, type NavItem } from '../lib/nav'
 import { BrandLogo } from './BrandLogo'
 import { TasksBadge } from './tasks/TasksBadge'
 import { Badge } from './ui/Badge'
@@ -102,6 +102,17 @@ export function AppLayout() {
   const navItems = (mergeNav(me?.navPrefs) as NavItemMaybeAdmin[]).filter(
     (item) => !item.adminOnly || isAdmin,
   )
+
+  // 页标题在顶栏左侧显示(与用户头像同一行),内容区不再占一行大标题;
+  // 按路由最长前缀匹配导航项(概览 / 精确匹配),详情页归属其父级导航
+  const pageTitle =
+    [...NAV_ITEMS]
+      .sort((a, b) => b.id.length - a.id.length)
+      .find((item) =>
+        item.id === '/'
+          ? location.pathname === '/'
+          : location.pathname === item.id || location.pathname.startsWith(`${item.id}/`),
+      )?.label ?? 'LitePanel'
 
   const handleLogout = () => {
     // v0.13 会话化认证:fire-and-forget 吊销服务端会话(此时 token 仍在,请求会带上),
@@ -232,18 +243,20 @@ export function AppLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* 顶栏(高度 h-14 与 TerminalPage 的 100dvh 计算耦合,勿改) */}
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 bg-canvas px-4 lg:px-6">
-          {/* <lg:汉堡 + 标题 */}
-          <div className="flex min-w-0 items-center gap-1 lg:hidden">
+          {/* 左:页标题(移动端带汉堡);侧栏收起时标题紧随图标栏,不留空缺 */}
+          <div className="flex min-w-0 items-center gap-1">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setNavOpen(true)}
               aria-label="打开导航"
-              className="lp-icon-btn -ml-2 size-8 !p-0"
+              className="lp-icon-btn -ml-2 size-8 !p-0 lg:hidden"
             >
               <Menu className="size-5" />
             </Button>
-            <span className="text-sm font-semibold text-slate-900">LitePanel</span>
+            <h1 className="truncate text-base font-semibold tracking-tight text-slate-900">
+              {pageTitle}
+            </h1>
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-2">
             {/* 用户菜单:顶栏只留头像 + 昵称,主题切换/角色/退出收进下拉;任务入口在侧栏/抽屉头部 */}

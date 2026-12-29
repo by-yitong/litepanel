@@ -627,10 +627,7 @@ export default function FilesPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">文件</h1>
-        </div>
+      <header className="flex items-start justify-end gap-3">
         {/* 回收站入口:弹出共用回收站面板(默认文件 Tab),恢复成功会自动刷新当前目录列表 */}
         <Button size="sm" variant="secondary" className="shrink-0" onClick={openTrash}>
           <Trash2 className="size-3.5" />

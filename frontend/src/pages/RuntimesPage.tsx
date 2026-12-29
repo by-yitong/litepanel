@@ -512,7 +512,6 @@ export default function RuntimesPage() {
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">运行环境</h1>
           {nameFilter ? (
             <>
               <Badge tone="blue">仅显示 {runtimeLabel(nameFilter)}</Badge>

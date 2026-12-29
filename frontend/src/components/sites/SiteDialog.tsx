@@ -537,14 +537,14 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
             className="lp-input min-h-24 resize-y"
             rows={3}
             spellCheck={false}
-            placeholder={'每行一个域名,首行为主域名\n如:\nblog.example.com\nwww.example.com'}
+            placeholder={'每行一个域名,首行为主域名,其余为别名\n如:\nblog.example.com\nwww.example.com'}
             value={form.domainsText}
             onChange={(e) => setForm((prev) => ({ ...prev, domainsText: e.target.value }))}
           />
           {errors.domains ? (
             <p className="lp-error-text">{errors.domains}</p>
           ) : (
-            <p className="mt-1.5 text-xs text-slate-400">每行一个域名,首行作为主域名</p>
+            <p className="mt-1.5 text-xs text-slate-400">每行一个域名,首行主域名,其余为别名</p>
           )}
         </div>
 

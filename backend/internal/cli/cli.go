@@ -318,6 +318,7 @@ const usageText = `LitePanel 命令行(同一二进制;无子命令时启动面�
 命令:
   site list                          站点列表
   site create --domain 域名 --type 类型 [选项]   创建站点
+  site update <id> [--domain 域名]... [--listen-port 端口]  更新站点(域名首个主域名其余别名)
   site delete <id>                   删除站点
   site start|stop <id>               启用/停用站点(enable/disable)
   app list                           应用列表

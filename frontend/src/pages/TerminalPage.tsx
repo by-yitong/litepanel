@@ -62,11 +62,6 @@ export default function TerminalPage() {
 
   return (
     <div className="flex h-[calc(100dvh_-_11rem)] min-h-[26rem] flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">终端</h1>
-        </div>
-      </header>
 
       <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* 工具条(浅色):状态 + 尺寸 + 会话操作 */}

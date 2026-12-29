@@ -113,7 +113,7 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="域名管理"
-      description="首项为主域名"
+      description="首项为主域名,其余为别名"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">
@@ -125,7 +125,7 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
             <input
               className="lp-input min-w-0 flex-1"
               aria-label="添加域名"
-              placeholder="输入域名后回车或点添加,如 www.example.com"
+              placeholder="添加别名域名,如 www.example.com"
               spellCheck={false}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -153,12 +153,12 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
                 <span className="truncate font-mono text-xs text-slate-800" title={domain}>
                   {domain}
                 </span>
-                {i === 0 ? <Badge tone="blue">主域名</Badge> : null}
+                {i === 0 ? <Badge tone="blue">主域名</Badge> : <Badge tone="slate">别名</Badge>}
               </span>
               {canManage && i > 0 ? (
                 <button
                   type="button"
-                  aria-label={`删除域名 ${domain}`}
+                  aria-label={`删除别名 ${domain}`}
                   onClick={() => remove(i)}
                   className="shrink-0 rounded p-1 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
                 >
