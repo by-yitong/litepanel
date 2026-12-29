@@ -10,12 +10,18 @@ import (
 	"syscall"
 
 	"litepanel/internal/api"
+	"litepanel/internal/cli"
 	"litepanel/internal/config"
 	"litepanel/internal/service"
 	"litepanel/internal/web"
 )
 
 func main() {
+	// 带子命令(site/app/docker/cron/apply/deploy/task/mcp/help 等)走 CLI/MCP,
+	// 经 HTTP API 调面板;无参数保持原面板服务启动行为不变。
+	if len(os.Args) > 1 {
+		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	cfg := config.Load()
 	// 磁盘未提供前端目录且二进制内嵌了前端时,释放到 <DataDir>/web-dist 并托管
 	// (优先级:环境变量 LITEPANEL_DIST > 磁盘 ../frontend/dist > 内嵌)。

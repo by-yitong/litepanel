@@ -35,6 +35,11 @@ func (s *AuditService) Record(viewer *Viewer, action, targetType string, targetI
 	if viewer != nil {
 		entry.UserID = viewer.ID
 		entry.Username = viewer.Username
+		entry.Source = viewer.Source
+		if entry.Source == "" {
+			entry.Source = model.SourceWeb
+		}
+		entry.TokenName = viewer.TokenName
 	}
 	if err := s.db.Create(entry).Error; err != nil {
 		log.Printf("[litepanel] 写入操作日志失败 action=%s: %v", action, err)

@@ -30,7 +30,6 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Drawer } from '../components/ui/Drawer'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
-import { LogViewer } from '../components/LogViewer'
 import { Select } from '../components/ui/Select'
 import { Skeleton, SkeletonRows } from '../components/ui/Skeleton'
 import { Switch } from '../components/ui/Switch'
@@ -43,6 +42,9 @@ import { NginxInstallDialog, type NginxInstallDialogMode } from '../components/s
 import { PhpFpmDialog } from '../components/sites/PhpFpmDialog'
 import { SiteConfigDialog } from '../components/sites/SiteConfigDialog'
 import { SiteDialog } from '../components/sites/SiteDialog'
+import { LogTailViewer } from '../components/sites/LogTailViewer'
+import { SiteLogsModal } from '../components/sites/SiteLogsModal'
+import { formatNginxErrorLine } from '../components/sites/SiteLogsView'
 import { TabServiceBar } from '../components/sites/TabServiceBar'
 import { SITE_TYPE_TABS, effectiveSiteType, httpsModeMeta, siteCanManage, siteTypeBadge, siteTypeUsesUpstream } from '../components/sites/site-meta'
 import { useMe } from '../hooks/useMe'
@@ -56,18 +58,28 @@ function nginxStateMeta(status: NginxStatus | undefined): StatusMeta {
 }
 
 /**
- * 站点访问地址(取首个域名条目):
+ * 站点访问地址:
  * - http(s):// 开头 → 原样
  * - ":端口"(如 :8080)→ http://<当前面板主机>:8080
- * - "IP:端口" / 普通域名 → http://<条目>
+ * - "IP:端口" → http://<条目>(自带端口)
+ * - 普通域名 → http://<域名>[:站点监听端口](自定义端口时带上;HTTPS 站点经跳转块到 HTTPS 端口)
  * 空条目返回 null(不渲染按钮)
  */
-function siteVisitUrl(domain: string): string | null {
+function siteVisitUrl(domain: string, listenPort: number): string | null {
   const d = domain.trim()
   if (!d) return null
   if (/^https?:\/\//i.test(d)) return d
   if (d.startsWith(':')) return `http://${window.location.hostname}${d}`
-  return `http://${d}`
+  if (d.includes(':')) return `http://${d}`
+  return listenPort > 0 ? `http://${d}:${listenPort}` : `http://${d}`
+}
+
+/** 主域名旁的非默认端口后缀:仅 HTTP 自定义显示 :8080,双自定义显示 :8080 / :8443(HTTPS)。 */
+function sitePortSuffix(site: Site): string {
+  const parts: string[] = []
+  if (site.listenPort > 0) parts.push(`:${site.listenPort}`)
+  if (site.httpsPort > 0) parts.push(`:${site.httpsPort}`)
+  return parts.join(' / ')
 }
 
 /** nginx.conf 全文(等宽展示,可复制) */
@@ -337,6 +349,8 @@ export default function SitesPage() {
   const [configTarget, setConfigTarget] = useState<Site | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Site | null>(null)
   const [logsOpen, setLogsOpen] = useState(false)
+  // 站点行内「日志」弹窗目标(访问/错误日志;配置弹窗内另有网站日志页)
+  const [siteLogsTarget, setSiteLogsTarget] = useState<Site | null>(null)
   const [configOpen, setConfigOpen] = useState(false)
   const [nginxOpen, setNginxOpen] = useState(false)
   const [phpFpmOpen, setPhpFpmOpen] = useState(false)
@@ -454,7 +468,15 @@ export default function SitesPage() {
       if (enabledFilter === 'enabled' && !site.enabled) return false
       if (enabledFilter === 'disabled' && site.enabled) return false
       if (!keyword) return true
-      const haystack = [...site.domains, site.remark, site.upstream, site.root, site.ownerUsername]
+      const haystack = [
+        ...site.domains,
+        site.remark,
+        site.upstream,
+        site.root,
+        site.ownerUsername,
+        site.listenPort > 0 ? String(site.listenPort) : '',
+        site.httpsPort > 0 ? String(site.httpsPort) : '',
+      ]
         .join(' ')
         .toLowerCase()
       return haystack.includes(keyword)
@@ -519,6 +541,7 @@ export default function SitesPage() {
           onNginxInstall={() => setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })}
           onNginxInstallLog={() => setInstallDialog({ open: true, mode: 'log', taskId: null, replay: false })}
           onNginxDetail={() => setNginxOpen(true)}
+          onNginxLogs={isAdmin === true ? () => setLogsOpen(true) : undefined}
           onNginxRetry={() => void statusQuery.refetch()}
           runtimes={runtimesQuery.data}
           runtimesPending={runtimesQuery.isPending}
@@ -545,7 +568,7 @@ export default function SitesPage() {
             value={enabledFilter}
             onChange={(v) => setEnabledFilter(v as 'all' | 'enabled' | 'disabled')}
             ariaLabel="按启用状态筛选"
-            className="w-24 shrink-0"
+            className="w-28 shrink-0 whitespace-nowrap"
           >
             <option value="all">全部状态</option>
             <option value="enabled">已启用</option>
@@ -632,7 +655,8 @@ export default function SitesPage() {
                   cell: (site) => (
                     <div className="space-y-0.5">
                       {site.domains.map((d, i) => {
-                        const url = siteVisitUrl(d)
+                        const url = siteVisitUrl(d, site.listenPort)
+                        const portSuffix = i === 0 && !d.includes(':') ? sitePortSuffix(site) : ''
                         return (
                           <div key={`${d}-${i}`} className="flex items-center gap-1">
                             <button
@@ -646,6 +670,14 @@ export default function SitesPage() {
                             >
                               {d}
                             </button>
+                            {portSuffix ? (
+                              <span
+                                className="shrink-0 text-xs text-slate-400"
+                                title={`监听端口${site.listenPort > 0 ? ` HTTP :${site.listenPort}` : ''}${site.httpsPort > 0 ? ` HTTPS :${site.httpsPort}` : ''}`}
+                              >
+                                {portSuffix}
+                              </span>
+                            ) : null}
                             {url ? (
                               <IconLink label={`访问 ${d}`} href={url}>
                                 <ExternalLink className="size-3.5" />
@@ -687,22 +719,26 @@ export default function SitesPage() {
                       },
                     ]
                   : []),
-                {
-                  id: 'type',
-                  header: '类型',
-                  accessor: (site) => siteTypeBadge(site).label,
-                  cell: (site) => {
-                    const typeMeta = siteTypeBadge(site)
-                    // php 站点在类型徽章旁展示所选 PHP 版本(旧数据 phpVersion 为空串时不显示)
-                    const usesPhp = effectiveSiteType(site) === 'php' && !!site.phpVersion
-                    return (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
-                        {usesPhp ? <Badge tone="cyan">PHP {site.phpVersion}</Badge> : null}
-                      </div>
-                    )
+                ...(activeType === 'all'
+                  ? [
+                  {
+                    id: 'type',
+                    header: '类型',
+                    accessor: (site: Site) => siteTypeBadge(site).label,
+                    cell: (site: Site) => {
+                      const typeMeta = siteTypeBadge(site)
+                      // php 站点在类型徽章旁展示所选 PHP 版本(旧数据 phpVersion 为空串时不显示)
+                      const usesPhp = effectiveSiteType(site) === 'php' && !!site.phpVersion
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
+                          {usesPhp ? <Badge tone="cyan">PHP {site.phpVersion}</Badge> : null}
+                        </div>
+                      )
+                    },
                   },
-                },
+                    ]
+                  : []),
                 {
                   id: 'upstream',
                   header: '上游 / 根目录',
@@ -792,8 +828,11 @@ export default function SitesPage() {
                       : null
                     const canDelete = sharedPerms === null || sharedPerms.includes('delete')
                     return (
-                      /* v0.8:共享/日志移入配置面板,访问/目录图标移到对应列,行内仅剩配置与删除 */
                       <div className="flex justify-end gap-1.5">
+                        <Button size="sm" variant="secondary" onClick={() => setSiteLogsTarget(site)}>
+                          <ScrollText className="size-3.5" />
+                          日志
+                        </Button>
                         <Button size="sm" variant="secondary" onClick={() => setConfigTarget(site)}>
                           <Settings2 className="size-3.5" />
                           配置
@@ -831,6 +870,11 @@ export default function SitesPage() {
 
       {/* 站点配置面板:按需挂载,关闭即卸载(共享管理/网站日志在面板内) */}
       {configTarget ? <SiteConfigDialog site={configTarget} onClose={closeConfigDialog} /> : null}
+
+      {/* 站点日志弹窗:行内「日志」入口,访问/错误日志页签 */}
+      {siteLogsTarget ? (
+        <SiteLogsModal site={siteLogsTarget} onClose={() => setSiteLogsTarget(null)} />
+      ) : null}
 
       {/* Nginx 安装弹窗(select=版本二选一安装;log=实时/回放安装日志) */}
       <NginxInstallDialog
@@ -948,17 +992,19 @@ export default function SitesPage() {
               <Download className="size-3.5" />
               安装日志
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setNginxOpen(false)
-                setLogsOpen(true)
-              }}
-            >
-              <ScrollText className="size-3.5" />
-              运行日志
-            </Button>
+            {isAdmin === true ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setNginxOpen(false)
+                  setLogsOpen(true)
+                }}
+              >
+                <ScrollText className="size-3.5" />
+                错误日志
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
@@ -974,14 +1020,18 @@ export default function SitesPage() {
         </div>
       </Dialog>
 
-      {/* Nginx 运行日志抽屉(SSE 实时) */}
-      <Drawer
-        open={logsOpen}
-        title="Nginx 运行日志"
-        description="最近 200 行"
-        onClose={() => setLogsOpen(false)}
-      >
-        {logsOpen ? <LogViewer mode="sse" url={api.nginxLogsUrl()} heightClass="h-[70vh]" /> : null}
+      {/* Nginx 全局错误日志抽屉(admin-only,主配置 error_log) */}
+      <Drawer open={logsOpen} title="Nginx 错误日志" onClose={() => setLogsOpen(false)}>
+        {logsOpen ? (
+          <LogTailViewer
+            queryKey={['websites', 'logs', 'error']}
+            fetchText={(tail) => api.nginxLogs(tail)}
+            emptyText="暂无错误日志"
+            formatLine={formatNginxErrorLine}
+            heightClass="h-[64vh]"
+            ariaLabel="Nginx 全局错误日志"
+          />
+        ) : null}
       </Drawer>
 
       {/* nginx.conf 配置抽屉 */}

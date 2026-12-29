@@ -23,6 +23,7 @@ import { Switch } from '../ui/Switch'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { useToast } from '../ui/Toast'
 import { HttpsModeField } from './HttpsModeField'
+import { parseSitePortText, SitePortFields, validateSitePortText } from './SitePortFields'
 import { SITE_TYPE_TABS, siteTypeIsProject, siteTypeMeta, siteTypeUsesRoot, siteTypeUsesUpstream } from './site-meta'
 
 export interface SiteDialogProps {
@@ -43,6 +44,10 @@ interface SiteFormState {
   /** 用户手动改过后缀后不再跟随主域名 */
   rootTouched: boolean
   httpsMode: SiteHttpsMode
+  /** 站点 HTTP 监听端口(字符串态;空 = 默认 80) */
+  listenPort: string
+  /** 站点 HTTPS 监听端口(字符串态;空 = 默认 443) */
+  httpsPort: string
   certPath: string
   keyPath: string
   remark: string
@@ -81,6 +86,8 @@ const emptyForm: SiteFormState = {
   rootSuffix: '',
   rootTouched: false,
   httpsMode: 'http',
+  listenPort: '',
+  httpsPort: '',
   certPath: '',
   keyPath: '',
   remark: '',
@@ -372,6 +379,10 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
     if (form.httpsMode === 'manual' && (!form.certPath.trim() || !form.keyPath.trim())) {
       next.https = '手动上传需先上传证书与私钥并校验通过'
     }
+    const listenPortError = validateSitePortText(form.listenPort)
+    if (listenPortError) next.listenPort = listenPortError
+    const httpsPortError = validateSitePortText(form.httpsPort)
+    if (httpsPortError) next.httpsPort = httpsPortError
     setErrors(next)
     return Object.keys(next).length === 0
   }
@@ -423,6 +434,10 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
       payload.certPath = form.certPath.trim()
       payload.keyPath = form.keyPath.trim()
     }
+    const listenPort = parseSitePortText(form.listenPort)
+    if (listenPort > 0) payload.listenPort = listenPort
+    const httpsPort = parseSitePortText(form.httpsPort)
+    if (httpsPort > 0) payload.httpsPort = httpsPort
     createMutation.mutate(payload)
   }
 
@@ -877,6 +892,15 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
           keyPath={form.keyPath}
           onCertPathsChange={(certPath, keyPath) => setForm((prev) => ({ ...prev, certPath, keyPath }))}
           error={errors.https}
+        />
+
+        {/* 站点监听端口(留空 = 默认 80/443;未备案域名走非标准端口 + CDN 回源时填) */}
+        <SitePortFields
+          listenPort={form.listenPort}
+          httpsPort={form.httpsPort}
+          listenPortError={errors.listenPort}
+          httpsPortError={errors.httpsPort}
+          onChange={(field, value) => setForm((prev) => ({ ...prev, [field]: value }))}
         />
 
         {/* 备注 */}

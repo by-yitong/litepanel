@@ -4,6 +4,7 @@
  */
 import type {
   AdminSessionInfo,
+  ApiTokenInfo,
   App,
   AppBindPendingData,
   AppOperation,
@@ -22,8 +23,10 @@ import type {
   ContainerInfo,
   ContainerOpResult,
   ContainerOperation,
+  CreateApiTokenPayload,
   CreateAppPayload,
   CreateAppResult,
+  CreatedApiToken,
   CreateRuntimeResult,
   CreateSitePayload,
   CreateSiteResult,
@@ -50,6 +53,7 @@ import type {
   NavPrefsPayload,
   Overview,
   PasswordPayload,
+  PendingApprovalInfo,
   PHPFPMOpResult,
   PHPFPMOperatePayload,
   PHPFPMStatusList,
@@ -77,6 +81,7 @@ import type {
   SiteConfigFile,
   SiteConfigPayload,
   SiteConfigSaveResult,
+  SiteLogKind,
   SiteOperation,
   SiteOptions,
   SystemInfo,
@@ -323,6 +328,9 @@ export const qk = {
   // Auth 会话(v0.13)
   sessions: ['auth-sessions'] as const,
   adminSessions: ['auth-admin-sessions'] as const,
+  // API Token 与写审批(AI 操作)
+  apiTokens: ['api-tokens'] as const,
+  approvals: ['approvals'] as const,
   // Docker(v0.10;详情类 key 以父 key 为前缀,父键失效即可级联)
   dockerImages: ['docker-images'] as const,
   dockerNetworks: ['docker-networks'] as const,
@@ -511,6 +519,29 @@ export const api = {
   settings: () => request<Settings>('/settings'),
   changePassword: (payload: PasswordPayload) => post('/settings/password', payload) as Promise<null>,
 
+  // API Token 与写审批(AI 操作;仅本人,admin 也只管自己的)
+  // 列表契约兼容裸数组与 {items} 包裹两种形态,此处统一归一为数组
+  listApiTokens: async (): Promise<ApiTokenInfo[]> => {
+    const data = await request<ApiTokenInfo[] | { items: ApiTokenInfo[] }>('/api-tokens')
+    return Array.isArray(data) ? data : (data.items ?? [])
+  },
+  /** 创建 token;响应含明文 token,仅此一次 */
+  createApiToken: (payload: CreateApiTokenPayload) =>
+    post('/api-tokens', payload) as Promise<CreatedApiToken>,
+  deleteApiToken: (id: number) =>
+    request<{ ok: boolean }>(`/api-tokens/${id}`, { method: 'DELETE' }),
+  listApprovals: async (): Promise<PendingApprovalInfo[]> => {
+    const data = await request<PendingApprovalInfo[] | { items: PendingApprovalInfo[] }>(
+      '/approvals',
+    )
+    return Array.isArray(data) ? data : (data.items ?? [])
+  },
+  /** 批准待批写请求:后端立即重放原请求,返回更新后的审批记录(含 resultStatus) */
+  approveApproval: (id: number) =>
+    post(`/approvals/${id}/approve`) as Promise<PendingApprovalInfo>,
+  rejectApproval: (id: number) =>
+    post(`/approvals/${id}/reject`) as Promise<PendingApprovalInfo>,
+
   // Users(v0.5,admin-only)
   listUsers: () => request<User[]>('/users'),
   createUser: (payload: CreateUserPayload) => post('/users', payload) as Promise<User>,
@@ -535,7 +566,9 @@ export const api = {
   installNginx: () => post('/websites/install') as Promise<TaskRef>,
   nginxOperation: (operation: NginxOperation) =>
     post('/websites/operations', { operation }) as Promise<NginxOpResult>,
-  nginxLogsUrl: (tail = 200) => `/websites/logs?tail=${tail}&follow=1`,
+  /** Nginx 全局错误日志(text/plain,admin-only;主配置 error_log) */
+  nginxLogs: (tail = 200) => apiText(`/websites/logs?kind=error&tail=${tail}`),
+  nginxLogsUrl: (tail = 200) => `/websites/logs?kind=error&tail=${tail}&follow=1`,
   nginxConfig: () => request<NginxConfig>('/websites/config'),
 
   // Websites (PHP-FPM,多实例)
@@ -572,12 +605,14 @@ export const api = {
     post(`/sites/${id}/operations`, { operation }) as Promise<Site>,
   deleteSite: (id: number) => request<{ ok: boolean }>(`/sites/${id}`, { method: 'DELETE' }),
   dnsCheck: (domain: string) => request<DnsCheck>(`/sites/dns-check?domain=${encodeURIComponent(domain)}`),
-  /** 站点访问日志(text/plain,一行一个 Nginx JSON 对象),Authorization 由 apiText 统一携带 */
-  siteLogs: (id: number, tail = 200) => apiText(`/sites/${id}/logs?tail=${tail}`),
+  /** 站点日志(text/plain;kind=access 访问日志一行一个 Nginx JSON,kind=error 错误日志纯文本行) */
+  siteLogs: (id: number, tail = 200, kind: SiteLogKind = 'access') =>
+    apiText(`/sites/${id}/logs?kind=${kind}&tail=${tail}`),
   /** 站点 PHP 错误日志(text/plain,纯文本行);仅 type=php 站点存在,其他类型返回 404 */
   sitePHPLogs: (id: number, tail = 200) => apiText(`/sites/${id}/php-logs?tail=${tail}`),
-  /** 站点访问日志 SSE 地址(v0.8 网站日志页,配 LogViewer mode="sse") */
-  siteLogsUrl: (id: number, tail = 200) => `/sites/${id}/logs?tail=${tail}&follow=1`,
+  /** 站点日志 SSE 地址(kind=access/error,配 LogViewer mode="sse") */
+  siteLogsUrl: (id: number, tail = 200, kind: SiteLogKind = 'access') =>
+    `/sites/${id}/logs?kind=${kind}&tail=${tail}&follow=1`,
   /** 站点 PHP 错误日志 SSE 地址(仅 type=php 站点) */
   sitePHPLogsUrl: (id: number, tail = 200) => `/sites/${id}/php-logs?tail=${tail}&follow=1`,
   /** v0.8:本站 .conf 内容(rawMode=手改标记,path=绝对路径;文件不存在按 DB 即时渲染) */

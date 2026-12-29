@@ -63,6 +63,22 @@ func (c *SiteGenContext) httpsPort() int {
 	return c.HTTPSPort
 }
 
+// siteHTTPPort 站点生效 HTTP 端口:站点自定义 ListenPort 优先,0 时用全局端口。
+func (c *SiteGenContext) siteHTTPPort(site *model.Site) int {
+	if site != nil && site.ListenPort > 0 {
+		return site.ListenPort
+	}
+	return c.httpPort()
+}
+
+// siteHTTPSPort 站点生效 HTTPS 端口:站点自定义 HttpsPort 优先,0 时用全局端口。
+func (c *SiteGenContext) siteHTTPSPort(site *model.Site) int {
+	if site != nil && site.HttpsPort > 0 {
+		return site.HttpsPort
+	}
+	return c.httpsPort()
+}
+
 // GenerateMainNginxConf 生成主 nginx.conf(纯函数):
 // 面板以子进程方式托管 nginx(daemon off),配置/日志/pid/临时目录全部收在 <DataDir>/nginx,
 // 不触碰系统 /etc/nginx。站点配置经 include sites/*.conf 聚合。
@@ -150,6 +166,8 @@ const nginxMimeTypesFallback = `    types {
 
 // GenerateSiteConf 生成单个站点的 .conf 内容(纯函数)。
 // upstream 字段应已由调用方解析(指向 docker 应用时替换为 127.0.0.1:<host 端口>)。
+// 域名条目监听站点自定义端口(ListenPort/HttpsPort,0=全局 80/443);
+// 地址条目(如 :8080)自带端口,不受自定义端口影响。主配置默认 server 不在此处。
 func GenerateSiteConf(site *model.Site, phpFPMAddr string, ctx *SiteGenContext) string {
 	if !site.Enabled {
 		return disabledSiteConf
@@ -170,12 +188,12 @@ func GenerateSiteConf(site *model.Site, phpFPMAddr string, ctx *SiteGenContext) 
 		certPath, keyPath := siteHTTPSCert(site, ctx)
 		if certPath != "" {
 			blocks = append(blocks, nginxServerBlock(site, phpFPMAddr, ctx, serverListen{
-				port: ctx.httpsPort(), ssl: true, names: domainEntries, certPath: certPath, keyPath: keyPath,
+				port: ctx.siteHTTPSPort(site), ssl: true, names: domainEntries, certPath: certPath, keyPath: keyPath,
 			}))
 			blocks = append(blocks, nginxRedirectToHTTPSBlock(site, ctx, domainEntries))
 		} else {
 			blocks = append(blocks, nginxServerBlock(site, phpFPMAddr, ctx, serverListen{
-				port: ctx.httpPort(), names: domainEntries,
+				port: ctx.siteHTTPPort(site), names: domainEntries,
 			}))
 		}
 	}
@@ -184,7 +202,7 @@ func GenerateSiteConf(site *model.Site, phpFPMAddr string, ctx *SiteGenContext) 
 	}
 	for _, r := range site.Redirects {
 		if r.Enabled && r.Type == siteRedirectHost && r.From != "" && r.To != "" {
-			blocks = append(blocks, nginxHostRedirectBlock(ctx, r))
+			blocks = append(blocks, nginxHostRedirectBlock(site, ctx, r))
 		}
 	}
 	return strings.Join(blocks, "\n") + "\n"
@@ -312,9 +330,10 @@ func nginxServerBlock(site *model.Site, phpFPMAddr string, ctx *SiteGenContext, 
 }
 
 // nginxRedirectToHTTPSBlock HTTP→HTTPS 跳转块(auto 模式保留 ACME 挑战路径)。
+// 监听站点生效 HTTP 端口,跳转目标带站点生效 HTTPS 端口(443 时省略)。
 func nginxRedirectToHTTPSBlock(site *model.Site, ctx *SiteGenContext, names []string) string {
 	var lines []string
-	lines = append(lines, fmt.Sprintf("listen %d;", ctx.httpPort()))
+	lines = append(lines, fmt.Sprintf("listen %d;", ctx.siteHTTPPort(site)))
 	lines = append(lines, "server_name "+strings.Join(names, " ")+";")
 	if site.HTTPSMode == model.SiteHTTPSModeAuto && ctx.AcmeWebroot != "" {
 		lines = append(lines, "location ^~ /.well-known/acme-challenge/ {",
@@ -323,8 +342,8 @@ func nginxRedirectToHTTPSBlock(site *model.Site, ctx *SiteGenContext, names []st
 			"}")
 	}
 	target := "https://$host"
-	if ctx.httpsPort() != nginxDefaultHTTPSPort {
-		target += fmt.Sprintf(":%d", ctx.httpsPort())
+	if ctx.siteHTTPSPort(site) != nginxDefaultHTTPSPort {
+		target += fmt.Sprintf(":%d", ctx.siteHTTPSPort(site))
 	}
 	lines = append(lines, "location / {",
 		"    return 301 "+target+"$request_uri;",
@@ -333,12 +352,13 @@ func nginxRedirectToHTTPSBlock(site *model.Site, ctx *SiteGenContext, names []st
 }
 
 // nginxHostRedirectBlock host 型重定向 server 块(目标自动拼 $request_uri)。
-func nginxHostRedirectBlock(ctx *SiteGenContext, r model.SiteRedirect) string {
+// 域名型来源监听所属站点的生效 HTTP 端口;地址型来源自带端口。
+func nginxHostRedirectBlock(site *model.Site, ctx *SiteGenContext, r model.SiteRedirect) string {
 	var lines []string
 	if isSiteAddrEntry(r.From) {
 		lines = append(lines, "listen "+r.From+";", "server_name _;")
 	} else {
-		lines = append(lines, fmt.Sprintf("listen %d;", ctx.httpPort()), "server_name "+r.From+";")
+		lines = append(lines, fmt.Sprintf("listen %d;", ctx.siteHTTPPort(site)), "server_name "+r.From+";")
 	}
 	lines = append(lines, "location / {",
 		fmt.Sprintf("    return %d %s$request_uri;", r.Code, strings.TrimSuffix(r.To, "/")),

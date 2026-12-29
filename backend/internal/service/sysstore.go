@@ -162,6 +162,8 @@ type SysStoreService struct {
 	sudoOK bool
 	sudoAt time.Time
 
+	installMu sync.Mutex // 安装/卸载入口防重:查状态+建记录+建任务原子化
+
 	catalog *SysCatalog
 }
 
@@ -251,6 +253,7 @@ func (s *SysStoreService) exec(ctx context.Context, log *TaskLogger, timeout tim
 	if name == "apt-get" || name == "apt" {
 		env = append(env, "DEBIAN_FRONTEND=noninteractive")
 	}
+	args = withPkgLockWait(name, args)
 	if s.geteuidFn() != 0 {
 		args = append([]string{"-n", name}, args...)
 		name = "sudo"
@@ -432,6 +435,8 @@ func (s *SysStoreService) serviceState(ctx context.Context, verb, svc string) st
 // Install 创建 installing 记录并启动异步安装任务;返回视图与任务。
 // 同步前置校验:目录存在(400)、未安装(409)、环境可用(500)、密码参数(400)。
 func (s *SysStoreService) Install(ctx context.Context, viewer *Viewer, input SysInstallInput) (*SysAppView, *model.Task, error) {
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
 	def, err := s.getDef(input.AppID)
 	if err != nil {
 		return nil, nil, Errf(400, "目录中不存在应用: %s", input.AppID)
@@ -440,10 +445,17 @@ func (s *SysStoreService) Install(ctx context.Context, viewer *Viewer, input Sys
 		return nil, nil, Errf(400, "密码长度不能超过 %d 位", sysPasswordMaxLength)
 	}
 
-	// 已安装或安装中 → 409;上次安装失败的记录允许复用重装
+	// 已安装 → 409;安装中(重复点击)→ 返回已有安装任务,不重复入队;
+	// 上次安装失败的记录允许复用重装
 	var existing model.SysApp
 	err = s.DB.Where("app_id = ?", input.AppID).First(&existing).Error
 	if err == nil {
+		if existing.Status == model.SysAppStatusInstalling {
+			if task, terr := s.Tasks.FindActiveTask(model.TaskTypeSysAppInstall, "sysapp", &existing.ID, ""); terr == nil && task != nil {
+				return s.viewOf(ctx, def, &existing), task, nil
+			}
+			return nil, nil, Errf(409, "%s 正在安装,请勿重复操作", def.Name)
+		}
 		if existing.Status != model.SysAppStatusError {
 			return nil, nil, Errf(409, "%s 已安装或正在安装(状态: %s)", def.Name, existing.Status)
 		}
@@ -493,8 +505,9 @@ func (s *SysStoreService) Install(ctx context.Context, viewer *Viewer, input Sys
 		return nil, nil, err
 	}
 	targetID := rec.ID
+	taskID := task.ID
 	s.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
-		return s.runInstall(ctx, log, def, targetID, password)
+		return s.runInstall(ctx, log, taskID, def, targetID, password)
 	})
 	return s.viewOf(ctx, def, rec), task, nil
 }
@@ -502,12 +515,19 @@ func (s *SysStoreService) Install(ctx context.Context, viewer *Viewer, input Sys
 // runInstall 安装任务主体:环境复检 → (apt)update → (apt,定义了回退时)模拟探测回退 →
 // install → preStart(容错)→ enable --now → postInstall(密码替换)→ 版本查询 → 回写 installed;
 // 任一关键步失败回写 error。
-func (s *SysStoreService) runInstall(ctx context.Context, log *TaskLogger, def *SysAppDef, recID uint, password string) error {
+func (s *SysStoreService) runInstall(ctx context.Context, log *TaskLogger, taskID uint, def *SysAppDef, recID uint, password string) error {
 	fail := func(err error) error {
+		err = pkgLockReadableError(err, "")
 		s.DB.Model(&model.SysApp{}).Where("id = ?", recID).
 			Updates(map[string]any{"status": model.SysAppStatusError, "message": err.Error()})
 		return err
 	}
+	// 全局包管理器队列:与 Nginx/Docker/运行时等安装串行,排队不失败
+	release, err := s.Tasks.AcquirePkg(ctx, taskID, log)
+	if err != nil {
+		return fail(err)
+	}
+	defer release()
 
 	key, bin := s.detectPM()
 	if key == sysPmKeyNone {
@@ -611,6 +631,8 @@ func (s *SysStoreService) installedVersion(ctx context.Context, key, pkg string)
 
 // Uninstall 创建异步卸载任务:disable --now(容错)→ remove 包 → purge 清数据目录 → 删记录。
 func (s *SysStoreService) Uninstall(ctx context.Context, viewer *Viewer, appID string, purge bool) (*model.Task, error) {
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
 	def, err := s.getDef(appID)
 	if err != nil {
 		return nil, Errf(400, "目录中不存在应用: %s", appID)
@@ -622,20 +644,33 @@ func (s *SysStoreService) Uninstall(ctx context.Context, viewer *Viewer, appID s
 		}
 		return nil, Errf(500, "查询安装状态失败: %v", err)
 	}
+	// 防重:同软件已有进行中的卸载任务 → 返回已有任务;安装进行中 → 409
+	if existing, terr := s.Tasks.FindActiveTask(model.TaskTypeSysAppUninstall, "sysapp", &rec.ID, ""); terr == nil && existing != nil {
+		return existing, nil
+	}
+	if installing, terr := s.Tasks.FindActiveTask(model.TaskTypeSysAppInstall, "sysapp", &rec.ID, ""); terr == nil && installing != nil {
+		return nil, Errf(409, "%s 正在安装,无法卸载", def.Name)
+	}
 	task, err := s.Tasks.CreateFor(viewer, model.TaskTypeSysAppUninstall, "卸载系统软件 "+def.Name, "sysapp", &rec.ID)
 	if err != nil {
 		return nil, err
 	}
 	targetID := rec.ID
+	taskID := task.ID
 	s.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
-		return s.runUninstall(ctx, log, def, targetID, purge)
+		return s.runUninstall(ctx, log, taskID, def, targetID, purge)
 	})
 	return task, nil
 }
 
 // runUninstall 卸载任务主体。包名/服务名优先取安装记录落库的实际值(apt 回退场景),
 // 为空时沿用目录默认。
-func (s *SysStoreService) runUninstall(ctx context.Context, log *TaskLogger, def *SysAppDef, recID uint, purge bool) error {
+func (s *SysStoreService) runUninstall(ctx context.Context, log *TaskLogger, taskID uint, def *SysAppDef, recID uint, purge bool) error {
+	release, err := s.Tasks.AcquirePkg(ctx, taskID, log)
+	if err != nil {
+		return err
+	}
+	defer release()
 	key, bin := s.detectPM()
 	if key == sysPmKeyNone {
 		return errors.New("未检测到受支持的包管理器(dnf/yum/apt)")
@@ -662,7 +697,7 @@ func (s *SysStoreService) runUninstall(ctx context.Context, log *TaskLogger, def
 
 	log.Logf("卸载软件包 %s ...", pkg)
 	if out, err := s.exec(ctx, log, sysInstallTimeout, bin, "remove", "-y", pkg); err != nil {
-		return fmt.Errorf("卸载软件包 %s 失败: %s", pkg, sysErrText(out, err))
+		return pkgLockReadableError(fmt.Errorf("卸载软件包 %s 失败: %s", pkg, sysErrText(out, err)), out)
 	}
 
 	if purge {

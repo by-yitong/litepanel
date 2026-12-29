@@ -1,7 +1,8 @@
 /**
  * 功能页 1:域名管理(设计文档第一节表格)。
  * 首项为主域名(不可删除/不可改),其余可逐条删除、逐条添加;
- * DNS 检测复用 GET /sites/dns-check(检测主域名);保存 → PUT domains。
+ * 站点监听端口/HTTPS 端口与域名同页编辑(空 = 默认 80/443);
+ * DNS 检测复用 GET /sites/dns-check(检测主域名);保存 → PUT domains + listenPort/httpsPort。
  */
 import { Network, Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -10,6 +11,7 @@ import type { DnsCheck } from '../../../api/types'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
 import { useToast } from '../../ui/Toast'
+import { parseSitePortText, SitePortFields, validateSitePortText } from '../SitePortFields'
 import { PaneSection, RawModeBanner, ReadOnlyNote, SaveFooter, usePaneSave } from './common'
 import type { PaneProps } from './types'
 
@@ -35,6 +37,9 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
   const { toast } = useToast()
   const save = usePaneSave(site, onSaved)
   const [domains, setDomains] = useState<string[]>(site.domains)
+  const [listenPort, setListenPort] = useState(site.listenPort ? String(site.listenPort) : '')
+  const [httpsPort, setHttpsPort] = useState(site.httpsPort ? String(site.httpsPort) : '')
+  const [portErrors, setPortErrors] = useState<{ listenPort?: string; httpsPort?: string }>({})
   const [draft, setDraft] = useState('')
   const [dnsChecking, setDnsChecking] = useState(false)
   const [dnsResult, setDnsResult] = useState<DnsCheck | null>(null)
@@ -43,6 +48,9 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
   // 站点对象更新(保存/启停后)即回同步服务端值
   useEffect(() => {
     setDomains(site.domains)
+    setListenPort(site.listenPort ? String(site.listenPort) : '')
+    setHttpsPort(site.httpsPort ? String(site.httpsPort) : '')
+    setPortErrors({})
   }, [site])
 
   const add = () => {
@@ -74,7 +82,17 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
       toast('域名不能包含空格', 'error')
       return
     }
-    save.mutate({ domains })
+    const nextPortErrors = {
+      listenPort: validateSitePortText(listenPort) ?? undefined,
+      httpsPort: validateSitePortText(httpsPort) ?? undefined,
+    }
+    setPortErrors(nextPortErrors)
+    if (nextPortErrors.listenPort || nextPortErrors.httpsPort) return
+    save.mutate({
+      domains,
+      listenPort: parseSitePortText(listenPort),
+      httpsPort: parseSitePortText(httpsPort),
+    })
   }
 
   const runDnsCheck = async () => {
@@ -151,6 +169,19 @@ export function DomainsPane({ site, canManage, onSaved }: PaneProps) {
           ))}
           {domains.length === 0 ? <li className="px-1 text-xs text-slate-400">暂无域名</li> : null}
         </ul>
+
+        <SitePortFields
+          listenPort={listenPort}
+          httpsPort={httpsPort}
+          listenPortError={portErrors.listenPort}
+          httpsPortError={portErrors.httpsPort}
+          disabled={!canManage}
+          onChange={(field, value) => {
+            if (field === 'listenPort') setListenPort(value)
+            else setHttpsPort(value)
+            setPortErrors((prev) => ({ ...prev, [field]: undefined }))
+          }}
+        />
 
         <div className="rounded-lg bg-slate-50 px-3 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -24,6 +24,7 @@ type TaskManager struct {
 	homeBase string // 用户家目录基址(/home),ExecAs 降权前同步属主用
 	mu       sync.Mutex
 	active   map[uint]*activeTask
+	dedupMu  sync.Mutex // 防重创建:查活跃任务+建任务须原子
 }
 
 type activeTask struct {
@@ -93,6 +94,47 @@ func (tm *TaskManager) CreateFor(viewer *Viewer, taskType, name, targetType stri
 		return nil, Errf(500, "创建任务失败: %v", err)
 	}
 	return t, nil
+}
+
+// activeTaskStatuses 进行中任务状态(防重/忙碌判定共用)。
+var activeTaskStatuses = []string{model.TaskStatusPending, model.TaskStatusQueued, model.TaskStatusRunning}
+
+// FindActiveTask 查同类进行中任务:targetID 非 nil 按 target_id 匹配,否则按任务名匹配
+// (Nginx/Docker 等无 target 的组件安装)。无则返回 (nil, nil)。
+func (tm *TaskManager) FindActiveTask(taskType, targetType string, targetID *uint, name string) (*model.Task, error) {
+	q := tm.db.Model(&model.Task{}).Where("type = ? AND status IN ?", taskType, activeTaskStatuses)
+	if targetType != "" {
+		q = q.Where("target_type = ?", targetType)
+	}
+	if targetID != nil {
+		q = q.Where("target_id = ?", *targetID)
+	} else {
+		q = q.Where("name = ?", name)
+	}
+	var t model.Task
+	if err := q.Order("id DESC").First(&t).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil
+		}
+		return nil, Errf(500, "查询进行中任务失败: %v", err)
+	}
+	return &t, nil
+}
+
+// CreateForDedup 防重创建:已有同类进行中任务时返回已有任务(existed=true),
+// 不再重复入队;查+建在 dedupMu 内原子完成,防并发重复点击竞态。
+func (tm *TaskManager) CreateForDedup(viewer *Viewer, taskType, name, targetType string, targetID *uint) (task *model.Task, existed bool, err error) {
+	tm.dedupMu.Lock()
+	defer tm.dedupMu.Unlock()
+	existing, err := tm.FindActiveTask(taskType, targetType, targetID, name)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		return existing, true, nil
+	}
+	task, err = tm.CreateFor(viewer, taskType, name, targetType, targetID)
+	return task, false, err
 }
 
 // Get 查询任务,不存在返回 404。
@@ -252,7 +294,7 @@ func (tm *TaskManager) exec(ctx context.Context, taskID uint, log io.Writer, dir
 	}
 }
 
-// Cancel 取消任务:仅 pending/running 可取消。
+// Cancel 取消任务:仅 pending/queued/running 可取消。
 func (tm *TaskManager) Cancel(id uint) (*model.Task, error) {
 	return tm.cancel(id)
 }
@@ -270,7 +312,7 @@ func (tm *TaskManager) cancel(id uint) (*model.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t.Status != model.TaskStatusPending && t.Status != model.TaskStatusRunning {
+	if t.Status != model.TaskStatusPending && t.Status != model.TaskStatusQueued && t.Status != model.TaskStatusRunning {
 		return nil, Errf(400, "任务已结束,无法取消")
 	}
 	tm.mu.Lock()
@@ -294,7 +336,7 @@ func (tm *TaskManager) cancel(id uint) (*model.Task, error) {
 			if latest.Status == model.TaskStatusCanceled {
 				return latest, nil
 			}
-			if latest.Status != model.TaskStatusPending && latest.Status != model.TaskStatusRunning {
+			if latest.Status != model.TaskStatusPending && latest.Status != model.TaskStatusQueued && latest.Status != model.TaskStatusRunning {
 				return latest, nil
 			}
 			t = latest
@@ -303,11 +345,11 @@ func (tm *TaskManager) cancel(id uint) (*model.Task, error) {
 	return t, nil
 }
 
-// RecoverInterrupted 面板启动时把遗留 pending/running 任务标记失败。
+// RecoverInterrupted 面板启动时把遗留 pending/queued/running 任务标记失败。
 func (tm *TaskManager) RecoverInterrupted() {
 	now := time.Now()
 	tm.db.Model(&model.Task{}).
-		Where("status IN ?", []string{model.TaskStatusPending, model.TaskStatusRunning}).
+		Where("status IN ?", activeTaskStatuses).
 		Updates(map[string]any{
 			"status":      model.TaskStatusFailed,
 			"error":       "面板重启导致任务中断",

@@ -55,6 +55,12 @@ var phpExtInstallSysDeps = func(s *RuntimeService, ctx context.Context, taskID u
 	if len(pkgs) == 0 {
 		return nil
 	}
+	// 全局包管理器队列:与系统软件/Nginx/Docker 等安装串行,排队不失败
+	release, err := s.Tasks.AcquirePkg(ctx, taskID, log)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if key == phpPMKeyApt {
 		if err := s.phpBuildPMExec(ctx, taskID, log, bin, "update"); err != nil {
 			return fmt.Errorf("%s update 失败: %w", bin, err)
@@ -113,9 +119,20 @@ func (s *RuntimeService) phpExtTaskBusy(rtID uint) bool {
 	s.DB.Model(&model.Task{}).
 		Where("type IN ? AND target_id = ? AND status IN ?",
 			[]string{model.TaskTypePhpExtInstall, model.TaskTypePhpExtUninstall}, rtID,
-			[]string{model.TaskStatusPending, model.TaskStatusRunning}).
+			activeTaskStatuses).
 		Count(&count)
 	return count > 0
+}
+
+// phpExtActiveTask 查同名进行中扩展任务(重复点击防重:返回已有任务)。
+func (s *RuntimeService) phpExtActiveTask(rtID uint, taskType, taskName string) *model.Task {
+	var t model.Task
+	err := s.DB.Where("type = ? AND target_id = ? AND name = ? AND status IN ?",
+		taskType, rtID, taskName, activeTaskStatuses).Order("id DESC").First(&t).Error
+	if err != nil {
+		return nil
+	}
+	return &t
 }
 
 // phpExtModuleLoaded php -m 模块名(小写)集合中是否包含 name(模块名含 name 子串,
@@ -192,6 +209,9 @@ func (s *RuntimeService) InstallPHPExtension(viewer *Viewer, id uint, name strin
 		return nil, nil, Errf(400, "扩展已安装: %s", name)
 	}
 	if s.phpExtTaskBusy(rt.ID) {
+		if existing := s.phpExtActiveTask(rt.ID, model.TaskTypePhpExtInstall, fmt.Sprintf("安装扩展 %s PHP %s", name, rt.Version)); existing != nil {
+			return rt, existing, nil // 重复点击:返回已有任务,不重复入队
+		}
 		return nil, nil, Errf(400, "有扩展任务进行中")
 	}
 	if err := phpExtCheckEnv(context.Background()); err != nil {
@@ -230,6 +250,9 @@ func (s *RuntimeService) InstallPHPExtensionPecl(viewer *Viewer, id uint, pkg, v
 		return nil, nil, Errf(400, "扩展已安装: %s", pkg)
 	}
 	if s.phpExtTaskBusy(rt.ID) {
+		if existing := s.phpExtActiveTask(rt.ID, model.TaskTypePhpExtInstall, fmt.Sprintf("安装扩展 %s PHP %s", pkg, rt.Version)); existing != nil {
+			return rt, existing, nil // 重复点击:返回已有任务,不重复入队
+		}
 		return nil, nil, Errf(400, "有扩展任务进行中")
 	}
 	if err := phpExtCheckEnv(context.Background()); err != nil {
@@ -509,6 +532,9 @@ func (s *RuntimeService) UninstallPHPExtension(viewer *Viewer, id uint, name str
 		return nil, nil, Errf(400, "未安装该扩展: %s", name)
 	}
 	if s.phpExtTaskBusy(rt.ID) {
+		if existing := s.phpExtActiveTask(rt.ID, model.TaskTypePhpExtUninstall, fmt.Sprintf("卸载扩展 %s PHP %s", name, rt.Version)); existing != nil {
+			return rt, existing, nil // 重复点击:返回已有任务,不重复入队
+		}
 		return nil, nil, Errf(400, "有扩展任务进行中")
 	}
 	task, err := s.Tasks.CreateFor(viewer, model.TaskTypePhpExtUninstall, fmt.Sprintf("卸载扩展 %s PHP %s", name, rt.Version), "runtime", &rt.ID)

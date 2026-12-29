@@ -26,6 +26,7 @@ const PAGE_SIZE = 20
 const STATUS_FILTERS = [
   { value: '', label: '全部状态' },
   { value: 'pending', label: '等待中' },
+  { value: 'queued', label: '排队中' },
   { value: 'running', label: '运行中' },
   { value: 'success', label: '已完成' },
   { value: 'failed', label: '失败' },
@@ -195,7 +196,7 @@ export function TasksPanel() {
                   header: '操作',
                   headerClassName: 'text-right',
                   cell: (task) => {
-                    const cancellable = task.status === 'pending' || task.status === 'running'
+                    const cancellable = task.status === 'pending' || task.status === 'queued' || task.status === 'running'
                     return cancellable ? (
                       <div className="flex justify-end">
                         <Button

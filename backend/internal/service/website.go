@@ -446,9 +446,13 @@ func (s *WebsiteService) Install(viewer *Viewer) (*model.Task, error) {
 	if s.IsInstalled() {
 		return nil, Errf(400, "Nginx 已安装")
 	}
-	task, err := s.Tasks.CreateFor(viewer, model.TaskTypeComponentInstall, "安装 Nginx", "component", nil)
+	// 防重:重复点击返回已有安装任务,不重复入队
+	task, existed, err := s.Tasks.CreateForDedup(viewer, model.TaskTypeComponentInstall, "安装 Nginx", "component", nil)
 	if err != nil {
 		return nil, err
+	}
+	if existed {
+		return task, nil
 	}
 	s.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
 		return s.install(ctx, log, task.ID)
@@ -459,6 +463,12 @@ func (s *WebsiteService) Install(viewer *Viewer) (*model.Task, error) {
 // install 安装任务体:探测包管理器 → 安装 nginx certbot → 停用系统 nginx 服务
 // (面板以子进程托管,避免系统服务抢占 80/443)→ 版本校验。
 func (s *WebsiteService) install(ctx context.Context, log *TaskLogger, taskID uint) error {
+	// 全局包管理器队列:与系统软件/Docker 等安装串行,排队不失败
+	release, err := s.Tasks.AcquirePkg(ctx, taskID, log)
+	if err != nil {
+		return err
+	}
+	defer release()
 	type pmCmd struct {
 		name string
 		args []string
@@ -469,22 +479,23 @@ func (s *WebsiteService) install(ctx context.Context, log *TaskLogger, taskID ui
 	case lookPathOK("apt-get"):
 		env := []string{"DEBIAN_FRONTEND=noninteractive", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 		cmds = []pmCmd{
-			{"apt-get", []string{"update"}, env},
-			{"apt-get", []string{"install", "-y", "nginx", "certbot"}, env},
+			{"apt-get", []string{"-o", aptLockTimeoutArg, "update"}, env},
+			{"apt-get", []string{"-o", aptLockTimeoutArg, "install", "-y", "nginx", "certbot"}, env},
 		}
 	case lookPathOK("dnf"):
 		cmds = []pmCmd{{"dnf", []string{"install", "-y", "nginx", "certbot"}, nil}}
 	case lookPathOK("yum"):
 		cmds = []pmCmd{{"yum", []string{"install", "-y", "nginx", "certbot"}, nil}}
 	case lookPathOK("apk"):
-		cmds = []pmCmd{{"apk", []string{"add", "--no-cache", "nginx", "certbot"}, nil}}
+		cmds = []pmCmd{{"apk", []string{"--wait", "600", "add", "--no-cache", "nginx", "certbot"}, nil}}
 	default:
 		return fmt.Errorf("未检测到受支持的包管理器(apt-get/dnf/yum/apk),请手动安装 nginx 后重试")
 	}
 	for _, c := range cmds {
 		log.Logf("执行 %s %s", c.name, strings.Join(c.args, " "))
-		if err := s.Tasks.Exec(ctx, taskID, log, "", c.env, c.name, c.args...); err != nil {
-			return fmt.Errorf("安装 Nginx 失败(%s): %w", c.name, err)
+		tail := newTailBuffer(32 << 10)
+		if err := s.Tasks.Exec(ctx, taskID, io.MultiWriter(log, tail), "", c.env, c.name, c.args...); err != nil {
+			return pkgLockReadableError(fmt.Errorf("安装 Nginx 失败(%s): %w", c.name, err), tail.String())
 		}
 	}
 	// 停用系统 nginx 服务(面板托管自己的实例;失败不阻断,可能无 systemd)
@@ -1192,6 +1203,8 @@ type SiteUpdate struct {
 	Upstream      *string
 	Root          *string
 	HTTPSMode     *string
+	ListenPort    *int // 站点 HTTP 监听端口(nil=不修改;0=恢复全局端口)
+	HttpsPort     *int // 站点 HTTPS 监听端口(nil=不修改;0=恢复全局端口)
 	CertPath      *string
 	KeyPath       *string
 	Enabled       *bool
@@ -1350,6 +1363,9 @@ func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Si
 	if err := s.validateDomains(site, 0); err != nil {
 		return nil, err
 	}
+	if err := s.validateSitePorts(site); err != nil {
+		return nil, err
+	}
 	if err := s.applySiteType(site, s.WWWRootBase(viewer)); err != nil {
 		return nil, err
 	}
@@ -1412,6 +1428,12 @@ func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Si
 	if req.HTTPSMode != nil {
 		site.HTTPSMode = *req.HTTPSMode
 	}
+	if req.ListenPort != nil {
+		site.ListenPort = *req.ListenPort
+	}
+	if req.HttpsPort != nil {
+		site.HttpsPort = *req.HttpsPort
+	}
 	if req.CertPath != nil {
 		site.CertPath = *req.CertPath
 	}
@@ -1458,6 +1480,9 @@ func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Si
 		return nil, err
 	}
 	if err := s.validateDomains(site, site.ID); err != nil {
+		return nil, err
+	}
+	if err := s.validateSitePorts(site); err != nil {
 		return nil, err
 	}
 	if err := s.applySiteType(site, s.ownerBase(site.UserID)); err != nil {
@@ -1777,7 +1802,85 @@ echo '<!DOCTYPE html>
 	return nil
 }
 
+// effectiveHTTPPort 站点生效 HTTP 端口(ListenPort=0 时用全局端口)。
+func (s *WebsiteService) effectiveHTTPPort(site *model.Site) int {
+	if site.ListenPort > 0 {
+		return site.ListenPort
+	}
+	if s.httpPort > 0 {
+		return s.httpPort
+	}
+	return nginxDefaultHTTPPort
+}
+
+// effectiveHTTPSPort 站点生效 HTTPS 端口(HttpsPort=0 时用全局端口)。
+func (s *WebsiteService) effectiveHTTPSPort(site *model.Site) int {
+	if site.HttpsPort > 0 {
+		return site.HttpsPort
+	}
+	if s.httpsPort > 0 {
+		return s.httpsPort
+	}
+	return nginxDefaultHTTPSPort
+}
+
+// siteDomainPorts 站点域名条目占用的监听端口:httpPort 恒占用(主体或跳转块),
+// httpsPort 仅 auto/manual 模式占用(auto 未签发时先预留,签发后直接生效,避免届时冲突);
+// 纯地址条目站点无域名块,hasDomain=false 且端口不占用。
+func (s *WebsiteService) siteDomainPorts(site *model.Site) (httpPort, httpsPort int, hasDomain bool) {
+	for _, d := range site.Domains {
+		if !isSiteAddrEntry(d) {
+			hasDomain = true
+			break
+		}
+	}
+	if !hasDomain {
+		return 0, 0, false
+	}
+	httpPort = s.effectiveHTTPPort(site)
+	if site.HTTPSMode != model.SiteHTTPSModeHTTP {
+		httpsPort = s.effectiveHTTPSPort(site)
+	}
+	return httpPort, httpsPort, true
+}
+
+// validateSitePorts 自定义监听端口校验:0(全局默认)或 1-65535;不得与面板端口冲突;
+// auto/manual 时 HTTP 与 HTTPS 生效端口不得相同(同 server_name 双块冲突);
+// 域名块端口不得与全局默认 server 的异协议端口重合(明文/SSL 同 socket 无法共存)。
+func (s *WebsiteService) validateSitePorts(site *model.Site) error {
+	if site.ListenPort < 0 || site.ListenPort > 65535 {
+		return Errf(400, "监听端口 listenPort 须为 0(默认 %d)或 1-65535", s.effectiveHTTPPort(&model.Site{}))
+	}
+	if site.HttpsPort < 0 || site.HttpsPort > 65535 {
+		return Errf(400, "HTTPS 端口 httpsPort 须为 0(默认 %d)或 1-65535", s.effectiveHTTPSPort(&model.Site{}))
+	}
+	if s.Cfg != nil {
+		if panelPort, err := strconv.Atoi(s.Cfg.Port); err == nil && panelPort > 0 &&
+			(site.ListenPort == panelPort || site.HttpsPort == panelPort) {
+			return Errf(400, "端口 %d 与面板端口冲突", panelPort)
+		}
+	}
+	if site.HTTPSMode == model.SiteHTTPSModeAuto || site.HTTPSMode == model.SiteHTTPSModeManual {
+		if s.effectiveHTTPPort(site) == s.effectiveHTTPSPort(site) {
+			return Errf(400, "监听端口与 HTTPS 端口不能相同: %d", s.effectiveHTTPPort(site))
+		}
+	}
+	if httpPort, httpsPort, hasDomain := s.siteDomainPorts(site); hasDomain {
+		globalHTTP := s.effectiveHTTPPort(&model.Site{})
+		globalHTTPS := s.effectiveHTTPSPort(&model.Site{})
+		if httpPort == globalHTTPS && httpPort != globalHTTP {
+			return Errf(400, "监听端口 %d 与全局 HTTPS 端口冲突", httpPort)
+		}
+		if httpsPort > 0 && httpsPort == globalHTTP && httpsPort != globalHTTPS {
+			return Errf(400, "HTTPS 端口 %d 与全局 HTTP 端口冲突", httpsPort)
+		}
+	}
+	return nil
+}
+
 // validateDomains 域名校验(非空、格式、去重、跨站点占用);excludeID 为更新时排除自身的站点 id。
+// 占用按 (域名, 生效端口) 判定:同域名不同端口、同端口不同域名均允许(server_name 区分);
+// 地址条目自带端口,同条目跨站重复即冲突。明文与 SSL 监听同端口无法共存,跨站亦拒绝。
 func (s *WebsiteService) validateDomains(site *model.Site, excludeID uint) error {
 	if len(site.Domains) == 0 {
 		return Errf(400, "必须指定域名")
@@ -1792,6 +1895,7 @@ func (s *WebsiteService) validateDomains(site *model.Site, excludeID uint) error
 		}
 		seen[d] = true
 	}
+	myHTTP, myHTTPS, myHasDomain := s.siteDomainPorts(site)
 	var others []model.Site
 	if err := s.DB.Find(&others).Error; err != nil {
 		return Errf(500, "查询站点失败: %v", err)
@@ -1800,8 +1904,24 @@ func (s *WebsiteService) validateDomains(site *model.Site, excludeID uint) error
 		if others[i].ID == excludeID {
 			continue
 		}
+		otherHTTP, otherHTTPS, otherHasDomain := s.siteDomainPorts(&others[i])
+		if myHasDomain && otherHasDomain {
+			if myHTTPS > 0 && myHTTPS == otherHTTP {
+				return Errf(400, "HTTPS 端口 %d 已被站点 %d 的 HTTP 监听占用", myHTTPS, others[i].ID)
+			}
+			if otherHTTPS > 0 && otherHTTPS == myHTTP {
+				return Errf(400, "监听端口 %d 已被站点 %d 的 HTTPS 监听占用", myHTTP, others[i].ID)
+			}
+		}
 		for _, d := range others[i].Domains {
-			if seen[d] {
+			if !seen[d] {
+				continue
+			}
+			if isSiteAddrEntry(d) {
+				return Errf(400, "域名已被站点 %d 使用: %s", others[i].ID, d)
+			}
+			if (myHTTP > 0 && (myHTTP == otherHTTP || myHTTP == otherHTTPS)) ||
+				(myHTTPS > 0 && (myHTTPS == otherHTTP || myHTTPS == otherHTTPS)) {
 				return Errf(400, "域名已被站点 %d 使用: %s", others[i].ID, d)
 			}
 		}
@@ -1906,9 +2026,16 @@ func (s *WebsiteService) validateConfigPanelRules(site *model.Site) error {
 	if len(site.Redirects) > 20 {
 		return Errf(400, "重定向规则最多 20 条")
 	}
+	seenRedirectFrom := map[string]bool{}
 	for _, r := range site.Redirects {
-		if err := s.validateRedirectRule(r); err != nil {
+		if err := s.validateRedirectRule(site, r); err != nil {
 			return err
+		}
+		if r.Enabled && r.Type == siteRedirectHost {
+			if seenRedirectFrom[r.From] {
+				return Errf(400, "重定向来源重复: %s", r.From)
+			}
+			seenRedirectFrom[r.From] = true
 		}
 	}
 	// 路径反代规则 ≤20 条
@@ -1973,9 +2100,10 @@ func (s *WebsiteService) validateConfigPanelRules(site *model.Site) error {
 // validateRedirectRule 单条重定向规则校验(设计第六节):
 //   - code ∈ {301,302,307,308};type ∈ {host,path}
 //   - path 型:from 以 / 开头、长度>1、无空白与 {};to 非空
-//   - host 型:from 过 validSiteEntry(合法域名/地址条目)且不得与任何站点域名重复
-//     (地址条目重复由 nginx -t 兜底);to 非空、http(s):// 开头、无 {}
-func (s *WebsiteService) validateRedirectRule(r model.SiteRedirect) error {
+//   - host 型:from 过 validSiteEntry(合法域名/地址条目);域名型监听所属站点生效
+//     HTTP 端口,不得与同端口的站点域名/其他站点重定向来源重复(不同端口允许);
+//     地址型自带端口,同条目与站点域名重复即拒绝。to 非空、http(s):// 开头、无 {}
+func (s *WebsiteService) validateRedirectRule(site *model.Site, r model.SiteRedirect) error {
 	switch r.Code {
 	case 301, 302, 307, 308:
 	default:
@@ -1993,14 +2121,38 @@ func (s *WebsiteService) validateRedirectRule(r model.SiteRedirect) error {
 		if !validSiteEntry(r.From) {
 			return Errf(400, "重定向来源不合法: %s", r.From)
 		}
+		for _, d := range site.Domains {
+			if d == r.From {
+				return Errf(400, "重定向来源与站点域名重复: %s", r.From)
+			}
+		}
 		var others []model.Site
 		if err := s.DB.Find(&others).Error; err != nil {
 			return Errf(500, "查询站点失败: %v", err)
 		}
+		myHTTP := s.effectiveHTTPPort(site)
 		for i := range others {
+			if others[i].ID == site.ID {
+				continue
+			}
+			otherHTTP, otherHTTPS, _ := s.siteDomainPorts(&others[i])
 			for _, d := range others[i].Domains {
-				if d == r.From {
+				if d != r.From {
+					continue
+				}
+				if isSiteAddrEntry(d) || myHTTP == otherHTTP || myHTTP == otherHTTPS {
 					return Errf(400, "重定向来源与站点域名重复: %s", r.From)
+				}
+			}
+			if !isSiteAddrEntry(r.From) && r.Enabled {
+				if otherHTTPS > 0 && otherHTTPS == myHTTP {
+					return Errf(400, "监听端口 %d 已被站点 %d 的 HTTPS 监听占用", myHTTP, others[i].ID)
+				}
+				for _, or := range others[i].Redirects {
+					if or.Enabled && or.Type == siteRedirectHost && or.From == r.From &&
+						s.effectiveHTTPPort(&others[i]) == myHTTP {
+						return Errf(400, "重定向来源与站点 %d 的重定向重复: %s", others[i].ID, r.From)
+					}
 				}
 			}
 		}

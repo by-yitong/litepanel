@@ -456,6 +456,9 @@ export interface PhpIniSaveResult {
 /** php-fpm 日志类型(main = error_log,slow = 慢日志) */
 export type PhpFpmLogType = 'main' | 'slow'
 
+/** 站点日志类型(access = 访问日志,error = Nginx 错误日志;GET /sites/:id/logs?kind=) */
+export type SiteLogKind = 'access' | 'error'
+
 /** GET / PUT /runtimes/:id/php/fpm-config */
 export interface PhpFpmConfigData {
   path: string
@@ -486,7 +489,7 @@ export type TaskType =
   /** v0.11:项目环境初始化(venv 创建/依赖安装/启动) */
   | 'project_init'
 
-export type TaskStatus = 'pending' | 'running' | 'success' | 'failed' | 'canceled'
+export type TaskStatus = 'pending' | 'queued' | 'running' | 'success' | 'failed' | 'canceled'
 
 export interface Task {
   id: number
@@ -722,6 +725,10 @@ export interface Site {
   /** 根目录的文件管理器用户视角路径(空 = 无可跳转目录,如代理站) */
   rootView: string
   httpsMode: SiteHttpsMode
+  /** 站点 HTTP 监听端口(0 = 全局端口,默认 80) */
+  listenPort: number
+  /** 站点 HTTPS 监听端口(0 = 全局端口,默认 443) */
+  httpsPort: number
   certPath: string
   keyPath: string
   remark: string
@@ -792,6 +799,10 @@ export interface CreateSitePayload {
   /** 仅 type=php:PHP 版本(minor,如 "8.2";由所选 php 运行环境 version 前两段得出) */
   phpVersion?: string
   httpsMode: SiteHttpsMode
+  /** 站点 HTTP 监听端口(缺省/0 = 全局端口,默认 80;非 0 须 1-65535) */
+  listenPort?: number
+  /** 站点 HTTPS 监听端口(缺省/0 = 全局端口,默认 443;非 0 须 1-65535) */
+  httpsPort?: number
   certPath?: string
   keyPath?: string
   remark?: string
@@ -805,6 +816,10 @@ export interface UpdateSitePayload {
   upstream?: string
   root?: string
   httpsMode?: SiteHttpsMode
+  /** 站点 HTTP 监听端口(缺省 = 不修改;0 = 恢复全局端口) */
+  listenPort?: number
+  /** 站点 HTTPS 监听端口(缺省 = 不修改;0 = 恢复全局端口) */
+  httpsPort?: number
   certPath?: string
   keyPath?: string
   remark?: string
@@ -1016,4 +1031,57 @@ export interface DockerInfoData {
   containersStopped: number
   imagesCount: number
   mirrors: string[]
+}
+
+// ---------- API Token 与写审批(AI 操作) ----------
+
+/** API Token 权限范围:read 只读(GET/HEAD,apply dryRun 除外),write 可写 */
+export type ApiTokenScope = 'read' | 'write'
+
+/** GET /api-tokens 列表项(本人 token;明文不下发,仅 prefix 供辨认) */
+export interface ApiTokenInfo {
+  id: number
+  name: string
+  /** 明文前 8 位,如 lp_ab12cd */
+  prefix: string
+  scope: ApiTokenScope
+  /** 写请求需人工审批后才执行(仅 scope=write 有意义) */
+  requireApproval: boolean
+  /** 最后使用时间(ISO);从未使用为 null */
+  lastUsedAt: string | null
+  /** 过期时间(ISO);null = 永不过期 */
+  expiresAt: string | null
+  createdAt: string
+}
+
+/** POST /api-tokens 请求体(expiresInDays 省略 = 永不过期,1~3650) */
+export interface CreateApiTokenPayload {
+  name: string
+  scope: ApiTokenScope
+  requireApproval: boolean
+  expiresInDays?: number
+}
+
+/** POST /api-tokens 响应:token 记录 + 明文(仅此一次,关窗后无法再查看) */
+export interface CreatedApiToken extends ApiTokenInfo {
+  token: string
+}
+
+/** 写审批状态:pending 待批 / approved 已批准执行中 / rejected 已拒绝 / executed 已执行 */
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'executed'
+
+/** 写请求来源:api 直连 / cli 命令行 / mcp AI 客户端 */
+export type ApprovalSource = 'api' | 'cli' | 'mcp'
+
+/** GET /approvals 列表项(本人 token 发起的写审批) */
+export interface PendingApprovalInfo {
+  id: number
+  tokenName: string
+  method: string
+  path: string
+  source: ApprovalSource
+  status: ApprovalStatus
+  createdAt: string
+  /** 批准重放后的 HTTP 状态码;0 = 未执行 */
+  resultStatus: number
 }

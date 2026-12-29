@@ -64,7 +64,7 @@ export function NginxInstallDialog({ open, mode, taskId, replay, onInstalled, on
     staleTime: 0,
     refetchInterval: (query) => {
       const status = query.state.data?.status
-      return status === 'pending' || status === 'running' ? 3000 : false
+      return status === 'pending' || status === 'queued' || status === 'running' ? 3000 : false
     },
   })
 

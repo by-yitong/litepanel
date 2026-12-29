@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,16 +140,29 @@ func (s *RuntimeService) phpBuildPMExec(ctx context.Context, taskID uint, log *T
 	if name == "apt-get" || name == "apt" {
 		env = append(env, "DEBIAN_FRONTEND=noninteractive")
 	}
+	args = withPkgLockWait(name, args)
 	if syscall.Geteuid() != 0 {
 		args = append([]string{"-n", name}, args...)
 		name = "sudo"
 	}
-	return s.Tasks.Exec(ctx, taskID, log, "", env, name, args...)
+	tail := newTailBuffer(32 << 10)
+	var out io.Writer = tail
+	if log != nil {
+		out = io.MultiWriter(log, tail)
+	}
+	err := s.Tasks.Exec(ctx, taskID, out, "", env, name, args...)
+	return pkgLockReadableError(err, tail.String())
 }
 
 // installPHPSourceToolchain 编译前置:LookPath 检测 gcc/make/pkg-config/autoconf,
 // 缺失则装工具链清单;dev 库不做逐包探测,直接幂等安装(包管理器 -y/-n 重复执行无害)。
 func (s *RuntimeService) installPHPSourceToolchain(ctx context.Context, taskID uint, log *TaskLogger, pkgKey, pkgBin string) error {
+	// 全局包管理器队列:仅工具链/依赖安装段持锁,后续编译不占用队列
+	release, err := s.Tasks.AcquirePkg(ctx, taskID, log)
+	if err != nil {
+		return err
+	}
+	defer release()
 	var missing []string
 	for _, tool := range []string{"gcc", "make", "pkg-config", "autoconf"} {
 		if _, err := exec.LookPath(tool); err != nil {

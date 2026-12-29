@@ -93,7 +93,14 @@ func (s *Server) uploadSiteCert(c *gin.Context) {
 	ok(c, result)
 }
 
+// websiteLogs Nginx 全局错误日志(admin-only 路由):读主配置 error_log
+// (<DataDir>/nginx/nginx.log)。kind 缺省/为 error 时读该文件,其他值 → 400
+// (全局 access_log 为 off,无全局访问日志可读)。tail/follow 语义同其他日志接口。
 func (s *Server) websiteLogs(c *gin.Context) {
+	if kind := c.Query("kind"); kind != "" && kind != "error" {
+		fail(c, http.StatusBadRequest, "kind 不合法:仅支持 error")
+		return
+	}
 	path := s.Panel.Websites.LogPath()
 	tail := queryTail(c)
 	if queryFollow(c) {
@@ -219,6 +226,12 @@ func (s *Server) createSite(c *gin.Context) {
 	}
 	if req.Enabled != nil {
 		site.Enabled = *req.Enabled
+	}
+	if req.ListenPort != nil {
+		site.ListenPort = *req.ListenPort
+	}
+	if req.HttpsPort != nil {
+		site.HttpsPort = *req.HttpsPort
 	}
 	// v0.10.1 binary 类型编排,v0.11 推广到项目类型 {node, go, python, java, binary}:
 	// 先建本地进程应用(名=站点主域名,autoStart),成功后回填 UpstreamAppID 与 Upstream
@@ -514,6 +527,8 @@ func (s *Server) updateSite(c *gin.Context) {
 		Upstream:      req.Upstream,
 		Root:          req.Root,
 		HTTPSMode:     req.HTTPSMode,
+		ListenPort:    req.ListenPort,
+		HttpsPort:     req.HttpsPort,
 		CertPath:      req.CertPath,
 		KeyPath:       req.KeyPath,
 		Enabled:       req.Enabled,
@@ -641,11 +656,19 @@ func (s *Server) siteDNSCheck(c *gin.Context) {
 	ok(c, result)
 }
 
-// siteLogs 站点访问日志(权限=站点可见者:归属人/admin/含 view 的被共享者,不可见 → 404)。
-// 文件可能不存在(旧站点/无流量):预创建目录与空文件,保证读取不报错。
+// siteLogs 站点日志(权限=站点可见者:归属人/admin/含 view 的被共享者,不可见 → 404)。
+// kind=access(缺省)读访问日志 <DataDir>/logs/sites/site-<id>.log,
+// kind=error 读 Nginx 错误日志同目录 site-<id>-error.log,其他值 → 400。
+// 路径只由数值 id 与 kind 白名单派生,不接受客户端路径,无穿越面。
+// 文件可能不存在(旧站点/无流量/无错误):预创建目录与空文件,保证读取不报错(空日志返回空文本)。
 func (s *Server) siteLogs(c *gin.Context) {
 	id, valid := paramID(c)
 	if !valid {
+		return
+	}
+	kind := c.Query("kind")
+	if kind != "" && kind != "access" && kind != "error" {
+		fail(c, http.StatusBadRequest, "kind 不合法:仅支持 access/error")
 		return
 	}
 	if _, err := s.Panel.Websites.GetSite(viewerFrom(c), id); err != nil {
@@ -653,6 +676,9 @@ func (s *Server) siteLogs(c *gin.Context) {
 		return
 	}
 	path := s.Panel.Websites.SiteLogPath(id)
+	if kind == "error" {
+		path = s.Panel.Websites.SiteErrorLogPath(id)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
 		if f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND, 0o644); err == nil {
 			f.Close()

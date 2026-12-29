@@ -32,6 +32,7 @@ export function runtimeStatusMeta(status: RuntimeStatus): StatusMeta {
 
 const taskStatusMap: Record<TaskStatus, StatusMeta> = {
   pending: { label: '等待中', tone: 'slate' },
+  queued: { label: '排队中', tone: 'slate' },
   running: { label: '运行中', tone: 'blue' },
   success: { label: '已完成', tone: 'blue' },
   failed: { label: '失败', tone: 'red' },

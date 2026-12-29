@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	"gorm.io/gorm"
 
@@ -43,6 +44,8 @@ type RuntimeService struct {
 	Client *http.Client
 	// PHPFPM 由 Panel 装配注入,php.ini 写入后按需重启 fpm;测试可留空。
 	PHPFPM *PHPFPMService
+
+	createMu sync.Mutex // Create/Reinstall 防重:查存在+建记录+建任务原子化
 }
 
 func newRuntimeService(db *gorm.DB, cfg *config.Config, tm *TaskManager) *RuntimeService {
@@ -102,6 +105,8 @@ func (s *RuntimeService) RemoteVersions(ctx context.Context, name, flavor string
 // flavor:空/"static" → 预编译分发安装(现行为);php+"source" → 源码编译安装
 // (版本须在源码编译版本表内,且要求包管理器与 root/免密 sudo);其他环境+source → 400。
 func (s *RuntimeService) Create(viewer *Viewer, name, version, flavor string) (*model.Runtime, *model.Task, error) {
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	if !runtimeNames[name] {
 		return nil, nil, Errf(400, "不支持的运行环境: %s", name)
 	}
@@ -131,9 +136,14 @@ func (s *RuntimeService) Create(viewer *Viewer, name, version, flavor string) (*
 			return nil, nil, Errf(400, "源码编译安装需要 root 权限或免密 sudo")
 		}
 	}
-	var count int64
-	s.DB.Model(&model.Runtime{}).Where("name = ? AND version = ?", name, version).Count(&count)
-	if count > 0 {
+	var existing model.Runtime
+	if err := s.DB.Where("name = ? AND version = ?", name, version).First(&existing).Error; err == nil {
+		// 重复点击安装:同版本正在安装时返回已有任务,不重复入队
+		if existing.Status == model.RuntimeStatusInstalling {
+			if task, terr := s.Tasks.FindActiveTask(model.TaskTypeRuntimeInstall, "runtime", &existing.ID, ""); terr == nil && task != nil {
+				return &existing, task, nil
+			}
+		}
 		return nil, nil, Errf(400, "运行环境已存在: %s %s", name, version)
 	}
 
@@ -199,9 +209,15 @@ func (s *RuntimeService) RecoverInterruptedInstalls() {
 // Reinstall 一键重装:error 状态的安装失败记录按原 name/version/flavor 重跑安装任务。
 // source flavor 复用 Create 的同步前置检查(包管理器 + 特权),不满足直接 400。
 func (s *RuntimeService) Reinstall(viewer *Viewer, id uint) (*model.Runtime, *model.Task, error) {
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	rt, err := s.Get(id)
 	if err != nil {
 		return nil, nil, err
+	}
+	// 重复点击重装:已有进行中的安装任务时返回已有任务
+	if task, terr := s.Tasks.FindActiveTask(model.TaskTypeRuntimeInstall, "runtime", &rt.ID, ""); terr == nil && task != nil {
+		return rt, task, nil
 	}
 	if rt.Status != model.RuntimeStatusError {
 		return nil, nil, Errf(400, "仅安装失败的运行环境可重新安装(当前状态: %s)", rt.Status)

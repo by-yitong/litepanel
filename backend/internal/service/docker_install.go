@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -15,9 +16,13 @@ func (s *DockerExtraService) Install(viewer *Viewer) (*model.Task, error) {
 	if s.Docker.Info().Installed {
 		return nil, Errf(400, "Docker 已安装")
 	}
-	task, err := s.Tasks.CreateFor(viewer, model.TaskTypeComponentInstall, "安装 Docker", "component", nil)
+	// 防重:重复点击返回已有安装任务,不重复入队
+	task, existed, err := s.Tasks.CreateForDedup(viewer, model.TaskTypeComponentInstall, "安装 Docker", "component", nil)
 	if err != nil {
 		return nil, err
+	}
+	if existed {
+		return task, nil
 	}
 	s.Tasks.Run(task, func(ctx context.Context, log *TaskLogger) error {
 		return s.installDocker(ctx, log, task.ID)
@@ -63,19 +68,19 @@ if command -v docker >/dev/null 2>&1; then
   echo "已检测到 docker CLI,跳过安装,直接启动服务"
 else
   echo "路线:官方 Docker 仓库 (%s)"
-  apt-get update && apt-get install -y ca-certificates curl gnupg
+  apt-get -o DPkg::Lock::Timeout=600 update && apt-get -o DPkg::Lock::Timeout=600 install -y ca-certificates curl gnupg
   install -m 0755 -d /etc/apt/keyrings
   if curl -fsSL https://download.docker.com/linux/%s/gpg -o /etc/apt/keyrings/docker.asc \
      && chmod a+r /etc/apt/keyrings/docker.asc \
      && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable" > /etc/apt/sources.list.d/docker.list \
-     && apt-get update \
-     && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+     && apt-get -o DPkg::Lock::Timeout=600 update \
+     && apt-get -o DPkg::Lock::Timeout=600 install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
     echo "官方仓库安装成功"
   else
     echo "官方仓库不可达或安装失败,回退发行版包 docker.io"
     rm -f /etc/apt/sources.list.d/docker.list
-    apt-get update || true
-    apt-get install -y docker.io docker-compose-v2 || apt-get install -y docker.io docker-compose
+    apt-get -o DPkg::Lock::Timeout=600 update || true
+    apt-get -o DPkg::Lock::Timeout=600 install -y docker.io docker-compose-v2 || apt-get -o DPkg::Lock::Timeout=600 install -y docker.io docker-compose
   fi
 fi
 `, distro, distro, distro, codename), nil
@@ -112,7 +117,7 @@ if command -v docker >/dev/null 2>&1; then
   echo "已检测到 docker CLI,跳过安装,直接启动服务"
 else
   echo "路线:Alpine 发行版包"
-  apk add --no-cache docker docker-cli-compose || apk add --no-cache docker docker-compose
+  apk --wait 600 add --no-cache docker docker-cli-compose || apk --wait 600 add --no-cache docker docker-compose
 fi
 `, nil
 	default:
@@ -127,8 +132,16 @@ func (s *DockerExtraService) installDocker(ctx context.Context, log *TaskLogger,
 	}
 	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND=noninteractive"}
 	log.Logf("开始安装 Docker Engine + Compose 插件…")
-	if err := s.Tasks.Exec(ctx, taskID, log, "", env, "sh", "-c", script); err != nil {
-		return fmt.Errorf("安装 Docker 失败: %w(详见上方包管理器输出)", err)
+	// 全局包管理器队列:仅包安装脚本段持锁,启动服务/等待 daemon 不占用队列
+	release, err := s.Tasks.AcquirePkg(ctx, taskID, log)
+	if err != nil {
+		return err
+	}
+	tail := newTailBuffer(32 << 10)
+	execErr := s.Tasks.Exec(ctx, taskID, io.MultiWriter(log, tail), "", env, "sh", "-c", script)
+	release()
+	if execErr != nil {
+		return pkgLockReadableError(fmt.Errorf("安装 Docker 失败: %w(详见上方包管理器输出)", execErr), tail.String())
 	}
 	// 启动服务:systemd 优先,Alpine OpenRC 兜底;失败不直接判死,下面以 daemon 可达为准
 	if lookPathOK("systemctl") {

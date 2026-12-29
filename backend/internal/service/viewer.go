@@ -21,6 +21,13 @@ type Viewer struct {
 	Role      string
 	IsAdmin   bool
 	SessionID string // v0.13 当前设备会话 id(吊销当前会话/会话列表 current 标记用)
+
+	// API Token 认证扩展(JWT 登录时 Source=web,其余为空):
+	Source          string // web|api|cli|mcp(见 model.Source*)
+	TokenID         uint   // API Token 记录 id(web 为 0)
+	TokenName       string // API Token 名称快照(审计用)
+	TokenScope      string // read|write(web 为空,不受只读门控)
+	RequireApproval bool   // token 写请求需人工审批
 }
 
 // Scope 归属过滤查询帮助:admin 原样返回,普通用户附加 user_id = viewer.ID。

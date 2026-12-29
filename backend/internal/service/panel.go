@@ -30,6 +30,7 @@ type Panel struct {
 	PHPFPM      *PHPFPMService
 	Users       *UserService
 	Audit       *AuditService
+	ApiTokens   *ApiTokenService // API Token 签发/认证 + 写审批(PendingApproval)
 	Shares      *ShareService
 	Files       *FilesService
 	Crons       *CronService
@@ -96,6 +97,7 @@ func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	p.Users = newUserService(db, sessions)
 	p.Users.homeBase = cfg.HomeBase
 	p.Audit = newAuditService(db)
+	p.ApiTokens = newApiTokenService(db)
 
 	// v0.2 六大功能模块接线(cron 构造即启动调度,无需 Shutdown)
 	p.Files = NewFilesService()

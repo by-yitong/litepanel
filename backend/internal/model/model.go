@@ -36,6 +36,7 @@ const (
 // 任务状态
 const (
 	TaskStatusPending  = "pending"
+	TaskStatusQueued   = "queued" // 等待包管理器队列(软件安装串行排队)
 	TaskStatusRunning  = "running"
 	TaskStatusSuccess  = "success"
 	TaskStatusFailed   = "failed"
@@ -446,6 +447,8 @@ type Site struct {
 	Root          string          `json:"root"`
 	RootView      string          `json:"rootView" gorm:"-"`        // 根目录的文件管理器用户视角路径(空=无可跳转目录,如代理站)
 	HTTPSMode     string          `json:"httpsMode" gorm:"size:16"` // auto | http | manual
+	ListenPort    int             `json:"listenPort"`               // 站点 HTTP 监听端口(0=全局 HTTP 端口,默认 80;非 0 为 1-65535,CDN 回源非标准端口用)
+	HttpsPort     int             `json:"httpsPort"`                // 站点 HTTPS 监听端口(0=全局 HTTPS 端口,默认 443;非 0 为 1-65535)
 	CertPath      string          `json:"certPath"`
 	KeyPath       string          `json:"keyPath"`
 	Enabled       bool            `json:"enabled"`
@@ -570,7 +573,65 @@ type AuditLog struct {
 	TargetID   *uint     `json:"targetId"`
 	TargetName string    `json:"targetName" gorm:"size:255"`
 	Detail     string    `json:"detail" gorm:"size:255"`
+	Source     string    `json:"source" gorm:"size:16;index"` // web|api|cli|mcp(存量行为空,视为 web)
+	TokenName  string    `json:"tokenName" gorm:"size:64"`    // API Token 名称快照(web 来源为空)
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// API Token 权限范围与请求来源。
+const (
+	TokenScopeRead  = "read"  // 只读:非 GET/HEAD 请求一律 403(POST /apply dryRun 除外)
+	TokenScopeWrite = "write" // 可写:受 RequireApproval 写审批约束
+
+	SourceWeb = "web" // JWT 网页/App 登录态
+	SourceAPI = "api" // API Token(默认来源)
+	SourceCLI = "cli" // API Token + X-LitePanel-Source: cli
+	SourceMCP = "mcp" // API Token + X-LitePanel-Source: mcp
+)
+
+// ApiToken API 访问令牌:明文格式 lp_<48 位 hex>,库里只存 sha256 哈希,
+// 明文仅在创建响应中显示一次;Prefix 为明文前 8 位,供列表辨认。
+type ApiToken struct {
+	ID              uint       `json:"id" gorm:"primaryKey"`
+	UserID          uint       `json:"userId" gorm:"index"`
+	Name            string     `json:"name" gorm:"size:64"`
+	TokenHash       string     `json:"-" gorm:"size:64;uniqueIndex"` // sha256(明文) hex,不下发
+	Prefix          string     `json:"prefix" gorm:"size:16"`        // 明文前 8 位,如 lp_ab12
+	Scope           string     `json:"scope" gorm:"size:8"`          // read|write
+	RequireApproval bool       `json:"requireApproval"`              // 写请求需人工审批后重放
+	LastUsedAt      *time.Time `json:"lastUsedAt"`
+	ExpiresAt       *time.Time `json:"expiresAt"` // nil=永不过期
+	CreatedAt       time.Time  `json:"createdAt"`
+}
+
+// 写审批状态。
+const (
+	ApprovalStatusPending  = "pending"  // 待人工决定
+	ApprovalStatusApproved = "approved" // 已批准、重放执行中(中间态)
+	ApprovalStatusRejected = "rejected" // 已拒绝,不执行
+	ApprovalStatusExecuted = "executed" // 已批准并重放完成(结果见 ResultStatus/ResultBody)
+)
+
+// PendingApproval 写审批记录:RequireApproval 的 token 发起写请求时不直接执行,
+// 原请求(method/path/query/body)落库待批;批准后由服务内部重放并记录结果。
+// TokenID/ContentType 为重放所需的内部字段(校验 token 仍有效、还原请求头)。
+type PendingApproval struct {
+	ID           uint       `json:"id" gorm:"primaryKey"`
+	UserID       uint       `json:"userId" gorm:"index"`
+	TokenID      uint       `json:"tokenId" gorm:"index"`
+	TokenName    string     `json:"tokenName" gorm:"size:64"` // 快照
+	Method       string     `json:"method" gorm:"size:8"`
+	Path         string     `json:"path" gorm:"size:512"`
+	Query        string     `json:"query" gorm:"size:1024"`
+	Body         string     `json:"body"` // 原请求体(截断上限见 service)
+	ContentType  string     `json:"-" gorm:"size:128"`
+	Source       string     `json:"source" gorm:"size:16"` // api|cli|mcp
+	Status       string     `json:"status" gorm:"size:16;index"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	DecidedAt    *time.Time `json:"decidedAt"`
+	ExecutedAt   *time.Time `json:"executedAt"`
+	ResultStatus int        `json:"resultStatus"` // 重放响应 HTTP 状态码(0=未执行)
+	ResultBody   string     `json:"resultBody"`   // 重放响应体(截断)
 }
 
 // ShareGrant 资源共享授权(v0.7):站点/容器共享给指定用户或所有人。
@@ -648,5 +709,5 @@ type DbTrashItem struct {
 
 // AllModels 返回需要迁移的全部模型。
 func AllModels() []any {
-	return []any{&User{}, &App{}, &Runtime{}, &Task{}, &Setting{}, &Site{}, &CronJob{}, &DbServer{}, &DbDatabase{}, &DbSqlite{}, &AuditLog{}, &SysApp{}, &ShareGrant{}, &DockerRegistry{}, &AuthSession{}, &FileTrashItem{}, &DbTrashItem{}, &WafConfig{}, &WafEvent{}, &StoreApp{}, &StoreAppVersion{}, &StoreSource{}}
+	return []any{&User{}, &App{}, &Runtime{}, &Task{}, &Setting{}, &Site{}, &CronJob{}, &DbServer{}, &DbDatabase{}, &DbSqlite{}, &AuditLog{}, &SysApp{}, &ShareGrant{}, &DockerRegistry{}, &AuthSession{}, &FileTrashItem{}, &DbTrashItem{}, &WafConfig{}, &WafEvent{}, &StoreApp{}, &StoreAppVersion{}, &StoreSource{}, &ApiToken{}, &PendingApproval{}}
 }

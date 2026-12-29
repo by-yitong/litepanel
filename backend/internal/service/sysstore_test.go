@@ -99,7 +99,7 @@ func sysWaitTask(t *testing.T, tm *TaskManager, id uint) *model.Task {
 		if err != nil {
 			t.Fatalf("查询任务失败: %v", err)
 		}
-		if task.Status != model.TaskStatusPending && task.Status != model.TaskStatusRunning {
+		if task.Status != model.TaskStatusPending && task.Status != model.TaskStatusQueued && task.Status != model.TaskStatusRunning {
 			return task
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -294,9 +294,9 @@ func TestSysExecSudoPrefix(t *testing.T) {
 
 	want := []sysCallRecord{
 		{name: "dnf", args: []string{"install", "-y", "mysql-server"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"update"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "update"}},
 		{name: "sudo", args: []string{"-n", "dnf", "install", "-y", "mysql-server"}},
-		{name: "sudo", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-n", "apt-get", "install", "-y", "mysql-server"}},
+		{name: "sudo", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-n", "apt-get", "-o", aptLockTimeoutArg, "install", "-y", "mysql-server"}},
 		{name: "systemctl", args: []string{"is-active", "mysqld"}},
 	}
 	if calls := fake.snapshot(); !reflect.DeepEqual(calls, want) {
@@ -323,9 +323,9 @@ func TestSysInstallAptFlow(t *testing.T) {
 	}
 
 	want := []sysCallRecord{
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"update"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "-s", "mysql-server"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "mysql-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "update"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "-s", "mysql-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "mysql-server"}},
 		{name: "systemctl", args: []string{"enable", "--now", "mysql"}},
 		{name: "/bin/bash", args: []string{"-c", "mysql --protocol=socket -uroot -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY 'Passw0rdA1';\""}},
 		{name: "dpkg-query", args: []string{"-W", "-f=${Version}", "mysql-server"}},
@@ -355,7 +355,7 @@ func TestSysInstallAptFallback(t *testing.T) {
 		outputs: map[string]string{"dpkg-query -W": "1:10.11.8-1\n"},
 		failWhen: func(name string, args []string) bool {
 			// 仅主包 mysql-server 的模拟探测失败(Debian 源不收录场景)
-			return name == "apt-get" && len(args) >= 4 && args[0] == "install" && args[1] == "-y" && args[2] == "-s" && args[3] == "mysql-server"
+			return name == "apt-get" && len(args) >= 6 && args[2] == "install" && args[3] == "-y" && args[4] == "-s" && args[5] == "mysql-server"
 		},
 	}
 	svc := newTestSysStore(t, "apt-get", fake)
@@ -369,10 +369,10 @@ func TestSysInstallAptFallback(t *testing.T) {
 	}
 
 	want := []sysCallRecord{
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"update"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "-s", "mysql-server"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "-s", "mariadb-server"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "mariadb-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "update"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "-s", "mysql-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "-s", "mariadb-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "mariadb-server"}},
 		{name: "systemctl", args: []string{"enable", "--now", "mariadb"}},
 		{name: "/bin/bash", args: []string{"-c", "mariadb --protocol=socket -uroot -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY 'Passw0rdA1';\""}},
 		{name: "dpkg-query", args: []string{"-W", "-f=${Version}", "mariadb-server"}},
@@ -409,7 +409,7 @@ func TestSysInstallAptFallbackExhausted(t *testing.T) {
 	fake := &sysFakeExec{
 		failText: "Package mysql-server is not available, but is referred to by another package.\nE: Package 'mysql-server' has no installation candidate\n",
 		failWhen: func(name string, args []string) bool {
-			return name == "apt-get" && len(args) > 0 && args[0] == "install"
+			return name == "apt-get" && len(args) > 2 && args[2] == "install"
 		},
 	}
 	svc := newTestSysStore(t, "apt-get", fake)
@@ -423,10 +423,10 @@ func TestSysInstallAptFallbackExhausted(t *testing.T) {
 	}
 
 	want := []sysCallRecord{
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"update"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "-s", "mysql-server"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "-s", "mariadb-server"}},
-		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"install", "-y", "mysql-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "update"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "-s", "mysql-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "-s", "mariadb-server"}},
+		{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "install", "-y", "mysql-server"}},
 	}
 	if calls := fake.snapshot(); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("均不可装时应维持主包真实安装:\n got %+v\nwant %+v", calls, want)
@@ -673,7 +673,7 @@ func TestSysActualValues(t *testing.T) {
 		t.Fatalf("卸载任务应成功: %+v", finished)
 	}
 	want = append(want, sysCallRecord{name: "systemctl", args: []string{"disable", "--now", "mariadb"}})
-	want = append(want, sysCallRecord{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"remove", "-y", "mariadb-server"}})
+	want = append(want, sysCallRecord{name: "apt-get", env: []string{"DEBIAN_FRONTEND=noninteractive"}, args: []string{"-o", aptLockTimeoutArg, "remove", "-y", "mariadb-server"}})
 	if calls := fake.snapshot(); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("卸载命令序列不符:\n got %+v\nwant %+v", calls, want)
 	}

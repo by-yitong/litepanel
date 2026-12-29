@@ -30,12 +30,12 @@ export function TaskLogModal({ taskId, onClose }: TaskLogModalProps) {
     staleTime: 0,
     refetchInterval: (query) => {
       const status = query.state.data?.status
-      return status === 'pending' || status === 'running' ? 2000 : false
+      return status === 'pending' || status === 'queued' || status === 'running' ? 2000 : false
     },
   })
 
   const task = taskQuery.data
-  const active = task?.status === 'pending' || task?.status === 'running'
+  const active = task?.status === 'pending' || task?.status === 'queued' || task?.status === 'running'
 
   const logsQuery = useQuery({
     queryKey: ['tasks', 'logs', taskId],

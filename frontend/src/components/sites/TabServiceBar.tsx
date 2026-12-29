@@ -127,6 +127,8 @@ export interface TabServiceBarProps {
   onNginxInstall: () => void
   onNginxInstallLog: () => void
   onNginxDetail: () => void
+  /** 打开 Nginx 全局错误日志(admin-only;不传则不显示入口) */
+  onNginxLogs?: () => void
   onNginxRetry: () => void
   /** 全部运行环境(GET /runtimes);undefined 为未加载完 */
   runtimes: Runtime[] | undefined
@@ -148,6 +150,7 @@ export function TabServiceBar({
   onNginxInstall,
   onNginxInstallLog,
   onNginxDetail,
+  onNginxLogs,
   onNginxRetry,
   runtimes,
   runtimesPending,
@@ -324,7 +327,13 @@ export function TabServiceBar({
               <RotateCw className="size-3.5" />
               重启
             </Button>
-            <Button size="sm" variant="secondary" title="端口、WAF、运行日志与配置" onClick={onNginxDetail}>
+            {onNginxLogs ? (
+              <Button size="sm" variant="secondary" title="Nginx 全局错误日志" onClick={onNginxLogs}>
+                <ScrollText className="size-3.5" />
+                错误日志
+              </Button>
+            ) : null}
+            <Button size="sm" variant="secondary" title="端口、WAF、错误日志与配置" onClick={onNginxDetail}>
               <Settings2 className="size-3.5" />
               详情
             </Button>

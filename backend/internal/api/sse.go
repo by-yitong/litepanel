@@ -13,10 +13,16 @@ import (
 	"litepanel/internal/utils"
 )
 
-// queryTail 解析 tail 参数,默认 200。
+// maxLogTail 日志接口 tail 上限,防超大 tail 把整份日志读进内存/响应。
+const maxLogTail = 5000
+
+// queryTail 解析 tail 参数,默认 200,上限 maxLogTail。
 func queryTail(c *gin.Context) int {
 	if v := c.Query("tail"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			if n > maxLogTail {
+				return maxLogTail
+			}
 			return n
 		}
 	}

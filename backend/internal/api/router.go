@@ -1,6 +1,12 @@
 package api
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,9 +27,19 @@ func strconvParseUint(s string) (uint, error) {
 // ctxViewer 认证中间件注入的当前用户键。
 const ctxViewer = "viewer"
 
+// 请求头:来源声明与审批内部重放标记。
+const (
+	headerSource      = "X-LitePanel-Source"   // cli|mcp,其余按 api;JWT 恒为 web
+	headerApprovedID  = "X-LitePanel-Approved" // 内部重放:审批记录 id
+	headerInternalKey = "X-LitePanel-Internal" // 内部重放:进程内密钥(不落盘不出进程)
+)
+
 // Server API 服务:持有全部业务服务引用。
 type Server struct {
 	Panel *service.Panel
+
+	router      *gin.Engine // 审批批准后内部重放原请求用
+	internalKey string      // 进程启动时随机生成,仅存内存,防伪造重放标记
 }
 
 // NewRouter 构建 gin 路由(含静态托管与 SPA fallback)。
@@ -31,7 +47,9 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
-	s := &Server{Panel: panel}
+	keyRaw := make([]byte, 32)
+	_, _ = rand.Read(keyRaw)
+	s := &Server{Panel: panel, router: r, internalKey: hex.EncodeToString(keyRaw)}
 
 	v1 := r.Group("/api/v1")
 
@@ -98,6 +116,14 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	authed.DELETE("/sites/:id", s.deleteSite)
 	authed.POST("/settings/password", s.changePassword)
 	authed.GET("/logs", s.listLogs)
+	// API Token 与写审批(仅本人;admin 审批列表看全部);OpenAPI 描述(token 可读)
+	authed.GET("/api-tokens", s.listApiTokens)
+	authed.POST("/api-tokens", s.createApiToken)
+	authed.DELETE("/api-tokens/:id", s.deleteApiToken)
+	authed.GET("/approvals", s.listApprovals)
+	authed.POST("/approvals/:id/approve", s.approveApproval)
+	authed.POST("/approvals/:id/reject", s.rejectApproval)
+	authed.GET("/openapi.json", s.openAPI)
 	authed.GET("/docker/status", s.dockerStatus) // Docker 可用性(登录即可,普通用户据此提示联系管理员)
 	authed.GET("/containers", s.listContainers)
 	authed.POST("/containers/:id/operations", s.operateContainer)
@@ -114,6 +140,9 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	authed.GET("/avatars/:file", s.getAvatarFile)
 	// v0.16 系统摘要(登录即可,首页系统信息卡;契约见 docs/api/system-summary.md)
 	authed.GET("/system/summary", s.systemSummary)
+	// 声明式清单 apply + 一键 deploy(登录即可,仅作用于本人资源)
+	authed.POST("/apply", s.applyManifest)
+	authed.POST("/deploy", s.deployApp)
 
 	admin.GET("/system/info", s.systemInfo)
 	// v0.15 系统资源详情(CPU 分解/温度、逐磁盘、GPU;契约见 docs/api/system-resources.md)
@@ -241,11 +270,18 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	return r
 }
 
-// authRequired 认证中间件:Authorization: Bearer <jwt> 或 ?token=<jwt>(EventSource)。
-// v0.5:按 uid 查库校验用户存在且未禁用(禁用账号令牌立即失效),注入 viewer。
-// v0.13 会话化认证:token 须含有效未吊销会话(claims.sid)——旧令牌(无 sid,升级后一次性失效)、
-// 会话不存在或已吊销 → 401「登录已失效,请重新登录」;LastSeenAt 按 >60s 节流更新。
+// authRequired 认证中间件,三条并行路径:
+//  1. 审批内部重放:进程内密钥头 + X-LitePanel-Approved,校验审批已 approved 且
+//     method/path/query 匹配后以原 token 身份放行(跳过只读/审批门控)。
+//  2. API Token:Authorization: Bearer lp_...(或 ?token=lp_...),来源取
+//     X-LitePanel-Source(cli/mcp 合法,其余 api);只读 scope 写请求 403,
+//     requireApproval 写请求落 PendingApproval 返回 202 不执行。
+//  3. JWT:Authorization: Bearer <jwt> 或 ?token=<jwt>(EventSource),来源 web。
+//     v0.5:按 uid 查库校验用户存在且未禁用;v0.13:token 须含有效未吊销会话(sid)。
 func (s *Server) authRequired(c *gin.Context) {
+	if s.tryInternalReplay(c) {
+		return
+	}
 	token := ""
 	if header := c.GetHeader("Authorization"); strings.HasPrefix(header, "Bearer ") {
 		token = strings.TrimPrefix(header, "Bearer ")
@@ -256,6 +292,10 @@ func (s *Server) authRequired(c *gin.Context) {
 	if token == "" {
 		fail(c, http.StatusUnauthorized, "未认证")
 		c.Abort()
+		return
+	}
+	if strings.HasPrefix(token, service.TokenPrefix) {
+		s.authApiToken(c, token)
 		return
 	}
 	claims, err := s.Panel.Auth.Parse(token)
@@ -286,7 +326,178 @@ func (s *Server) authRequired(c *gin.Context) {
 		Role:      user.Role,
 		IsAdmin:   user.Role == model.RoleAdmin,
 		SessionID: claims.SID,
+		Source:    model.SourceWeb,
 	})
+}
+
+// sourceFromHeader API Token 请求来源:仅 cli/mcp 合法,其余一律 api。
+func sourceFromHeader(c *gin.Context) string {
+	switch c.GetHeader(headerSource) {
+	case model.SourceCLI:
+		return model.SourceCLI
+	case model.SourceMCP:
+		return model.SourceMCP
+	}
+	return model.SourceAPI
+}
+
+func isWriteMethod(method string) bool {
+	return method != http.MethodGet && method != http.MethodHead
+}
+
+// authApiToken API Token 认证 + 只读/写审批门控。
+func (s *Server) authApiToken(c *gin.Context, plain string) {
+	user, tok, err := s.Panel.ApiTokens.Authenticate(plain)
+	if err != nil {
+		respondErr(c, err)
+		c.Abort()
+		return
+	}
+	viewer := &service.Viewer{
+		ID:              user.ID,
+		Username:        user.Username,
+		Role:            user.Role,
+		IsAdmin:         user.Role == model.RoleAdmin,
+		Source:          sourceFromHeader(c),
+		TokenID:         tok.ID,
+		TokenName:       tok.Name,
+		TokenScope:      tok.Scope,
+		RequireApproval: tok.RequireApproval,
+	}
+	c.Set(ctxViewer, viewer)
+	if !isWriteMethod(c.Request.Method) {
+		return
+	}
+	// POST /apply 且 dryRun=true 是预演不落写:只读 token 可用,需审批 token 也不必排队。
+	if isApplyDryRun(c) {
+		return
+	}
+	if tok.Scope == model.TokenScopeRead {
+		failHint(c, http.StatusForbidden, "只读 API Token 不能执行写操作",
+			"改用 scope=write 的 API Token;只读 token 仅可 GET/HEAD,或 POST /api/v1/apply 且 dryRun=true 预演")
+		c.Abort()
+		return
+	}
+	if tok.RequireApproval && !approvalExemptPath(c.Request.URL.Path) {
+		s.queueApproval(c, viewer, tok)
+	}
+}
+
+// approvalExemptPath token/审批管理自身不进审批队列(否则无法自助管理与查看)。
+func approvalExemptPath(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/api-tokens") ||
+		strings.HasPrefix(path, "/api/v1/approvals")
+}
+
+// isApplyDryRun 判断 POST /api/v1/apply 且 body dryRun=true;读 body 后回填,不影响 handler。
+func isApplyDryRun(c *gin.Context) bool {
+	if c.Request.Method != http.MethodPost || c.Request.URL.Path != "/api/v1/apply" || c.Request.Body == nil {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, service.ApprovalBodyMax+1))
+	if err != nil {
+		return false
+	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
+	c.Request.ContentLength = int64(len(body))
+	var probe struct {
+		DryRun bool `json:"dryRun"`
+	}
+	return json.Unmarshal(body, &probe) == nil && probe.DryRun
+}
+
+// queueApproval 写请求落 PendingApproval 并返回 202,不执行原请求。
+func (s *Server) queueApproval(c *gin.Context, viewer *service.Viewer, tok *model.ApiToken) {
+	var body []byte
+	if c.Request.Body != nil {
+		var err error
+		body, err = io.ReadAll(io.LimitReader(c.Request.Body, service.ApprovalBodyMax+1))
+		if err != nil {
+			fail(c, http.StatusBadRequest, "读取请求体失败")
+			c.Abort()
+			return
+		}
+		if len(body) > service.ApprovalBodyMax {
+			failHint(c, http.StatusRequestEntityTooLarge, "请求体过大,无法进入审批队列",
+				"审批队列请求体上限 4MB;大文件类操作请改用网页端或不需审批的 write token")
+			c.Abort()
+			return
+		}
+	}
+	approval := &model.PendingApproval{
+		UserID:      viewer.ID,
+		TokenID:     tok.ID,
+		TokenName:   tok.Name,
+		Method:      c.Request.Method,
+		Path:        c.Request.URL.Path,
+		Query:       c.Request.URL.RawQuery,
+		Body:        string(body),
+		ContentType: c.GetHeader("Content-Type"),
+		Source:      viewer.Source,
+	}
+	if err := s.Panel.ApiTokens.CreateApproval(approval); err != nil {
+		respondErr(c, err)
+		c.Abort()
+		return
+	}
+	s.audit(c, "approval.request", "approval", &approval.ID, tok.Name,
+		approval.Method+" "+approval.Path)
+	accepted(c, gin.H{
+		"approvalId": approval.ID,
+		"status":     model.ApprovalStatusPending,
+		"message":    "写请求已提交审批,批准后自动执行;GET /api/v1/approvals 查看状态与执行结果",
+	})
+	c.Abort()
+}
+
+// tryInternalReplay 审批批准后的内部重放认证。仅当进程内密钥头匹配时才进入此路径
+// (密钥随机生成、仅存内存,外部请求无从伪造);校验审批状态与 method/path/query
+// 一致后注入原 token 的 viewer 并放行。返回 true 表示已处理(放行或拒绝)。
+func (s *Server) tryInternalReplay(c *gin.Context) bool {
+	key := c.GetHeader(headerInternalKey)
+	if key == "" || subtle.ConstantTimeCompare([]byte(key), []byte(s.internalKey)) != 1 {
+		return false
+	}
+	id, err := strconvParseUint(c.GetHeader(headerApprovedID))
+	if err != nil {
+		fail(c, http.StatusForbidden, "内部重放标记不合法")
+		c.Abort()
+		return true
+	}
+	approval, err := s.Panel.ApiTokens.GetApprovalByID(id)
+	if err != nil || approval.Status != model.ApprovalStatusApproved ||
+		approval.Method != c.Request.Method ||
+		approval.Path != c.Request.URL.Path ||
+		approval.Query != c.Request.URL.RawQuery {
+		fail(c, http.StatusForbidden, "内部重放校验失败")
+		c.Abort()
+		return true
+	}
+	tok, err := s.Panel.ApiTokens.TokenByID(approval.TokenID)
+	if err != nil || tok.UserID != approval.UserID {
+		fail(c, http.StatusForbidden, "内部重放校验失败")
+		c.Abort()
+		return true
+	}
+	var user model.User
+	if err := s.Panel.DB.First(&user, approval.UserID).Error; err != nil ||
+		user.Status == model.UserStatusDisabled {
+		fail(c, http.StatusForbidden, "内部重放校验失败")
+		c.Abort()
+		return true
+	}
+	c.Set(ctxViewer, &service.Viewer{
+		ID:              user.ID,
+		Username:        user.Username,
+		Role:            user.Role,
+		IsAdmin:         user.Role == model.RoleAdmin,
+		Source:          approval.Source,
+		TokenID:         tok.ID,
+		TokenName:       tok.Name,
+		TokenScope:      tok.Scope,
+		RequireApproval: tok.RequireApproval,
+	})
+	return true
 }
 
 // adminOnly 角色门控:非 admin → 403。

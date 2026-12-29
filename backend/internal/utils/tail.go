@@ -7,19 +7,62 @@ import (
 	"os"
 )
 
+// maxTailBytes TailLines 向前扫描的字节上限:超长行/超大 tail 时不全量读文件,
+// 达到上限后返回已扫到的尾部行(首行若被截断则丢弃)。
+const maxTailBytes = 16 << 20
+
 // TailLines 读取文件末尾 n 行(文件不存在返回空切片)。
+// 从文件尾部按块 seek 向前读,凑够 n 行即停,大文件不全量载入。
 func TailLines(path string, n int) ([]string, error) {
 	if n <= 0 {
 		n = 200
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []string{}, nil
 		}
 		return nil, err
 	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	size := info.Size()
+	if size == 0 {
+		return []string{}, nil
+	}
+
+	const block = 64 << 10
+	var chunks [][]byte // 自后向前收集,最后逆序拼接
+	newlines := 0
+	offset := size
+	for offset > 0 && newlines <= n && size-offset < maxTailBytes {
+		read := int64(block)
+		if read > offset {
+			read = offset
+		}
+		if remain := maxTailBytes - (size - offset); read > remain {
+			read = remain
+		}
+		offset -= read
+		buf := make([]byte, read)
+		if _, err := f.ReadAt(buf, offset); err != nil && err != io.EOF {
+			return nil, err
+		}
+		newlines += bytes.Count(buf, []byte("\n"))
+		chunks = append(chunks, buf)
+	}
+	var data []byte
+	for i := len(chunks) - 1; i >= 0; i-- {
+		data = append(data, chunks[i]...)
+	}
 	lines := splitLines(data)
+	if offset > 0 && len(lines) > 0 {
+		// 未读到文件头:首行可能是被截断的残行,丢弃
+		lines = lines[1:]
+	}
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}

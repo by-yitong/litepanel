@@ -59,7 +59,7 @@ function SidebarNavLink({
       className={({ isActive }) =>
         cn(
           'flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors',
-          collapsed ? 'justify-center px-0' : 'px-3',
+          collapsed ? 'w-full justify-center px-0' : 'px-3',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
           isActive
             ? 'bg-blue-600 text-white'
@@ -67,7 +67,7 @@ function SidebarNavLink({
         )
       }
     >
-      <Icon className="size-4 shrink-0" aria-hidden />
+      <Icon className={collapsed ? 'size-5 shrink-0' : 'size-4 shrink-0'} aria-hidden />
       {collapsed ? null : <span className="whitespace-nowrap">{label}</span>}
     </NavLink>
   )

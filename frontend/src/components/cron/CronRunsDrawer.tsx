@@ -103,7 +103,7 @@ export function CronRunsDrawer({ open, job, onClose }: CronRunsDrawerProps) {
     staleTime: 0,
     refetchInterval: (query) => {
       const items = query.state.data
-      return items?.some((t) => t.status === 'running' || t.status === 'pending') ? 3000 : false
+      return items?.some((t) => t.status === 'running' || t.status === 'queued' || t.status === 'pending') ? 3000 : false
     },
   })
 

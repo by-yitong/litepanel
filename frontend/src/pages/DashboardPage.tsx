@@ -1,7 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
   Boxes,
   Container,
   Cpu,
@@ -28,7 +26,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { api, qk } from '../api/client'
+import { api, apiRequest, qk } from '../api/client'
 import type { Overview } from '../api/types'
 import { Button } from '../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
@@ -41,47 +39,186 @@ import { useMe } from '../hooks/useMe'
 import { clockLabel, cn, formatBytes, formatUptime } from '../lib/format'
 import { useTheme } from '../components/ui/ThemeProvider'
 
-/** 图表主题色:SVG 属性不吃 CSS 变量,按主题取两套常量(与令牌同步) */
+/**
+ * 图表主题色:SVG 属性不吃 CSS 变量,按主题取两套常量(与令牌同步)。
+ * 双线方向区分:primary 蓝 / secondary 蓝灰(禁紫/琥珀/绿);loadMid 为负载中间线浅蓝。
+ */
 const CHART_COLORS = {
-  dark: { cpu: '#3b82f6', mem: '#22d3ee', grid: '#252b38', axis: '#7c8698' },
-  light: { cpu: '#2563eb', mem: '#0891b2', grid: '#e2e8f0', axis: '#94a3b8' },
+  dark: { cpu: '#3b82f6', mem: '#22d3ee', primary: '#3b82f6', secondary: '#94a3b8', loadMid: '#60a5fa', grid: '#252b38', axis: '#7c8698' },
+  light: { cpu: '#2563eb', mem: '#0891b2', primary: '#2563eb', secondary: '#64748b', loadMid: '#60a5fa', grid: '#e2e8f0', axis: '#94a3b8' },
 } as const
 
 const MAX_SAMPLES = 60
+/** 速率差分的最大采样间隔:超过视为断档(切后台/轮询暂停),该点速率留空而不是算出被摊薄的假速率 */
+const MAX_RATE_GAP_MS = 30_000
 
 interface Sample {
   label: string
   cpu: number
   mem: number
+  load1: number
+  load5: number
+  load15: number
+  /** 网络下行/上行速率(B/s);首次采样无基线、计数器回绕/重启归零、断档时为 null(图上断开) */
+  netRx: number | null
+  netTx: number | null
+  /** 磁盘读/写速率(B/s);口径同上,另:无新磁盘采样(接口失败/普通用户)时为 null */
+  diskRead: number | null
+  diskWrite: number | null
 }
 
-interface UsageTooltipProps {
+type SampleKey = Exclude<keyof Sample, 'label'>
+
+interface TrendSeries {
+  key: SampleKey
+  label: string
+  color: string
+  /** 是否填充渐变面积(默认 true;负载的 5/15 分钟线只画线不填充) */
+  fill?: boolean
+  dashed?: boolean
+}
+
+/** 速率格式化:B/KB/MB/GB 每秒自动换算(与 formatBytes 同口径,十进制) */
+function formatRate(bytesPerSec: number): string {
+  return `${formatBytes(bytesPerSec)}/s`
+}
+
+/**
+ * 累计字节计数器差分 → B/s。
+ * 首次采样(无基线由调用方处理)、间隔非正/断档、计数器变小(回绕或重启/网卡重置归零)
+ * 一律返回 null:该点断开,下一点以新计数为基线,避免负速率或尖峰假数据。
+ */
+function counterRate(prev: number, curr: number, dtMs: number): number | null {
+  if (dtMs <= 0 || dtMs > MAX_RATE_GAP_MS) return null
+  if (curr < prev) return null
+  return ((curr - prev) / dtMs) * 1000
+}
+
+interface TrendTooltipProps {
   active?: boolean
-  payload?: Array<{ dataKey?: string | number; value?: number | string; name?: string }>
+  payload?: Array<{ dataKey?: string | number; value?: number | string | null }>
   label?: string
-  colors?: { cpu: string; mem: string }
+  series?: TrendSeries[]
+  formatValue?: (value: number) => string
 }
 
-function UsageTooltip({ active, payload, label, colors }: UsageTooltipProps) {
-  if (!active || !payload?.length) return null
-  const dotColor = (key: string) => {
-    if (!colors) return undefined
-    return key === 'cpu' ? colors.cpu : colors.mem
-  }
+function TrendTooltip({ active, payload, label, series, formatValue }: TrendTooltipProps) {
+  if (!active || !payload?.length || !series || !formatValue) return null
+  const rows = payload.filter((entry) => entry.value != null)
+  if (!rows.length) return null
   return (
     <div className="rounded-lg bg-surface px-3 py-2 text-xs shadow-md">
       <p className="mb-1 text-slate-500">{label}</p>
-      {payload.map((entry) => (
-        <p key={String(entry.dataKey)} className="flex items-center gap-1.5 tabular-nums text-slate-700">
-          <span
-            aria-hidden
-            className="size-2 rounded-full"
-            style={{ backgroundColor: dotColor(String(entry.dataKey)) }}
-          />
-          {entry.name === 'cpu' ? 'CPU' : '内存'}:{Number(entry.value).toFixed(1)}%
-        </p>
-      ))}
+      {rows.map((entry) => {
+        const meta = series.find((s) => s.key === entry.dataKey)
+        return (
+          <p key={String(entry.dataKey)} className="flex items-center gap-1.5 tabular-nums text-slate-700">
+            <span
+              aria-hidden
+              className="size-2 rounded-full"
+              style={{ backgroundColor: meta?.color }}
+            />
+            {meta?.label ?? String(entry.dataKey)}:{formatValue(Number(entry.value))}
+          </p>
+        )
+      })}
     </div>
+  )
+}
+
+/**
+ * 趋势图卡片(CPU/内存、网络、磁盘、负载共用):
+ * 标题行右侧图例带当前值;有效点不足 2 个时空白(不显示等待文案)。
+ */
+function TrendCard({
+  title,
+  history,
+  series,
+  formatValue,
+  yTickFormatter,
+  yDomain,
+  yAxisWidth = 36,
+  footer,
+  chartMinHeightClass = 'min-h-56',
+  className,
+}: {
+  title: string
+  history: Sample[]
+  series: TrendSeries[]
+  formatValue: (value: number) => string
+  yTickFormatter: (value: number) => string
+  yDomain: [number, number] | [number, 'auto']
+  yAxisWidth?: number
+  footer?: string
+  chartMinHeightClass?: string
+  className?: string
+}) {
+  const { theme } = useTheme()
+  const chartColors = CHART_COLORS[theme]
+  const latest = history[history.length - 1]
+  const validPoints = history.filter((sample) => series.some((s) => sample[s.key] != null)).length
+
+  return (
+    <Card className={cn('flex flex-col', className)}>
+      <CardHeader
+        title={title}
+        actions={
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+            {series.map((s) => {
+              const value = latest?.[s.key]
+              return (
+                <span key={s.key} className="flex items-center gap-1.5 tabular-nums">
+                  <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: s.color }} />
+                  {s.label}
+                  <span className="font-medium text-slate-700">{value == null ? '—' : formatValue(value)}</span>
+                </span>
+              )
+            })}
+          </div>
+        }
+      />
+      <CardBody className="flex flex-1 flex-col">
+        <div className={cn('flex-1', chartMinHeightClass)}>
+          {validPoints < 2 ? (
+            <div className="h-full" aria-hidden />
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={history} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                <defs>
+                  {series
+                    .filter((s) => s.fill !== false)
+                    .map((s) => (
+                      <linearGradient key={s.key} id={`fill-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={s.color} stopOpacity={0.22} />
+                        <stop offset="100%" stopColor={s.color} stopOpacity={0} />
+                      </linearGradient>
+                    ))}
+                </defs>
+                <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: chartColors.axis }} tickLine={false} axisLine={false} minTickGap={48} />
+                <YAxis domain={yDomain} width={yAxisWidth} tick={{ fontSize: 11, fill: chartColors.axis }} tickLine={false} axisLine={false} tickFormatter={yTickFormatter} />
+                <Tooltip content={<TrendTooltip series={series} formatValue={formatValue} />} />
+                {series.map((s) => (
+                  <Area
+                    key={s.key}
+                    type="monotone"
+                    dataKey={s.key}
+                    name={s.key}
+                    stroke={s.color}
+                    strokeWidth={2}
+                    strokeDasharray={s.dashed ? '5 4' : undefined}
+                    fill={s.fill === false ? 'none' : `url(#fill-${s.key})`}
+                    connectNulls={false}
+                    animationDuration={600}
+                  />
+                ))}
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+        {footer ? <p className="mt-2 text-xs tabular-nums text-slate-400">{footer}</p> : null}
+      </CardBody>
+    </Card>
   )
 }
 
@@ -148,16 +285,66 @@ function CountTile({ label, value, hint, tone }: { label: string; value: number;
   )
 }
 
-/** overview 采样:每次新采样追加 CPU / 内存百分比,保留最近 60 个点(5 秒轮询 → 约 5 分钟) */
-function useOverviewHistory(data: Overview | undefined): Sample[] {
+/** 磁盘读写累计快照(全部物理磁盘合计,字节);updatedAt 为该次采样完成时刻 */
+interface DiskIoSnapshot {
+  readTotal: number
+  writeTotal: number
+  updatedAt: number
+}
+
+/**
+ * overview 采样:每次新采样追加一个点,保留最近 60 个点(5 秒轮询 → 约 5 分钟)。
+ * 网络 rxTotal/txTotal 为开机以来累计字节,与上一点差分得速率;
+ * 磁盘读写累计来自 /system/resources(admin-only,见 AdminDashboard),以其采样时刻差分,
+ * 与 overview 共用同一条时间轴;普通用户不传 diskSnapshot,磁盘速率恒 null 且不显示该卡。
+ */
+function useOverviewHistory(data: Overview | undefined, diskSnapshot?: DiskIoSnapshot): Sample[] {
   const [history, setHistory] = useState<Sample[]>([])
   const lastDataRef = useRef<Overview | null>(null)
+  const prevNetRef = useRef<{ rx: number; tx: number; at: number } | null>(null)
+  const prevDiskRef = useRef<DiskIoSnapshot | null>(null)
+  // 磁盘采样与 overview 轮询异步到达:effect 只随 overview 触发,经 ref 读最新磁盘快照
+  const diskSnapshotRef = useRef<DiskIoSnapshot | undefined>(diskSnapshot)
+  diskSnapshotRef.current = diskSnapshot
 
   useEffect(() => {
     if (!data || lastDataRef.current === data) return
     lastDataRef.current = data
+    const now = Date.now()
+
+    const prevNet = prevNetRef.current
+    const netRx = prevNet ? counterRate(prevNet.rx, data.net.rxTotal, now - prevNet.at) : null
+    const netTx = prevNet ? counterRate(prevNet.tx, data.net.txTotal, now - prevNet.at) : null
+    prevNetRef.current = { rx: data.net.rxTotal, tx: data.net.txTotal, at: now }
+
+    // 仅当有新的磁盘采样时才差分;无新采样(接口失败/未返回)该点留空,不拿旧累计摊速率
+    let diskRead: number | null = null
+    let diskWrite: number | null = null
+    const disk = diskSnapshotRef.current
+    if (disk && disk.updatedAt !== prevDiskRef.current?.updatedAt) {
+      const prevDisk = prevDiskRef.current
+      if (prevDisk) {
+        const dtMs = disk.updatedAt - prevDisk.updatedAt
+        diskRead = counterRate(prevDisk.readTotal, disk.readTotal, dtMs)
+        diskWrite = counterRate(prevDisk.writeTotal, disk.writeTotal, dtMs)
+      }
+      prevDiskRef.current = disk
+    }
+
+    const sample: Sample = {
+      label: clockLabel(),
+      cpu: data.cpu.percent,
+      mem: data.mem.percent,
+      load1: data.load.load1,
+      load5: data.load.load5,
+      load15: data.load.load15,
+      netRx,
+      netTx,
+      diskRead,
+      diskWrite,
+    }
     setHistory((prev) => {
-      const next = prev.concat({ label: clockLabel(), cpu: data.cpu.percent, mem: data.mem.percent })
+      const next = prev.concat(sample)
       return next.length > MAX_SAMPLES ? next.slice(next.length - MAX_SAMPLES) : next
     })
   }, [data])
@@ -165,8 +352,21 @@ function useOverviewHistory(data: Overview | undefined): Sample[] {
   return history
 }
 
-/** 系统指标区(admin 与普通用户概览共用):4 张指标卡 + CPU/内存趋势图 + 网络流量 */
-function SystemOverviewSection({ data, history }: { data: Overview; history: Sample[] }) {
+/**
+ * 系统指标区(admin 与普通用户概览共用):4 张指标卡 + 趋势图。
+ * 磁盘读写累计只在 admin-only 的 /system/resources 里,普通用户不显示磁盘卡(showDiskIO=false)。
+ */
+function SystemOverviewSection({
+  data,
+  history,
+  showDiskIO,
+  diskTotals,
+}: {
+  data: Overview
+  history: Sample[]
+  showDiskIO: boolean
+  diskTotals?: { readTotal: number; writeTotal: number }
+}) {
   const { theme } = useTheme()
   const chartColors = CHART_COLORS[theme]
 
@@ -197,64 +397,94 @@ function SystemOverviewSection({ data, history }: { data: Overview; history: Sam
         />
       </div>
 
-      {/* 折线图 + 网络 */}
+      {/* 趋势图:CPU/内存 + 网络流量 */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader title="CPU / 内存使用率" description="最近 60 个采样点(约 5 分钟)" />
-          <CardBody>
-            <div className="h-56">
-              {history.length < 2 ? (
-                <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                  正在采样,请稍候…
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={history} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                    <defs>
-                      <linearGradient id="fillCpu" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={chartColors.cpu} stopOpacity={0.22} />
-                        <stop offset="100%" stopColor={chartColors.cpu} stopOpacity={0} />
-                      </linearGradient>
-                      <linearGradient id="fillMem" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={chartColors.mem} stopOpacity={0.22} />
-                        <stop offset="100%" stopColor={chartColors.mem} stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: chartColors.axis }} tickLine={false} axisLine={false} minTickGap={48} />
-                    <YAxis domain={[0, 100]} width={36} tick={{ fontSize: 11, fill: chartColors.axis }} tickLine={false} axisLine={false} tickFormatter={(v: number) => `${v}%`} />
-                    <Tooltip content={<UsageTooltip colors={chartColors} />} />
-                    <Area type="monotone" dataKey="cpu" name="cpu" stroke={chartColors.cpu} strokeWidth={2} fill="url(#fillCpu)" animationDuration={600} />
-                    <Area type="monotone" dataKey="mem" name="mem" stroke={chartColors.mem} strokeWidth={2} fill="url(#fillMem)" animationDuration={600} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </CardBody>
-        </Card>
+        <TrendCard
+          className="xl:col-span-2"
+          title="CPU / 内存使用率"
+          history={history}
+          series={[
+            { key: 'cpu', label: 'CPU', color: chartColors.cpu },
+            { key: 'mem', label: '内存', color: chartColors.mem },
+          ]}
+          formatValue={(v) => `${v.toFixed(1)}%`}
+          yTickFormatter={(v) => `${v}%`}
+          yDomain={[0, 100]}
+        />
+        <TrendCard
+          title="网络流量"
+          history={history}
+          series={[
+            { key: 'netRx', label: '下行', color: chartColors.primary },
+            { key: 'netTx', label: '上行', color: chartColors.secondary },
+          ]}
+          formatValue={formatRate}
+          yTickFormatter={(v) => formatBytes(v)}
+          yDomain={[0, 'auto']}
+          yAxisWidth={56}
+          footer={`累计 下行 ${formatBytes(data.net.rxTotal)} · 上行 ${formatBytes(data.net.txTotal)}`}
+        />
+      </div>
 
-        <Card>
-          <CardHeader title="网络" description="自系统启动以来的累计流量" />
-          <CardBody className="space-y-3">
-            <div className="flex items-center justify-between rounded-lg bg-slate-50/60 px-4 py-3">
-              <span className="flex items-center gap-2 text-sm text-slate-600">
-                <ArrowDownToLine className="size-4 text-accent-ink" aria-hidden />
-                下行总量
-              </span>
-              <span className="font-semibold tabular-nums text-slate-900">{formatBytes(data.net.rxTotal)}</span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-slate-50/60 px-4 py-3">
-              <span className="flex items-center gap-2 text-sm text-slate-600">
-                <ArrowUpFromLine className="size-4 text-info-ink" aria-hidden />
-                上行总量
-              </span>
-              <span className="font-semibold tabular-nums text-slate-900">{formatBytes(data.net.txTotal)}</span>
-            </div>
-          </CardBody>
-        </Card>
+      {/* 趋势图:磁盘读写(admin)+ 负载 */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        {showDiskIO ? (
+          <TrendCard
+            className="xl:col-span-2"
+            title="磁盘读写"
+            history={history}
+            series={[
+              { key: 'diskRead', label: '读取', color: chartColors.primary },
+              { key: 'diskWrite', label: '写入', color: chartColors.secondary },
+            ]}
+            formatValue={formatRate}
+            yTickFormatter={(v) => formatBytes(v)}
+            yDomain={[0, 'auto']}
+            yAxisWidth={56}
+            footer={
+              diskTotals
+                ? `累计 读取 ${formatBytes(diskTotals.readTotal)} · 写入 ${formatBytes(diskTotals.writeTotal)}`
+                : undefined
+            }
+          />
+        ) : null}
+        <TrendCard
+          className={showDiskIO ? undefined : 'xl:col-span-3'}
+          title="负载"
+          history={history}
+          series={[
+            { key: 'load1', label: '1 分钟', color: chartColors.primary },
+            { key: 'load5', label: '5 分钟', color: chartColors.loadMid, fill: false },
+            { key: 'load15', label: '15 分钟', color: chartColors.secondary, fill: false, dashed: true },
+          ]}
+          formatValue={(v) => v.toFixed(2)}
+          yTickFormatter={(v) => v.toFixed(1)}
+          yDomain={[0, 'auto']}
+          chartMinHeightClass={showDiskIO ? 'min-h-56' : 'min-h-40'}
+        />
       </div>
     </>
   )
+}
+
+/** /system/resources 响应中本页需要的子集:逐磁盘读写累计(字节,开机以来) */
+interface ResourcesDiskIo {
+  disks: Array<{ device: string; readBytes: number; writeBytes: number }>
+}
+
+/** 逐磁盘累计合计;同一 device 多个挂载点只算一次,避免重复计数 */
+function sumDiskIo(disks: ResourcesDiskIo['disks']): { readTotal: number; writeTotal: number } | undefined {
+  if (!disks.length) return undefined
+  const seen = new Set<string>()
+  let readTotal = 0
+  let writeTotal = 0
+  for (const disk of disks) {
+    if (seen.has(disk.device)) continue
+    seen.add(disk.device)
+    readTotal += disk.readBytes
+    writeTotal += disk.writeBytes
+  }
+  return { readTotal, writeTotal }
 }
 
 /** admin 概览:系统指标 / 图表 / 资源计数(原概览页逻辑,v0.5 起仅 admin 可见) */
@@ -267,9 +497,22 @@ function AdminDashboard() {
     refetchInterval: 5000,
   })
   const system = useQuery({ queryKey: qk.system, queryFn: api.systemInfo })
+  // 磁盘读写累计不在 overview 里,只在 admin-only 的 /system/resources;与 overview 同为 5 秒轮询。
+  // 失败不阻塞概览:磁盘速率该点留空、当前值显示 —,下个周期自动恢复。
+  const resources = useQuery({
+    queryKey: ['system-resources-disk-io'] as const,
+    queryFn: () => apiRequest<ResourcesDiskIo>('/system/resources'),
+    staleTime: 0,
+    refetchInterval: 5000,
+    retry: false,
+  })
 
   const data = overview.data
-  const history = useOverviewHistory(data)
+  const diskTotals = resources.data ? sumDiskIo(resources.data.disks) : undefined
+  const history = useOverviewHistory(
+    data,
+    diskTotals ? { ...diskTotals, updatedAt: resources.dataUpdatedAt } : undefined,
+  )
 
   if (overview.isPending) {
     return (
@@ -297,7 +540,7 @@ function AdminDashboard() {
         </p>
       </header>
 
-      <SystemOverviewSection data={data} history={history} />
+      <SystemOverviewSection data={data} history={history} showDiskIO diskTotals={diskTotals} />
 
       {/* 计数 + 系统信息 */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -426,7 +669,7 @@ function MineDashboard() {
           />
         </Card>
       ) : overviewData ? (
-        <SystemOverviewSection data={overviewData} history={history} />
+        <SystemOverviewSection data={overviewData} history={history} showDiskIO={false} />
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

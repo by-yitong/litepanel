@@ -1,6 +1,6 @@
 /**
  * 侧栏头部任务徽标:
- * - 计数 = pending + running 两个任务总数(各取 total,pageSize=1 轻量探测),4s 轮询
+ * - 计数 = pending + queued + running 任务总数(各取 total,pageSize=1 轻量探测),4s 轮询
  * - >0 时 blue-600 数字徽标(99+ 封顶)+ 高亮图标;=0 灰色图标
  * - 点击打开任务列表弹窗(经 TaskLogContext 全局实例)
  */
@@ -12,7 +12,7 @@ import { useTaskLog } from './TaskLogContext'
 
 const POLL_MS = 4000
 
-function useActiveCount(status: 'pending' | 'running') {
+function useActiveCount(status: 'pending' | 'queued' | 'running') {
   const query = useQuery({
     queryKey: qk.tasks({ status, page: 1, pageSize: 1 }),
     queryFn: () => api.tasks({ status, page: 1, pageSize: 1 }),
@@ -25,7 +25,7 @@ function useActiveCount(status: 'pending' | 'running') {
 
 export function TasksBadge() {
   const { openList } = useTaskLog()
-  const count = useActiveCount('pending') + useActiveCount('running')
+  const count = useActiveCount('pending') + useActiveCount('queued') + useActiveCount('running')
 
   return (
     <button

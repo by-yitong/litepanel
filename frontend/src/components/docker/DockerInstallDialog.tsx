@@ -37,7 +37,7 @@ export function DockerInstallDialog({ open, onClose }: { open: boolean; onClose:
     enabled: open && taskId !== null,
     refetchInterval: (query) => {
       const status = query.state.data?.status
-      return status === 'pending' || status === 'running' ? 3000 : false
+      return status === 'pending' || status === 'queued' || status === 'running' ? 3000 : false
     },
   })
   const task = taskQuery.data

@@ -109,6 +109,8 @@ type createSiteRequest struct {
 	Upstream      *string  `json:"upstream"`
 	Root          *string  `json:"root"`
 	HTTPSMode     string   `json:"httpsMode" binding:"required"`
+	ListenPort    *int     `json:"listenPort"` // 站点 HTTP 监听端口(缺省/0=全局端口,默认 80;非 0 须 1-65535)
+	HttpsPort     *int     `json:"httpsPort"`  // 站点 HTTPS 监听端口(缺省/0=全局端口,默认 443;非 0 须 1-65535)
 	CertPath      *string  `json:"certPath"`
 	KeyPath       *string  `json:"keyPath"`
 	Enabled       *bool    `json:"enabled"`
@@ -142,6 +144,8 @@ type updateSiteRequest struct {
 	Upstream      *string                `json:"upstream"`
 	Root          *string                `json:"root"`
 	HTTPSMode     *string                `json:"httpsMode"`
+	ListenPort    *int                   `json:"listenPort"` // nil=不修改;0=恢复全局 HTTP 端口
+	HttpsPort     *int                   `json:"httpsPort"`  // nil=不修改;0=恢复全局 HTTPS 端口
 	CertPath      *string                `json:"certPath"`
 	KeyPath       *string                `json:"keyPath"`
 	Enabled       *bool                  `json:"enabled"`
