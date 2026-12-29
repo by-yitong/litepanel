@@ -20,10 +20,16 @@ import { useToast } from '../ui/Toast'
 import { useMe } from '../../hooks/useMe'
 import { containerStateMeta, sharePermMeta, shortContainerId } from '../../lib/labels'
 import { formatDateTime } from '../../lib/format'
+import { DockerBoundDomains } from './DockerBoundDomains'
+import { DockerOrphanDomains } from './DockerOrphanDomains'
+import { appByContainerName, containerApp, dockerSitesOf, sitesByAppId } from './docker-domain'
 
 /**
  * Docker 页「容器」tab(原 /containers 页面内容,标题行由 DockerPage 承担):
- * 列表 8s 轮询 + 启停/删除操作 + 日志抽屉 + 共享管理,逻辑与迁移前一致。
+ * 列表 8s 轮询 + 启停/删除操作 + 日志抽屉 + 共享管理。
+ * 已绑定域名直接显示在应用容器行内(可点击打开);绑定/修改/解绑在应用配置的
+ * 「域名绑定」分区里完成,行内不设绑定入口。匹配不到在场容器的存量绑定由
+ * DockerOrphanDomains 兜底展示。
  */
 
 /**
@@ -70,6 +76,10 @@ export function ContainersTab() {
     return map
   }, [mySharesQuery.data])
 
+  // 已绑定域名行内展示:应用(容器名对应)+ type=docker 站点
+  const appsQuery = useQuery({ queryKey: qk.apps, queryFn: api.listApps, staleTime: 60_000 })
+  const sitesQuery = useQuery({ queryKey: qk.sites, queryFn: api.listSites })
+
   const [logsTarget, setLogsTarget] = useState<ContainerInfo | null>(null)
   const [removeTarget, setRemoveTarget] = useState<ContainerInfo | null>(null)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
@@ -112,6 +122,20 @@ export function ContainersTab() {
   }, [queryClient])
 
   const containers = containersQuery.data ?? []
+
+  const appByContainer = useMemo(() => appByContainerName(appsQuery.data), [appsQuery.data])
+  const boundSitesByApp = useMemo(
+    () => sitesByAppId(dockerSitesOf(sitesQuery.data), appsQuery.data),
+    [sitesQuery.data, appsQuery.data],
+  )
+  const presentAppIds = useMemo(() => {
+    const ids = new Set<number>()
+    for (const container of containers) {
+      const app = containerApp(container, appByContainer)
+      if (app) ids.add(app.id)
+    }
+    return ids
+  }, [containers, appByContainer])
 
   return (
     <div className="space-y-4">
@@ -160,11 +184,13 @@ export function ContainersTab() {
                       sharedPerms != null
                         ? `共享权限:${sharedPerms.map((p) => sharePermMeta(p).label).join('、')}`
                         : undefined
+                    const app = containerApp(container, appByContainer)
                     return (
                       <>
                         <span className="block truncate font-medium text-slate-900" title={container.name}>
                           {container.name}
                         </span>
+                        {app ? <DockerBoundDomains sites={boundSitesByApp.get(app.id) ?? []} /> : null}
                         {shared ? (
                           <span className="mt-0.5 flex items-center gap-1.5">
                             <span title={sharedTitle}>
@@ -335,6 +361,9 @@ export function ContainersTab() {
         resourceName={shareTarget?.name ?? ''}
         onClose={closeShareDialog}
       />
+
+      {/* 存量绑定兜底:匹配不到在场容器时才出现 */}
+      <DockerOrphanDomains presentAppIds={presentAppIds} />
 
       {/* v0.10.1:创建 Docker 应用(应用页已移除,入口收编进容器 tab) */}
       <CreateAppDialog open={createOpen} lockType="docker" onClose={closeCreateDialog} onCreated={onAppCreated} />

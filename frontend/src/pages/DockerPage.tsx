@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api, qk } from '../api/client'
 import { ComposeTab } from '../components/docker/ComposeTab'
 import { ContainersTab } from '../components/docker/ContainersTab'
-import { DockerSitesTab } from '../components/docker/DockerSitesTab'
+import { DockerOrphanDomains } from '../components/docker/DockerOrphanDomains'
 import { DockerInfoTab } from '../components/docker/DockerInfoTab'
 import { DockerInstallDialog } from '../components/docker/DockerInstallDialog'
 import { ImagesTab } from '../components/docker/ImagesTab'
@@ -33,7 +33,6 @@ const DOCKER_TABS = [
   { key: 'store', label: '应用商店', adminOnly: false },
   { key: 'storeadmin', label: '应用管理', adminOnly: true },
   { key: 'containers', label: '容器', adminOnly: false },
-  { key: 'sites', label: '绑定域名', adminOnly: false },
   { key: 'images', label: '本地镜像', adminOnly: true },
   { key: 'compose', label: '容器编排', adminOnly: true },
   { key: 'networks', label: '网络', adminOnly: true },
@@ -43,6 +42,9 @@ const DOCKER_TABS = [
 ] as const
 
 type DockerTab = (typeof DOCKER_TABS)[number]['key']
+
+/** Docker 未装时无容器在场,全部存量绑定走兜底区 */
+const NO_PRESENT_APPS: ReadonlySet<number> = new Set()
 
 export default function DockerPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -112,7 +114,7 @@ export default function DockerPage() {
           />
         </Card>
         {/* Docker 未装时存量绑定域名仍须可见可管,不随整页门控隐藏 */}
-        <DockerSitesTab />
+        <DockerOrphanDomains presentAppIds={NO_PRESENT_APPS} />
         <DockerInstallDialog open={installOpen} onClose={() => setInstallOpen(false)} />
       </div>
     )
@@ -149,7 +151,6 @@ export default function DockerPage() {
       {activeTab === 'store' ? <DockerStoreSection /> : null}
       {activeTab === 'storeadmin' ? <StoreAdminSection /> : null}
       {activeTab === 'containers' ? <ContainersTab /> : null}
-      {activeTab === 'sites' ? <DockerSitesTab /> : null}
       {activeTab === 'images' ? <ImagesTab /> : null}
       {activeTab === 'compose' ? <ComposeTab /> : null}
       {activeTab === 'networks' ? <NetworksTab /> : null}

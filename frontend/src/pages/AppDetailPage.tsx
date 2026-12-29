@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink, FolderOpen, Play, RotateCw, Save, Square, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   api,
@@ -12,8 +12,19 @@ import {
   type PortRow,
   type VolumeRow,
 } from '../api/client'
-import type { AppOperation } from '../api/types'
+import type { App, AppOperation, Site } from '../api/types'
 import { LogViewer } from '../components/LogViewer'
+import { boundSitesForApp } from '../components/docker/docker-domain'
+import {
+  DockerDomainSection,
+  dockerDomainFormFromSite,
+  emptyDockerDomainForm,
+  saveDockerDomain,
+  validateDockerDomainForm,
+  type DockerDomainErrors,
+  type DockerDomainForm,
+} from '../components/docker/DockerDomainSection'
+import { siteCanManage } from '../components/sites/site-meta'
 import { useTaskLog } from '../components/tasks/TaskLogContext'
 import { useMe } from '../hooks/useMe'
 import { Badge, StatusDot } from '../components/ui/Badge'
@@ -72,6 +83,54 @@ export default function AppDetailPage() {
   const [autostart, setAutostart] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
+  // ---- 域名绑定分区(仅 Docker 应用;绑定即 type=docker 站点,与应用配置一起保存) ----
+  const isDocker = app?.mode === 'docker'
+  const sitesQuery = useQuery({ queryKey: qk.sites, queryFn: api.listSites, enabled: isDocker })
+  const nginxQuery = useQuery({
+    queryKey: qk.nginxStatus,
+    queryFn: api.nginxStatus,
+    staleTime: 30_000,
+    enabled: isDocker,
+  })
+  const [domainForm, setDomainForm] = useState<DockerDomainForm>(emptyDockerDomainForm)
+  const [boundSite, setBoundSite] = useState<Site | null>(null)
+  const [extraBoundCount, setExtraBoundCount] = useState(0)
+  const [domainErrors, setDomainErrors] = useState<DockerDomainErrors>({})
+  // 域名表单快照:与当前表单不一致即视为域名有改动(运行中仅域名可保存的判定)
+  const [domainSnapshot, setDomainSnapshot] = useState(() => JSON.stringify(emptyDockerDomainForm))
+  const domainSeededFor = useRef<number | null>(null)
+
+  // 站点列表就绪后按应用播种一次(轮询/保存后刷新不覆盖正在编辑的表单)
+  useEffect(() => {
+    if (!app || app.mode !== 'docker' || !sitesQuery.isSuccess) return
+    if (domainSeededFor.current === app.id) return
+    domainSeededFor.current = app.id
+    const bound = boundSitesForApp(sitesQuery.data, app)
+    const primary = bound[0] ?? null
+    const defaultPort = app.ports.find((mapping) => mapping.protocol === 'tcp')?.host ?? null
+    const seeded = dockerDomainFormFromSite(primary, defaultPort)
+    setBoundSite(primary)
+    setExtraBoundCount(Math.max(0, bound.length - 1))
+    setDomainForm(seeded)
+    setDomainSnapshot(JSON.stringify(seeded))
+    setDomainErrors({})
+  }, [app, sitesQuery.isSuccess, sitesQuery.data])
+
+  const domainDirty = JSON.stringify(domainForm) !== domainSnapshot
+  const domainPortOptions = useMemo(() => {
+    const seen = new Set<number>()
+    const options: Array<{ host: number; container: number }> = []
+    for (const row of ports) {
+      const host = Number(row.host)
+      const container = Number(row.container)
+      if (row.protocol !== 'tcp' || !Number.isInteger(host) || host < 1 || host > 65535) continue
+      if (seen.has(host)) continue
+      seen.add(host)
+      options.push({ host, container: Number.isInteger(container) ? container : 0 })
+    }
+    return options
+  }, [ports])
+
   useEffect(() => {
     if (!app) return
     setDescription(app.description)
@@ -86,33 +145,91 @@ export default function AppDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅随应用 id 变化初始化
   }, [app?.id])
 
+  /**
+   * 保存顺序:先应用配置、后域名绑定(域名上游端口以保存后的端口映射为准)。
+   * Docker 应用运行中后端拒绝改应用配置,此时跳过应用更新、只保存域名分区。
+   * 部分成功必须明说:应用已保存但域名失败时报错并保留表单,再次保存只重试域名
+   * (应用更新重复提交无副作用);绝不发假成功提示。
+   */
   const saveMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async (): Promise<{ updated: App | null; domainSaved: boolean }> => {
       if (!app) throw new Error('应用数据未加载')
+      const editableNow = app.mode === 'docker' ? app.status === 'stopped' : true
       const portMappings = normalizePortRows(ports)
-      if (portMappings === null) {
+      if (app.mode === 'docker' && editableNow && portMappings === null) {
         throw new Error('端口需为 1-65535 的整数')
       }
-      const base = {
-        description,
-        env: normalizeEnvRows(env),
-        autostart,
+      // 域名先校验:填错时应用配置也不保存,避免半套状态
+      let nextDomainErrors: DockerDomainErrors = {}
+      if (app.mode === 'docker' && domainDirty) {
+        nextDomainErrors = validateDockerDomainForm(
+          domainForm,
+          nginxQuery.data ? nginxQuery.data.installed : null,
+        )
+        setDomainErrors(nextDomainErrors)
+        if (Object.keys(nextDomainErrors).length > 0) {
+          throw new Error('域名绑定填写有误,请修正后再保存(应用配置尚未保存)')
+        }
       }
-      return app.mode === 'docker'
-        ? api.updateApp(app.id, {
-            ...base,
-            image,
-            ports: portMappings,
-            volumes: normalizeVolumeRows(volumes),
-          })
-        : api.updateApp(app.id, { ...base, command, workdir })
+
+      let updated: App | null = null
+      if (editableNow) {
+        const base = { description, env: normalizeEnvRows(env), autostart }
+        try {
+          updated =
+            app.mode === 'docker'
+              ? await api.updateApp(app.id, {
+                  ...base,
+                  image,
+                  ports: portMappings ?? [],
+                  volumes: normalizeVolumeRows(volumes),
+                })
+              : await api.updateApp(app.id, { ...base, command, workdir })
+        } catch (err) {
+          throw new Error(
+            `应用配置保存失败:${err instanceof Error ? err.message : '未知错误'}(域名绑定未保存)`,
+          )
+        }
+      }
+
+      let domainSaved = false
+      if (app.mode === 'docker' && domainDirty) {
+        try {
+          const savedSite = await saveDockerDomain(app.id, boundSite, domainForm)
+          setBoundSite(savedSite)
+          setDomainSnapshot(JSON.stringify(domainForm))
+          setDomainErrors({})
+          domainSaved = true
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : '未知错误'
+          throw new Error(
+            updated
+              ? `应用配置已保存,但域名绑定保存失败:${detail}。修正后再次点保存即可重试绑定。`
+              : `域名绑定保存失败:${detail}`,
+          )
+        }
+      }
+      return { updated, domainSaved }
     },
-    onSuccess: (updated) => {
-      toast(`应用「${updated.name}」配置已保存`, 'success')
+    onSuccess: ({ updated, domainSaved }) => {
+      toast(
+        updated && domainSaved
+          ? `应用「${updated.name}」配置与域名绑定已保存`
+          : updated
+            ? `应用「${updated.name}」配置已保存`
+            : '域名绑定已保存',
+        'success',
+      )
+      setFormError(null)
       void queryClient.invalidateQueries({ queryKey: qk.apps })
-      void queryClient.invalidateQueries({ queryKey: qk.app(updated.id) })
+      void queryClient.invalidateQueries({ queryKey: qk.app(appId) })
+      void queryClient.invalidateQueries({ queryKey: qk.sites })
     },
     onError: (err) => {
+      // 部分成功(应用已保存)时也要刷新列表反映真实状态
+      void queryClient.invalidateQueries({ queryKey: qk.apps })
+      void queryClient.invalidateQueries({ queryKey: qk.app(appId) })
+      void queryClient.invalidateQueries({ queryKey: qk.sites })
       setFormError(err instanceof Error ? err.message : '保存失败,请重试')
       toast(err instanceof Error ? err.message : '保存失败', 'error')
     },
@@ -357,7 +474,7 @@ export default function AppDetailPage() {
         <Card>
           <CardHeader
             title="配置编辑"
-            description={app.mode === 'docker' && !editable ? 'Docker 应用仅停止状态可修改配置' : undefined}
+            description={app.mode === 'docker' && !editable ? 'Docker 应用仅停止状态可修改应用配置,域名绑定可直接保存' : undefined}
           />
           <CardBody className="space-y-4">
             <div className="space-y-4 disabled:opacity-60" aria-disabled={!editable}>
@@ -491,6 +608,16 @@ export default function AppDetailPage() {
                       ) : null}
                     </div>
                   </div>
+                  <DockerDomainSection
+                    value={domainForm}
+                    onChange={setDomainForm}
+                    portOptions={domainPortOptions}
+                    existingSite={boundSite}
+                    nginxInstalled={nginxQuery.data ? nginxQuery.data.installed : null}
+                    errors={domainErrors}
+                    disabled={busy || sitesQuery.isPending || sitesQuery.isError || (boundSite !== null && !siteCanManage(boundSite))}
+                    extraBoundCount={extraBoundCount}
+                  />
                 </>
               ) : (
                 <>
@@ -569,7 +696,7 @@ export default function AppDetailPage() {
               <div className="flex justify-end">
                 <Button
                   variant="primary"
-                  disabled={!editable}
+                  disabled={!editable && !domainDirty}
                   loading={saveMutation.isPending}
                   onClick={() => saveMutation.mutate()}
                 >

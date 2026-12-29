@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   api,
   normalizeEnvRows,
@@ -10,9 +10,18 @@ import {
   type PortRow,
   type VolumeRow,
 } from '../../api/client'
-import type { AppMode, CreateAppPayload, CreateAppResult } from '../../api/types'
+import type { App, AppMode, CreateAppPayload, CreateAppResult } from '../../api/types'
 import { cn } from '../../lib/format'
 import { AddRowButton, EnvRows } from './EnvRows'
+import {
+  DockerDomainSection,
+  emptyDockerDomainForm,
+  parseDockerDomains,
+  saveDockerDomain,
+  validateDockerDomainForm,
+  type DockerDomainErrors,
+  type DockerDomainForm,
+} from '../docker/DockerDomainSection'
 import { useTaskLog } from '../tasks/TaskLogContext'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -46,6 +55,12 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
   const { openLog } = useTaskLog()
   const { toast } = useToast()
   const runtimesQuery = useQuery({ queryKey: qk.runtimes, queryFn: api.listRuntimes, enabled: open })
+  const nginxQuery = useQuery({
+    queryKey: qk.nginxStatus,
+    queryFn: api.nginxStatus,
+    staleTime: 30_000,
+    enabled: open,
+  })
 
   const [mode, setMode] = useState<AppMode>('docker')
   const [form, setForm] = useState(emptyForm)
@@ -61,6 +76,11 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  // 域名绑定分区(仅 Docker 应用;留空不绑定)
+  const [domainForm, setDomainForm] = useState<DockerDomainForm>(emptyDockerDomainForm)
+  const [domainErrors, setDomainErrors] = useState<DockerDomainErrors>({})
+  // 应用已创建但域名绑定失败时的重试状态:上方应用字段锁定,只重试域名保存
+  const [createdApp, setCreatedApp] = useState<{ app: App; taskId?: number } | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -76,8 +96,34 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
       setLocalAutoRestart(false)
       setErrors({})
       setFormError(null)
+      setDomainForm(emptyDockerDomainForm)
+      setDomainErrors({})
+      setCreatedApp(null)
     }
   }, [open, lockType])
+
+  const domainPortOptions = useMemo(() => {
+    const seen = new Set<number>()
+    const options: Array<{ host: number; container: number }> = []
+    for (const row of ports) {
+      const host = Number(row.host)
+      const container = Number(row.container)
+      if (row.protocol !== 'tcp' || !Number.isInteger(host) || host < 1 || host > 65535) continue
+      if (seen.has(host)) continue
+      seen.add(host)
+      options.push({ host, container: Number.isInteger(container) ? container : 0 })
+    }
+    return options
+  }, [ports])
+
+  // 域名端口默认取首个已映射宿主机端口(用户改过后不覆盖:仅在为空时填)
+  useEffect(() => {
+    if (domainForm.port === '' && domainPortOptions.length > 0) {
+      setDomainForm((prev) =>
+        prev.port === '' ? { ...prev, port: String(domainPortOptions[0].host) } : prev,
+      )
+    }
+  }, [domainForm.port, domainPortOptions])
 
   const setField = (key: keyof typeof emptyForm) => (value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -99,11 +145,59 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
     }
     if (normalizePortRows(ports) === null) next.ports = '端口需为 1-65535 的整数'
     setErrors(next)
-    return Object.keys(next).length === 0
+    let domainOk = true
+    if (mode === 'docker') {
+      const nextDomainErrors = validateDockerDomainForm(
+        domainForm,
+        nginxQuery.data ? nginxQuery.data.installed : null,
+      )
+      setDomainErrors(nextDomainErrors)
+      domainOk = Object.keys(nextDomainErrors).length === 0
+    }
+    return Object.keys(next).length === 0 && domainOk
   }
 
+  /** 创建完成收尾:关弹窗 + 提示 + 跟随安装任务日志 */
+  const finishCreate = (app: App, taskId: number | undefined, domainBound: boolean) => {
+    onClose()
+    toast(
+      domainBound
+        ? `应用「${app.name}」创建成功,域名已绑定,安装任务已提交`
+        : `应用「${app.name}」创建成功,安装任务已提交`,
+      'success',
+    )
+    if (taskId != null) openLog(taskId)
+  }
+
+  /**
+   * 保存顺序:先创建应用、后绑定域名(绑定需要应用 id)。
+   * 域名保存失败不假成功:应用已创建的事实明说,弹窗保留并锁定应用字段,
+   * 主按钮变为「重试绑定域名」只重试域名保存;也可关闭后到应用配置里补绑。
+   */
   const onSubmit = async () => {
     setFormError(null)
+    // 重试绑定:应用已创建,只校验并保存域名分区
+    if (createdApp) {
+      const nextDomainErrors = validateDockerDomainForm(
+        domainForm,
+        nginxQuery.data ? nginxQuery.data.installed : null,
+      )
+      setDomainErrors(nextDomainErrors)
+      if (Object.keys(nextDomainErrors).length > 0) return
+      setSubmitting(true)
+      try {
+        const bound = parseDockerDomains(domainForm.domainsText).length > 0
+        await saveDockerDomain(createdApp.app.id, null, domainForm)
+        finishCreate(createdApp.app, createdApp.taskId, bound)
+      } catch (err) {
+        setFormError(
+          `域名绑定仍失败:${err instanceof Error ? err.message : '未知错误'}。可修正后重试,或关闭弹窗后到应用配置里补绑。`,
+        )
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
     if (!validate()) return
     setSubmitting(true)
     try {
@@ -140,17 +234,30 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
       }
       const result = await api.createApp(payload)
       onCreated(result, mode)
-      onClose()
-      if (mode === 'docker') {
-        // Docker 创建走后台安装任务:短提示 + 自动弹出任务日志跟随进度
-        toast(`应用「${result.app.name}」创建成功,安装任务已提交`, 'success')
-        if (result.taskId != null) openLog(result.taskId)
-      } else if (result.taskId != null) {
-        // v0.11:local 创建含虚拟环境时走后台初始化任务,同样弹日志跟随
-        toast('应用已创建,正在创建虚拟环境', 'success')
-        openLog(result.taskId)
+      if (mode === 'docker' && parseDockerDomains(domainForm.domainsText).length > 0) {
+        try {
+          await saveDockerDomain(result.app.id, null, domainForm)
+        } catch (err) {
+          setCreatedApp({ app: result.app, taskId: result.taskId })
+          setFormError(
+            `应用「${result.app.name}」已创建,但域名绑定失败:${err instanceof Error ? err.message : '未知错误'}。修正域名分区后点「重试绑定域名」,或关闭弹窗后到应用配置里补绑。`,
+          )
+          return
+        }
+        finishCreate(result.app, result.taskId, true)
+        return
       }
-      // 本地应用创建(无任务):弹窗关闭 + 列表刷新即反馈,不发成功 toast
+      if (mode === 'docker') {
+        finishCreate(result.app, result.taskId, false)
+      } else {
+        onClose()
+        if (result.taskId != null) {
+          // v0.11:local 创建含虚拟环境时走后台初始化任务,同样弹日志跟随
+          toast('应用已创建,正在创建虚拟环境', 'success')
+          openLog(result.taskId)
+        }
+        // 本地应用创建(无任务):弹窗关闭 + 列表刷新即反馈,不发成功 toast
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : '创建失败,请重试')
     } finally {
@@ -177,6 +284,8 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
       widthClassName="max-w-2xl"
     >
       <div className="space-y-4">
+        {/* 应用已创建、仅重试域名绑定时锁定应用字段 */}
+        <fieldset disabled={createdApp !== null} className="m-0 min-w-0 space-y-4 border-0 p-0">
         {/* 模式切换(有 lockType 时锁定不可切换) */}
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="应用模式">
           {(
@@ -221,9 +330,11 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
             onChange={(e) => setField('description')(e.target.value)}
           />
         </div>
+        </fieldset>
 
         {mode === 'docker' ? (
           <>
+            <fieldset disabled={createdApp !== null} className="m-0 min-w-0 space-y-4 border-0 p-0">
             <TextField
               label="镜像"
               name="app-image"
@@ -327,6 +438,15 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
               </div>
               <Switch checked={dockerAutoStart} onChange={setDockerAutoStart} label="创建后自动启动" />
             </div>
+            </fieldset>
+            <DockerDomainSection
+              value={domainForm}
+              onChange={setDomainForm}
+              portOptions={domainPortOptions}
+              existingSite={null}
+              nginxInstalled={nginxQuery.data ? nginxQuery.data.installed : null}
+              errors={domainErrors}
+            />
           </>
         ) : (
           <>
@@ -416,10 +536,10 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
 
         <div className="flex justify-end gap-2 pt-4">
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            取消
+            {createdApp ? '关闭' : '取消'}
           </Button>
           <Button variant="primary" onClick={() => void onSubmit()} loading={submitting}>
-            创建应用
+            {createdApp ? '重试绑定域名' : '创建应用'}
           </Button>
         </div>
       </div>
