@@ -492,8 +492,8 @@ func TestLogsScopeAndAudit(t *testing.T) {
 	}
 }
 
-// TestSitesOptionsPerUser wwwrootBase:任何用户(含 admin)都返回 <wwwroot>/<username>(v0.7.1 统一),
-// static 站点缺省 root 落在自己子目录下。
+// TestSitesOptionsPerUser wwwrootBase:任何用户(含 admin)都返回 ~/www
+// (<HomeBase>/<username>/www),homeDir 为真实家目录;static 缺省 root 落在 ~/www 下。
 func TestSitesOptionsPerUser(t *testing.T) {
 	e := newEnv(t)
 	bToken, _ := createUserViaAPI(t, e, "kate")
@@ -501,18 +501,19 @@ func TestSitesOptionsPerUser(t *testing.T) {
 	resp := e.do(t, http.MethodGet, "/api/v1/sites/options", nil, e.token)
 	out := expectEnvelope(t, resp, 200)
 	adminBase := out["data"].(map[string]any)["wwwrootBase"].(string)
-	if want := filepath.Join(filepath.Dir(adminBase), "admin"); adminBase != want {
-		t.Fatalf("admin wwwrootBase 应为 %s,实际 %s", want, adminBase)
+	adminHome, _ := out["data"].(map[string]any)["homeDir"].(string)
+	if filepath.Base(adminHome) != "admin" || adminBase != filepath.Join(adminHome, "www") {
+		t.Fatalf("admin homeDir/wwwrootBase 不符: home=%s base=%s", adminHome, adminBase)
 	}
 
 	resp = e.do(t, http.MethodGet, "/api/v1/sites/options", nil, bToken)
 	out = expectEnvelope(t, resp, 200)
 	bBase := out["data"].(map[string]any)["wwwrootBase"].(string)
-	if want := filepath.Join(filepath.Dir(adminBase), "kate"); bBase != want {
+	if want := filepath.Join(filepath.Dir(adminHome), "kate", "www"); bBase != want {
 		t.Fatalf("普通用户 wwwrootBase 应为 %s,实际 %s", want, bBase)
 	}
 
-	// B 的 static 站点缺省 root = <wwwroot>/kate/<主域名>
+	// B 的 static 站点缺省 root = ~/www/<主域名>
 	resp = e.do(t, http.MethodPost, "/api/v1/sites", map[string]any{
 		"domains": []string{"kate.example.com"}, "type": "static", "httpsMode": "http",
 	}, bToken)

@@ -60,9 +60,7 @@ export function FileChmodDialog({
               <span className="text-slate-400"> · {symbolModeToOctal(currentSymbol)}</span>
             </span>
           </div>
-        ) : (
-          <p className="text-xs text-slate-500">所选项目将统一应用相同权限</p>
-        )}
+        ) : null}
         <TextField
           label="新权限(八进制)"
           value={value}

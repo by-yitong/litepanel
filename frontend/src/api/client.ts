@@ -16,6 +16,8 @@ import type {
   ComposeCreatePayload,
   ComposeFileData,
   ComposeOperation,
+  CertUploadInput,
+  CertUploadResult,
   ComposeProjectList,
   ContainerInfo,
   ContainerOpResult,
@@ -545,6 +547,19 @@ export const api = {
   listSites: () => request<Site[]>('/sites'),
   siteOptions: () => request<SiteOptions>('/sites/options'),
   createSite: (payload: CreateSitePayload) => post('/sites', payload) as Promise<CreateSiteResult>,
+  /**
+   * 手动上传证书:文件走 multipart(cert/key 字段),粘贴走 JSON(certPem/keyPem);
+   * 后端校验 PEM 与证书私钥匹配后落盘,返回 certPath/keyPath/域名/到期时间,校验失败抛 ApiError(后端 message)。
+   */
+  uploadSiteCert: (input: CertUploadInput): Promise<CertUploadResult> => {
+    if ('certFile' in input) {
+      const form = new FormData()
+      form.append('cert', input.certFile)
+      form.append('key', input.keyFile)
+      return request<CertUploadResult>('/sites/cert-upload', { method: 'POST', body: form })
+    }
+    return post('/sites/cert-upload', { certPem: input.certPem, keyPem: input.keyPem }) as Promise<CertUploadResult>
+  },
   getSite: (id: number) => request<Site>(`/sites/${id}`),
   updateSite: (id: number, payload: UpdateSitePayload) =>
     request<Site>(`/sites/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),

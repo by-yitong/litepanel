@@ -274,8 +274,8 @@ func TestTrashFilesUserVisibilityAndRestore(t *testing.T) {
 
 	resp := e.do(t, http.MethodPost, "/api/v1/files/delete", map[string]any{"paths": []string{"/a.txt"}}, aliceToken)
 	expectEnvelope(t, resp, 200)
-	// 磁盘:用户牢笼 <DataDir>/wwwroot/alice 下文件应消失
-	abs := filepath.Join(e.panel.Cfg.DataDir, "wwwroot", "alice", "a.txt")
+	// 磁盘:用户家目录 <HomeBase>/alice 下文件应消失
+	abs := filepath.Join(e.panel.Cfg.HomeBase, "alice", "a.txt")
 	if _, err := os.Stat(abs); !os.IsNotExist(err) {
 		t.Fatal("入站后用户目录下文件应消失")
 	}
@@ -344,7 +344,7 @@ func TestTrashFilesRestoreOccupied(t *testing.T) {
 		t.Fatalf("占用文案不符: %v", out["message"])
 	}
 	// 条目保留,可随后正常恢复(先移走占用文件)
-	abs := filepath.Join(e.panel.Cfg.DataDir, "wwwroot", "alice", "a.txt")
+	abs := filepath.Join(e.panel.Cfg.HomeBase, "alice", "a.txt")
 	if err := os.Remove(abs); err != nil {
 		t.Fatal(err)
 	}

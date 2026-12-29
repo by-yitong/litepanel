@@ -211,7 +211,7 @@ export function TrashPanel({ tab, onTabChange }: TrashPanelProps) {
             <EmptyState
               icon={Inbox}
               title="回收站是空的"
-              description="文件管理器中删除的文件会移入回收站,保留期内可随时恢复"
+              description="保留期内可恢复"
             />
           ) : (
             <div className="lp-scroll overflow-x-auto">
@@ -338,7 +338,7 @@ export function TrashPanel({ tab, onTabChange }: TrashPanelProps) {
             <EmptyState
               icon={Database}
               title="回收站是空的"
-              description="数据库页删除的库会移入回收站,保留期内可随时恢复"
+              description="保留期内可恢复"
             />
           ) : (
             <div className="lp-scroll overflow-x-auto">

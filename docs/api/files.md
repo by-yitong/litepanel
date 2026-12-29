@@ -2,7 +2,7 @@
 
 基础前缀 `/api/v1`,全部接口需认证(`Authorization: Bearer <jwt>`)。响应 envelope 与全站一致:成功 `{"code":0,"message":"success","data":<载荷>}`,失败 `{"code":<HTTP>,"message":"<说明>","data":null}`。
 
-**多用户(v0.6)**:普通用户的文件系统视角被锁定在 `<wwwroot>/<username>/` 内——请求路径按用户视角解释(`/x` 服务端解析为 `<root>/x`),响应中的 `path` 回译回用户视角;穿越或经符号链接逃出根目录 → `403` `路径超出可用范围`;首次访问自动创建根目录。admin 维持全盘绝对路径,行为不变。
+**多用户(v0.6)**:普通用户的文件系统视角被锁定在家目录 `/home/<username>/` 内(站点位于 `www/` 子目录)——请求路径按用户视角解释(`/x` 服务端解析为 `<root>/x`),响应中的 `path` 回译回用户视角;穿越或经符号链接逃出根目录 → `403` `路径超出可用范围`;首次访问自动创建根目录。admin 维持全盘绝对路径,行为不变。
 
 **共享挂载(v0.7)**:被共享给自己的 **static 站点**根目录会以只读或可读写形式挂进用户视角的 `/@shared/` 命名空间:
 
@@ -10,7 +10,7 @@
 - 前缀按**整段匹配**:`/@shared/alice/ex` 不匹配挂载 `/@shared/alice/example.com`,按普通路径落到自身根目录解析。
 - 挂载内穿越(`../`)或符号链接逃出该站点根目录 → `403` `路径超出可用范围`;响应路径回译为挂载前缀形式。
 - 可写性:授权含 `manage` → 挂载可写;仅 `view` → 只读,写类操作(mkdir / create / rename / copy / move / delete / chmod / compress / extract / upload / PUT content)命中该前缀 → `403` `该目录为只读共享`。copy / compress / extract 只校验写入目标(源可读)。
-- proxy 站点无根目录、根目录在面板 wwwroot 之外,均不产生挂载;站点删除或授权撤销后挂载即时消失。
+- proxy 站点无根目录、根目录在归属人家目录 `www/` 之外,均不产生挂载;站点删除或授权撤销后挂载即时消失。
 - admin 不经挂载视角,维持全盘绝对路径。
 
 ## 通用规则
@@ -47,7 +47,7 @@
 {
   "code": 0, "message": "success",
   "data": {
-    "path": "/wwwroot",
+    "path": "/home/alice/www",
     "entries": [
       { "name": "sites",  "size": 0,    "isDir": true,  "mode": "drwxr-xr-x", "modTime": "2026-10-17T09:30:00+08:00" },
       { "name": "a.txt",  "size": 12,   "isDir": false, "mode": "-rw-r--r--", "modTime": "2026-10-17T09:31:00+08:00" },
@@ -73,16 +73,16 @@
 // 200(binary 恒为 false;二进制文件直接 400)
 {
   "code": 0, "message": "success",
-  "data": { "path": "/wwwroot/a.txt", "size": 12, "content": "hello world\n", "binary": false }
+  "data": { "path": "/home/alice/www/a.txt", "size": 12, "content": "hello world\n", "binary": false }
 }
 // 400 二进制
-{ "code": 400, "message": "二进制文件不支持读取: /wwwroot/logo.png", "data": null }
+{ "code": 400, "message": "二进制文件不支持读取: /home/alice/www/logo.png", "data": null }
 // 400 超过 2MB
-{ "code": 400, "message": "文件超过 2MB,拒绝读取: /wwwroot/big.log", "data": null }
+{ "code": 400, "message": "文件超过 2MB,拒绝读取: /home/alice/www/big.log", "data": null }
 // 400 是目录
-{ "code": 400, "message": "不能读取目录内容: /wwwroot", "data": null }
+{ "code": 400, "message": "不能读取目录内容: /home/alice/www", "data": null }
 // 404 不存在
-{ "code": 404, "message": "路径不存在: /wwwroot/nope.txt", "data": null }
+{ "code": 404, "message": "路径不存在: /home/alice/www/nope.txt", "data": null }
 ```
 
 ## PUT /api/v1/files/content
@@ -91,13 +91,13 @@
 
 ```json
 // 请求
-{ "path": "/wwwroot/a.txt", "content": "hello panel\n" }
+{ "path": "/home/alice/www/a.txt", "content": "hello panel\n" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 父目录不存在
-{ "code": 400, "message": "父目录不存在: /wwwroot/no", "data": null }
+{ "code": 400, "message": "父目录不存在: /home/alice/www/no", "data": null }
 // 400 目标是目录 / 路径非绝对 / 写禁区
-{ "code": 400, "message": "目标是目录,不能保存文件内容: /wwwroot", "data": null }
+{ "code": 400, "message": "目标是目录,不能保存文件内容: /home/alice/www", "data": null }
 ```
 
 ## POST /api/v1/files/mkdir
@@ -106,11 +106,11 @@
 
 ```json
 // 请求
-{ "path": "/wwwroot/newdir/sub" }
+{ "path": "/home/alice/www/newdir/sub" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 已存在
-{ "code": 400, "message": "路径已存在: /wwwroot/newdir", "data": null }
+{ "code": 400, "message": "路径已存在: /home/alice/www/newdir", "data": null }
 ```
 
 ## POST /api/v1/files/create
@@ -119,11 +119,11 @@
 
 ```json
 // 请求
-{ "path": "/wwwroot/newdir/a.txt" }
+{ "path": "/home/alice/www/newdir/a.txt" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 已存在
-{ "code": 400, "message": "文件已存在: /wwwroot/newdir/a.txt", "data": null }
+{ "code": 400, "message": "文件已存在: /home/alice/www/newdir/a.txt", "data": null }
 ```
 
 ## POST /api/v1/files/rename
@@ -132,13 +132,13 @@
 
 ```json
 // 请求
-{ "path": "/wwwroot/a.txt", "newPath": "/wwwroot/b.txt" }
+{ "path": "/home/alice/www/a.txt", "newPath": "/home/alice/www/b.txt" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 目标已存在
-{ "code": 400, "message": "目标路径已存在: /wwwroot/b.txt", "data": null }
+{ "code": 400, "message": "目标路径已存在: /home/alice/www/b.txt", "data": null }
 // 404 源不存在
-{ "code": 404, "message": "路径不存在: /wwwroot/a.txt", "data": null }
+{ "code": 404, "message": "路径不存在: /home/alice/www/a.txt", "data": null }
 ```
 
 ## POST /api/v1/files/copy
@@ -147,13 +147,13 @@
 
 ```json
 // 请求
-{ "src": "/wwwroot/site1", "dst": "/backup/site1" }
+{ "src": "/home/alice/www/site1", "dst": "/backup/site1" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 目标已存在
 { "code": 400, "message": "目标路径已存在: /backup/site1", "data": null }
 // 404 源不存在
-{ "code": 404, "message": "路径不存在: /wwwroot/site1", "data": null }
+{ "code": 404, "message": "路径不存在: /home/alice/www/site1", "data": null }
 ```
 
 ## POST /api/v1/files/move
@@ -162,7 +162,7 @@
 
 ```json
 // 请求
-{ "src": "/wwwroot/site1", "dst": "/wwwroot/site2" }
+{ "src": "/home/alice/www/site1", "dst": "/home/alice/www/site2" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 ```
@@ -180,11 +180,11 @@
 
 ```json
 // 请求(默认入回收站)
-{ "paths": ["/wwwroot/a.txt", "/wwwroot/olddir", "/already/gone"] }
+{ "paths": ["/home/alice/www/a.txt", "/home/alice/www/olddir", "/already/gone"] }
 // 200(第三个路径不存在,静默跳过)
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 请求(永久删除)
-{ "paths": ["/wwwroot/a.txt"], "permanent": true }
+{ "paths": ["/home/alice/www/a.txt"], "permanent": true }
 // 400 命中写禁区
 { "code": 400, "message": "禁止对系统目录执行写操作: /proc", "data": null }
 ```
@@ -197,7 +197,7 @@
 
 ```json
 // 请求
-{ "paths": ["/wwwroot/a.txt", "/wwwroot/b.sh"], "mode": "0755" }
+{ "paths": ["/home/alice/www/a.txt", "/home/alice/www/b.sh"], "mode": "0755" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 mode 非八进制
@@ -210,14 +210,14 @@
 
 ```json
 // 请求
-{ "paths": ["/wwwroot/site1", "/wwwroot/a.txt"], "dest": "/backup/site1.tar.gz" }
+{ "paths": ["/home/alice/www/site1", "/home/alice/www/a.txt"], "dest": "/backup/site1.tar.gz" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 dest 后缀不合法
 { "code": 400, "message": "dest 必须以 .tar.gz 或 .tgz 结尾: /backup/x.zip", "data": null }
 // 400 paths 为空 / dest 父目录不存在 / dest 位于待压缩路径内部
 // 404 任一待压缩路径不存在
-{ "code": 404, "message": "路径不存在: /wwwroot/site1", "data": null }
+{ "code": 404, "message": "路径不存在: /home/alice/www/site1", "data": null }
 ```
 
 ## POST /api/v1/files/extract
@@ -226,7 +226,7 @@
 
 ```json
 // 请求
-{ "src": "/backup/site1.tar.gz", "dest": "/wwwroot/restored" }
+{ "src": "/backup/site1.tar.gz", "dest": "/home/alice/www/restored" }
 // 200
 { "code": 0, "message": "success", "data": { "ok": true } }
 // 400 不支持的格式
@@ -251,9 +251,9 @@
 // 200 文件流
 Content-Disposition: attachment; filename="a.txt"
 // 400 是目录
-{ "code": 400, "message": "不能下载目录: /wwwroot", "data": null }
+{ "code": 400, "message": "不能下载目录: /home/alice/www", "data": null }
 // 404 不存在
-{ "code": 404, "message": "路径不存在: /wwwroot/nope", "data": null }
+{ "code": 404, "message": "路径不存在: /home/alice/www/nope", "data": null }
 ```
 
 ## POST /api/v1/files/upload
@@ -268,7 +268,7 @@ multipart 上传。字段 `dir`(目标目录,绝对路径)+ `file`(单个);可�
 
 ```
 curl -X POST /api/v1/files/upload -H "Authorization: Bearer <jwt>" \
-  -F "dir=/wwwroot/site1" -F "file=@a.txt" -F "files[]=@b.txt" -F "files[]=@c.txt"
+  -F "dir=/home/alice/www/site1" -F "file=@a.txt" -F "files[]=@b.txt" -F "files[]=@c.txt"
 ```
 
 ```json
@@ -295,8 +295,8 @@ curl -X POST /api/v1/files/upload -H "Authorization: Bearer <jwt>" \
   "code": 0, "message": "success",
   "data": {
     "entries": [
-      { "path": "/wwwroot/needle-a.txt", "size": 12, "isDir": false },
-      { "path": "/wwwroot/sub/needle-b.txt", "size": 5, "isDir": false }
+      { "path": "/home/alice/www/needle-a.txt", "size": 12, "isDir": false },
+      { "path": "/home/alice/www/sub/needle-b.txt", "size": 5, "isDir": false }
     ]
   }
 }

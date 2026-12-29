@@ -23,7 +23,7 @@ export function LogsPane({ site }: PaneProps) {
   return (
     <PaneSection
       title="网站日志"
-      description={`实时日志流,初始加载最近 ${TAIL} 行;可暂停跟随`}
+      description={`最近 ${TAIL} 行`}
     >
       <div className="space-y-3">
         {isPhpSite ? (

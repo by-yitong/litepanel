@@ -55,7 +55,7 @@ function NetworkCreateDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog open title="新建网络" description="bridge/host/none 为内置网络,不可占用同名" onClose={onClose}>
+    <Dialog open title="新建网络" description="不可与 bridge/host/none 同名" onClose={onClose}>
       <div className="space-y-4">
         <TextField
           label="名称"
@@ -137,7 +137,7 @@ export function NetworksTab() {
             onRetry={() => void networksQuery.refetch()}
           />
         ) : networks.length === 0 ? (
-          <EmptyState icon={Network} title="暂无网络" description="新建自定义网络供容器间互联" />
+          <EmptyState icon={Network} title="暂无网络" description="点击「新建网络」创建" />
         ) : (
           <div className="overflow-x-auto">
             <DataTable

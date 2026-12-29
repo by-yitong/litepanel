@@ -1,17 +1,16 @@
 import type { BadgeTone } from '../ui/Badge'
 import type { SiteHttpsMode, SiteMode, SiteType } from '../../api/types'
 
-/** 类型 tab 顺序与文案(站点页筛选条与建站弹窗共用) */
+/** 类型 tab 顺序与文案(站点页筛选条与建站弹窗共用;docker 项目已迁 Docker 页,不在此列) */
 export const SITE_TYPE_TABS: ReadonlyArray<{ key: SiteType; label: string }> = [
-  { key: 'static', label: '静态网站' },
+  { key: 'proxy', label: '反向代理' },
   { key: 'php', label: 'PHP 项目' },
-  { key: 'node', label: 'Node 项目' },
+  { key: 'binary', label: '二进制' },
   { key: 'go', label: 'Go 项目' },
   { key: 'python', label: 'Python 项目' },
+  { key: 'node', label: 'Node 项目' },
   { key: 'java', label: 'Java 项目' },
-  { key: 'binary', label: '二进制' },
-  { key: 'docker', label: 'Docker 项目' },
-  { key: 'proxy', label: '反向代理' },
+  { key: 'static', label: '静态网站' },
 ]
 
 /** 站点类型(v0.3 8 种 + v0.10.1 binary)→ 徽章;蓝/青/灰系,禁紫、禁琥珀 */
@@ -35,9 +34,16 @@ export const siteModeMeta: Record<SiteMode, { label: string; tone: BadgeTone }> 
 
 /** HTTPS 模式 → 徽章 */
 export const httpsModeMeta: Record<SiteHttpsMode, { label: string; tone: BadgeTone }> = {
-  auto: { label: '自动', tone: 'blue' },
-  http: { label: '仅 HTTP', tone: 'slate' },
+  auto: { label: '免费 SSL', tone: 'blue' },
+  http: { label: '关闭', tone: 'slate' },
   manual: { label: '手动证书', tone: 'cyan' },
+}
+
+/** HTTPS 选项文案(建站弹窗与 SSL 配置页共用;http=关闭为默认,auto/manual 为两个互斥开关) */
+export const httpsModeOptionLabel: Record<SiteHttpsMode, string> = {
+  http: '关闭',
+  auto: '申请免费 SSL',
+  manual: '手动上传',
 }
 
 /** 旧数据 type 为空串时回退 mode 推导 */

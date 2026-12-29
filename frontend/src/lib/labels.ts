@@ -162,7 +162,7 @@ export interface WafModeOption {
 }
 
 export const WAF_MODE_OPTIONS: readonly WafModeOption[] = [
-  { key: 'detection', label: '仅检测', hint: '只记录事件不拦截请求,推荐上线初期使用' },
+  { key: 'detection', label: '仅检测', hint: '只记录事件,不拦截请求' },
   { key: 'blocking', label: '直接拦截', hint: '命中规则立即拦截请求并返回 403' },
 ]
 

@@ -119,7 +119,7 @@ export function StoreSourcesCard() {
     if (err instanceof ApiError && err.status === 403) return null
     return (
       <Card className="overflow-hidden">
-        <CardHeader title="应用源" description="添加外部应用商店源并同步到商店目录" />
+        <CardHeader title="应用源" />
         <ErrorState
           message={`应用源加载失败:${err instanceof Error ? err.message : '未知错误'}`}
           onRetry={() => void sourcesQuery.refetch()}
@@ -132,7 +132,7 @@ export function StoreSourcesCard() {
     <Card className="overflow-hidden">
       <CardHeader
         title="应用源"
-        description="添加 1Panel 格式的外部应用商店源,同步后应用自动进入商店目录"
+        description="1Panel 格式"
         actions={
           <Button size="sm" variant="primary" onClick={openCreate}>
             <Plus className="size-3.5" aria-hidden />
@@ -149,7 +149,7 @@ export function StoreSourcesCard() {
         <EmptyState
           icon={GitBranch}
           title="暂无应用源"
-          description={`添加外部应用商店源并同步,即可批量导入应用。可先使用 1Panel 官方源:${OFFICIAL_SOURCE_URL}`}
+          description={`1Panel 官方源:${OFFICIAL_SOURCE_URL}`}
           action={
             <Button variant="primary" size="sm" onClick={openCreateOfficial}>
               <Plus className="size-3.5" aria-hidden />
@@ -168,7 +168,7 @@ export function StoreSourcesCard() {
       <ConfirmDialog
         open={removeTarget != null}
         title={`删除应用源「${removeTarget?.name ?? ''}」`}
-        description="仅移除该源记录,已导入的应用会保留在商店目录,可在下方「应用管理」中继续维护。"
+        description="仅移除该源记录,已导入的应用保留。"
         confirmText="确认删除"
         danger
         loading={deleteMutation.isPending}

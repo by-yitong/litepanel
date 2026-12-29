@@ -151,7 +151,7 @@ export function SqliteTab() {
       <Card className="overflow-hidden">
         <CardHeader
           title="SQLite 文件库"
-          description={isAdmin ? '管理员可见全部文件;普通用户仅见自己名下的库' : '仅显示你名下的数据库文件'}
+          description={isAdmin ? '全部文件' : '你名下的数据库文件'}
           actions={
             <Button size="sm" variant="primary" onClick={openCreate}>
               <Plus className="size-3.5" />
@@ -170,7 +170,7 @@ export function SqliteTab() {
           <EmptyState
             icon={HardDrive}
             title="暂无数据库文件"
-            description="点击右上角「新建数据库」创建 SQLite 文件库"
+            description="点击「新建数据库」创建"
             action={
               <Button variant="primary" onClick={openCreate}>
                 <Plus className="size-4" />

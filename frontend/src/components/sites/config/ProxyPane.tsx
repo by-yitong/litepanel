@@ -115,7 +115,7 @@ export function ProxyPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="反向代理"
-      description={usesUpstream ? '上游地址与路径代理规则;保存后立即生效' : '将指定路径前缀的请求转发到其他服务;保存后立即生效'}
+      description={usesUpstream ? undefined : '按路径前缀转发到其他服务'}
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">
@@ -240,7 +240,7 @@ export function ProxyPane({ site, canManage, onSaved }: PaneProps) {
             </div>
           ) : (
             <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-              暂无路径规则;如将 /api/* 转发到 127.0.0.1:3000,其余请求仍走站点本身
+              暂无路径规则,如 /api/* → 127.0.0.1:3000
             </p>
           )}
           {canManage ? (

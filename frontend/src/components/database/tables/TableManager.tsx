@@ -772,7 +772,7 @@ export function TableManager({ title, description, adapter, onBack }: TableManag
               <EmptyState
                 icon={Table2}
                 title="暂无数据表"
-                description="点击上方「新建表」创建,或导入 .sql"
+                description="点击「新建表」创建,或导入 .sql"
               />
             )
           ) : (
@@ -876,7 +876,7 @@ export function TableManager({ title, description, adapter, onBack }: TableManag
                 <EmptyState
                   icon={Database}
                   title="暂无数据"
-                  description="该表还没有数据,点击上方「新增行」插入第一条"
+                  description="点击「新增行」插入第一条"
                 />
               ) : (
                 <div className="lp-scroll overflow-x-auto">

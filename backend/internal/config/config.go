@@ -12,10 +12,11 @@ const Version = "0.7.3"
 
 // Config 面板运行配置。
 type Config struct {
-	Port    string // 监听端口
-	DataDir string // 数据目录
-	Dist    string // 前端静态资源目录,空表示仅提供 API
-	WWWRoot string // 静态站点默认根目录基址
+	Port          string // 监听端口
+	DataDir       string // 数据目录
+	Dist          string // 前端静态资源目录,空表示仅提供 API
+	HomeBase      string // 每用户家目录基址,默认 /home(家目录为 <HomeBase>/<username>)
+	LegacyWWWRoot string // 旧版用户目录基址(<DataDir>/wwwroot),仅作启动迁移源
 }
 
 // Load 从环境变量加载配置并解析最终生效值。
@@ -25,7 +26,8 @@ func Load() *Config {
 		DataDir: resolveDataDir(),
 		Dist:    resolveDist(),
 	}
-	cfg.WWWRoot = resolveWWWRoot(cfg.DataDir)
+	cfg.HomeBase = resolveHomeBase(cfg.DataDir)
+	cfg.LegacyWWWRoot = resolveLegacyWWWRoot(cfg.DataDir)
 	if cfg.Dist == "" {
 		log.Printf("[litepanel] 未检测到前端静态资源目录,仅提供 API")
 	}
@@ -50,10 +52,25 @@ func resolveDataDir() string {
 	return "./data"
 }
 
-// resolveWWWRoot 环境变量 LITEPANEL_WWWROOT 覆盖,默认 <DataDir>/wwwroot。
-func resolveWWWRoot(dataDir string) string {
+// resolveHomeBase 每用户家目录基址:LITEPANEL_HOME_BASE 覆盖;
+// root 面板默认 /home(真实系统家目录);非 root(开发环境)无权写 /home,
+// 回退 <DataDir>/home,保证本地开发与测试不触碰系统目录。
+func resolveHomeBase(dataDir string) string {
+	if v := os.Getenv("LITEPANEL_HOME_BASE"); v != "" {
+		return filepath.Clean(v)
+	}
+	if os.Geteuid() == 0 {
+		return "/home"
+	}
+	return filepath.Join(dataDir, "home")
+}
+
+// resolveLegacyWWWRoot 旧版用户目录基址,仅供启动时迁移到家目录:
+// LITEPANEL_WWWROOT 旧覆盖仍识别(指向旧目录位置),默认 <DataDir>/wwwroot。
+// 该变量不再决定新站点落点,新落点由 HomeBase 决定。
+func resolveLegacyWWWRoot(dataDir string) string {
 	if v := os.Getenv("LITEPANEL_WWWROOT"); v != "" {
-		return v
+		return filepath.Clean(v)
 	}
 	return filepath.Join(dataDir, "wwwroot")
 }

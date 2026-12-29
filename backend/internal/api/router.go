@@ -86,6 +86,7 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	authed.GET("/sites/dns-check", s.siteDNSCheck)
 	// v0.8 伪静态模板(认证即可;静态路径,须先于 /sites/:id 注册)
 	authed.GET("/sites/rewrite-templates", s.rewriteTemplates)
+	authed.POST("/sites/cert-upload", s.uploadSiteCert) // 手动上传证书(文件或粘贴 PEM)
 	// gin 路由树对「静态兄弟 + 参数子路径」组合敏感:深层参数路径须先于浅层注册,否则 /sites/:id/logs 匹配不到
 	authed.GET("/sites/:id/logs", s.siteLogs)
 	authed.GET("/sites/:id/php-logs", s.sitePHPLogs)

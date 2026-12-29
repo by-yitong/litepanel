@@ -116,7 +116,7 @@ export function ImagesTab() {
           <EmptyState
             icon={Container}
             title="暂无镜像"
-            description="通过「拉取镜像」或应用安装后,镜像会出现在这里"
+            description="点击「拉取镜像」添加"
           />
         ) : (
           <div className="overflow-x-auto">
@@ -190,7 +190,7 @@ export function ImagesTab() {
         <Dialog
           open
           title="拉取镜像"
-          description="镜像拉取为异步任务,可在任务面板查看进度"
+          description="进度见任务面板"
           onClose={closePull}
         >
           <div className="space-y-4">
@@ -198,7 +198,7 @@ export function ImagesTab() {
               label="镜像名"
               name="pull-image"
               placeholder="如 nginx:alpine"
-              hint="支持 registry 之外的完整镜像引用,自动使用 latest 可省略标签"
+              hint="可省略标签(默认 latest)"
               value={imageName}
               error={imageError ?? undefined}
               autoFocus
@@ -209,7 +209,6 @@ export function ImagesTab() {
               name="pull-registry"
               value={registryId}
               onChange={(e) => setRegistryId(e.target.value)}
-              hint="选择已认证的私有仓库作为拉取来源"
             >
               <option value="">不使用仓库</option>
               {registries.map((registry) => (

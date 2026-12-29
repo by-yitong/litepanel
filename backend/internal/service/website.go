@@ -214,7 +214,7 @@ type WebsiteService struct {
 	configPath string
 	logPath    string
 	siteLogDir string
-	wwwroot    string
+	homeBase   string
 	httpPort   int
 	httpsPort  int
 	mu         sync.Mutex
@@ -228,10 +228,7 @@ type WebsiteService struct {
 }
 
 func newWebsiteService(db *gorm.DB, cfg *config.Config, tm *TaskManager, docker *DockerService, phpFPM *PHPFPMService) *WebsiteService {
-	wwwroot := cfg.WWWRoot
-	if wwwroot == "" {
-		wwwroot = filepath.Join(cfg.DataDir, "wwwroot")
-	}
+	homeBase := homeBaseOf(cfg)
 	nginxDir := filepath.Join(cfg.DataDir, "nginx")
 	return &WebsiteService{
 		DB:         db,
@@ -245,7 +242,7 @@ func newWebsiteService(db *gorm.DB, cfg *config.Config, tm *TaskManager, docker 
 		configPath: filepath.Join(nginxDir, "nginx.conf"),
 		logPath:    filepath.Join(nginxDir, "nginx.log"),
 		siteLogDir: filepath.Join(cfg.DataDir, "logs", "sites"),
-		wwwroot:    wwwroot,
+		homeBase:   homeBase,
 		// 端口 env:新名优先,旧 Caddy 名兼容存量部署
 		httpPort:  envIntOrDefault2("LITEPANEL_NGINX_HTTP_PORT", "LITEPANEL_CADDY_HTTP_PORT", nginxDefaultHTTPPort),
 		httpsPort: envIntOrDefault2("LITEPANEL_NGINX_HTTPS_PORT", "LITEPANEL_CADDY_HTTPS_PORT", nginxDefaultHTTPSPort),
@@ -254,34 +251,42 @@ func newWebsiteService(db *gorm.DB, cfg *config.Config, tm *TaskManager, docker 
 	}
 }
 
-// WWWRootBase 静态站点默认根目录基址(/api/v1/sites/options 用):
-// v0.7.1 起统一规则——任何已登录用户(含 admin)都返回 <wwwroot>/<username>,
-// 磁盘层级不再区分角色(目录不预创建,建站时自然生成);viewer 缺失时退回 wwwroot 根。
+// WWWRootBase 静态站点默认根目录基址(/api/v1/sites/options 用,字段名保留兼容):
+// 任何已登录用户(含 admin)都返回真实家目录下的 www 子目录
+// /home/<username>/www;viewer 缺失时退回家目录基址。
 func (s *WebsiteService) WWWRootBase(viewer *Viewer) string {
 	if viewer != nil && viewer.Username != "" {
-		return filepath.Join(s.wwwroot, viewer.Username)
+		return UserWWWDir(s.homeBase, viewer.Username)
 	}
-	return s.wwwroot
+	return s.homeBase
 }
 
-// wwwrootBaseOf 归属用户的静态根目录基址(站点更新时按资源归属人推导;与 WWWRootBase 同规则)。
-func (s *WebsiteService) wwwrootBaseOf(user *model.User) string {
+// HomeDir 用户真实家目录 /home/<username>(文件管理器/终端根)。
+func (s *WebsiteService) HomeDir(viewer *Viewer) string {
+	if viewer != nil && viewer.Username != "" {
+		return UserHomeDir(s.homeBase, viewer.Username)
+	}
+	return s.homeBase
+}
+
+// wwwBaseOf 归属用户的静态根目录基址(站点更新时按资源归属人推导)。
+func (s *WebsiteService) wwwBaseOf(user *model.User) string {
 	if user != nil && user.Username != "" {
-		return filepath.Join(s.wwwroot, user.Username)
+		return UserWWWDir(s.homeBase, user.Username)
 	}
-	return s.wwwroot
+	return s.homeBase
 }
 
-// ownerBase 按站点归属用户推导基址;归属人不存在(历史数据)时退回 wwwroot 根。
+// ownerBase 按站点归属用户推导基址;归属人不存在(历史数据)时退回家目录基址。
 func (s *WebsiteService) ownerBase(userID uint) string {
 	if userID == 0 {
-		return s.wwwroot
+		return s.homeBase
 	}
 	var user model.User
 	if err := s.DB.First(&user, userID).Error; err != nil {
-		return s.wwwroot
+		return s.homeBase
 	}
-	return s.wwwrootBaseOf(&user)
+	return s.wwwBaseOf(&user)
 }
 
 func envIntOrDefault2(key, legacyKey string, def int) int {
@@ -542,12 +547,10 @@ func (s *WebsiteService) startInternal(skipValidate bool) error {
 	if bin == "" {
 		return Errf(400, "Nginx 未安装")
 	}
-	confs, mainContent, enabled, err := s.renderAllConfs()
+	// Nginx 启停与站点解耦:无启用站点也可启动,default_server 返回 404
+	confs, mainContent, _, err := s.renderAllConfs()
 	if err != nil {
 		return err
-	}
-	if enabled == 0 {
-		return Errf(400, "没有启用的站点,先创建并启用站点再启动 Nginx")
 	}
 	if err := s.ensureNginxDirs(); err != nil {
 		return err
@@ -920,17 +923,13 @@ func (s *WebsiteService) prevalidateSite(site *model.Site) error {
 }
 
 // applyConfig 站点变更后统一管线:渲染 → nginx -t → 落盘 → 热加载/自动拉起。
-// 零启用站点停进程;用户显式停止后不自动拉起。
+// Nginx 与站点解耦:停用/删除最后一个站点不自动停 Nginx(仅显式 stop 才停);
+// 未运行时有启用站点则自动拉起(建第一个站点即拉起),零启用不擅自拉起;
+// 用户显式停止后站点变更不自动拉起。
 func (s *WebsiteService) applyConfig() error {
 	confs, mainContent, enabled, err := s.renderAllConfs()
 	if err != nil {
 		return err
-	}
-	if enabled == 0 {
-		if err := s.writeAllConfs(confs, mainContent); err != nil {
-			return err
-		}
-		return s.Stop()
 	}
 	if err := s.validateConfs(mainContent, confs, 0, ""); err != nil {
 		return err
@@ -949,7 +948,7 @@ func (s *WebsiteService) applyConfig() error {
 	s.mu.Lock()
 	stopped := s.stopped
 	s.mu.Unlock()
-	if s.IsInstalled() && !stopped {
+	if s.IsInstalled() && !stopped && enabled > 0 {
 		return s.startInternal(true)
 	}
 	return nil
@@ -1008,12 +1007,9 @@ func (s *WebsiteService) ReadConfig() (string, error) {
 		return string(data), nil
 	}
 	if os.IsNotExist(err) {
-		_, mainContent, enabled, err := s.renderAllConfs()
+		_, mainContent, _, err := s.renderAllConfs()
 		if err != nil {
 			return "", err
-		}
-		if enabled == 0 {
-			return "", nil
 		}
 		return mainContent, nil
 	}
@@ -1238,7 +1234,7 @@ func (s *WebsiteService) rootViewOf(viewer *Viewer, site *model.Site) string {
 		return site.Root
 	}
 	if site.UserID == viewer.ID {
-		base := s.WWWRootBase(viewer)
+		base := s.HomeDir(viewer)
 		root := filepath.Clean(site.Root)
 		if pathWithin(base, root) {
 			if rel, err := filepath.Rel(base, root); err == nil {
@@ -1363,9 +1359,12 @@ func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Si
 	if err := s.ensureStaticRoot(site.Root, site.Domains[0], site.Type); err != nil {
 		return nil, err
 	}
-	// 普通用户站点文件属主归本人(终端/PHP/应用以本人身份运行可写)
-	if viewer != nil && !viewer.IsAdmin {
-		ensureOrdinaryOwnership(s.WWWRootBase(viewer), PanelUID(viewer.ID), nil)
+	// 站点文件属主归本人(终端/PHP/应用以本人身份运行可写);家目录结构先补齐
+	if viewer != nil {
+		_ = EnsureUserHome(&model.User{ID: viewer.ID, Username: viewer.Username}, s.homeBase)
+		if !viewer.IsAdmin {
+			ensureOrdinaryOwnership(s.HomeDir(viewer), PanelUID(viewer.ID), nil)
+		}
 	}
 	site.ID = 0
 	if viewer != nil {
@@ -1389,7 +1388,7 @@ func (s *WebsiteService) CreateSite(viewer *Viewer, site *model.Site) (*model.Si
 
 // UpdateSite 应用可选字段变更并校验(type 不可变),成功后重生成该站 .conf(validate+落盘)并热加载。
 // Waf 指针语义与 Hotlink/AccessCtl 一致:整体替换,nil=不修改。
-// root 缺省回填按站点归属用户的 wwwroot 基址推导;RawMode 站点被重新生成覆盖后复位 false;
+// root 缺省回填按站点归属用户的 ~/www 基址推导;RawMode 站点被重新生成覆盖后复位 false;
 // phpVersion 变更后异步拉起对应版本实例(v0.16)。
 func (s *WebsiteService) UpdateSite(site *model.Site, req SiteUpdate) (*model.Site, error) {
 	if req.Type != nil && *req.Type != site.Type {
@@ -1656,7 +1655,7 @@ func (s *WebsiteService) SharedSiteMounts(viewer *Viewer) []SharedSiteMount {
 		}
 		owner := names[site.UserID]
 		prefix, mountable := s.ShareMountPrefixFor(site, owner)
-		if !mountable { // 非 static/根目录为空/归属用户名缺失/根目录在 wwwroot 之外
+		if !mountable { // 非 static/根目录为空/归属用户名缺失/根目录在家目录之外
 			continue
 		}
 		if seen[prefix] {
@@ -1679,15 +1678,15 @@ func (s *WebsiteService) SharedSiteMounts(viewer *Viewer) []SharedSiteMount {
 }
 
 // ShareMountPrefixFor 站点作为被共享挂载时的用户视角前缀(v0.7 安全边界):
-// 仅 static 且 Root 非空且 Root 位于面板 wwwroot 内的站点可挂载——防止归属人或
-// 持 manage 的被共享者把 root 改到 wwwroot 之外,再借共享挂载获得任意路径的文件浏览。
+// 仅 static 且 Root 非空且 Root 位于归属人真实家目录内的站点可挂载——防止归属人或
+// 持 manage 的被共享者把 root 改到家目录之外,再借共享挂载获得任意路径的文件浏览。
 // /shares/mine 与文件管理器挂载共用此口径,保证一致。
 func (s *WebsiteService) ShareMountPrefixFor(site *model.Site, ownerUsername string) (string, bool) {
 	if site == nil || site.Mode != model.SiteModeStatic || site.Root == "" || ownerUsername == "" {
 		return "", false
 	}
 	root := filepath.Clean(site.Root)
-	if !pathWithin(s.wwwroot, root) {
+	if !pathWithin(UserHomeDir(s.homeBase, ownerUsername), root) {
 		return "", false
 	}
 	return SharedMountPrefix(ownerUsername, root), true
@@ -1722,8 +1721,8 @@ func (s *WebsiteService) validateSiteType(site *model.Site) error {
 
 // applySiteType 按 Type 推导 Mode 并处理 root(纯推导,无目录副作用;建目录由 CreateSite 在
 // 全部校验通过后调 ensureStaticRoot):
-//   - static/php → mode=static;root 为空时自动取 <base>/<主域名>(base 为归属用户的 wwwroot 基址,
-//     v0.7.1 起统一为 <wwwroot>/<username>,admin 亦不例外;v0.5~v0.7 admin 为 wwwroot 根)
+//   - static/php → mode=static;root 为空时自动取 <base>/<主域名>
+//     (base 为归属用户 ~/www,即 /home/<username>/www,admin 亦不例外)
 //   - 其余类型 → mode=proxy;忽略/清空 root,不创建目录
 func (s *WebsiteService) applySiteType(site *model.Site, base string) error {
 	if site.Type == model.SiteTypeStatic || site.Type == model.SiteTypePHP {

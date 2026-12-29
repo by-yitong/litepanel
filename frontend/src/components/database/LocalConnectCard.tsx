@@ -26,7 +26,6 @@ export const LocalConnectCard = memo(function LocalConnectCard({
         </span>
         <div className="min-w-0">
           <p className="text-sm font-medium text-slate-900">检测到本机 {engineLabel} · 未接入</p>
-          <p className="mt-0.5 text-xs text-slate-500">服务运行中,一键接入后即可管理</p>
         </div>
       </div>
       <Button variant="primary" className="shrink-0" onClick={onConnect}>

@@ -266,7 +266,7 @@ export function StoreInstallDrawer({ app, onClose }: StoreInstallDrawerProps) {
             <TextField
               label="应用名称"
               name="store-name"
-              hint="应用实例名,全局唯一"
+              hint="全局唯一"
               value={name}
               error={nameError ?? undefined}
               onChange={(e) => setName(e.target.value)}
@@ -360,7 +360,7 @@ export function StoreInstallDrawer({ app, onClose }: StoreInstallDrawerProps) {
               {portsError ? (
                 <p className="lp-error-text">{portsError}</p>
               ) : (
-                <p className="mt-1.5 text-xs text-slate-400">默认使用模板端口,仅宿主机端口可修改</p>
+                <p className="mt-1.5 text-xs text-slate-400">仅宿主机端口可修改</p>
               )}
             </section>
           ) : null}
@@ -385,7 +385,7 @@ export function StoreInstallDrawer({ app, onClose }: StoreInstallDrawerProps) {
 
           {installDone ? (
             <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-ok-ink">
-              安装任务已创建,镜像拉取与容器启动进度已在任务日志弹窗中实时展示。
+              安装任务已创建,进度见任务日志。
             </p>
           ) : null}
 

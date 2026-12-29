@@ -37,8 +37,8 @@ func terminalWSHandler(svc *service.TerminalService, audit *service.AuditService
 			return
 		}
 		// 普通用户:bubblewrap 隔离,只能操作本人目录与被共享目录。
-		home := website.WWWRootBase(viewer)
-		_ = os.MkdirAll(home, 0o755)
+		home := website.HomeDir(viewer)
+		_ = os.MkdirAll(home, 0o711)
 		svc.StartSandboxed(conn, &service.TerminalSandbox{
 			UserID:   viewer.ID,
 			Username: viewer.Username,

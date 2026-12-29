@@ -12,9 +12,9 @@ import { Spinner } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 
 const FEATURES = [
-  { icon: Boxes, title: '应用管理', description: 'Docker 与本地进程统一编排,实时日志跟进' },
-  { icon: Layers, title: '运行环境', description: 'Node / Python / Java / Go 多版本即装即用' },
-  { icon: Container, title: '容器与任务', description: '容器操作、后台任务进度一站式掌握' },
+  { icon: Boxes, title: '应用管理' },
+  { icon: Layers, title: '运行环境' },
+  { icon: Container, title: '容器与任务' },
 ] as const
 
 type LoginMode = 'password' | 'qr'
@@ -194,26 +194,21 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-full">
       {/* 品牌栏(墨色,与面板侧栏同源):窄屏隐藏 */}
-      <aside className="hidden w-[420px] shrink-0 flex-col justify-between bg-chrome p-10 text-white md:flex">
+      <aside className="hidden w-[420px] shrink-0 flex-col justify-center gap-16 bg-chrome p-10 text-white md:flex">
         <div className="flex items-center gap-3">
           <BrandLogo size={40} />
           <div>
             <p className="text-lg font-semibold tracking-wide">LitePanel</p>
-            <p className="text-sm text-on-chrome-muted">轻量服务器管理面板</p>
           </div>
         </div>
         <div className="space-y-6">
-          {FEATURES.map(({ icon: Icon, title, description }) => (
-            <div key={title} className="flex items-start gap-3">
-              <Icon className="mt-0.5 size-5 shrink-0 text-on-chrome-accent" aria-hidden />
-              <div>
-                <p className="text-sm font-medium">{title}</p>
-                <p className="mt-0.5 text-sm leading-relaxed text-on-chrome-muted">{description}</p>
-              </div>
+          {FEATURES.map(({ icon: Icon, title }) => (
+            <div key={title} className="flex items-center gap-3">
+              <Icon className="size-5 shrink-0 text-on-chrome-accent" aria-hidden />
+              <p className="text-sm font-medium">{title}</p>
             </div>
           ))}
         </div>
-        <p className="text-xs text-on-chrome-faint">在浏览器中管理你的服务器,保持轻量。</p>
       </aside>
 
       {/* 登录表单 */}
@@ -224,13 +219,9 @@ export default function LoginPage() {
               <BrandLogo size={36} />
               <div>
                 <p className="text-sm font-semibold text-slate-900">LitePanel</p>
-                <p className="text-xs text-slate-500">轻量服务器管理面板</p>
               </div>
             </div>
             <h1 className="text-lg font-semibold text-slate-900">登录</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              {mode === 'qr' ? '使用 LitePanel App 扫码登录' : '使用面板账号登录'}
-            </p>
           </div>
           <Tabs value={mode} onValueChange={(v) => setMode(v as LoginMode)}>
             <TabsList aria-label="登录方式" className="mb-5 w-full rounded-lg bg-canvas p-1">

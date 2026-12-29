@@ -735,7 +735,7 @@ func TestShareMountWwwrootContainment(t *testing.T) {
 		Domains: []string{"inside.example.com"},
 		Type:    model.SiteTypeStatic,
 		Mode:    model.SiteModeStatic,
-		Root:    filepath.Join(ws.wwwroot, "alice", "inside.example.com"),
+		Root:    filepath.Join(ws.homeBase, "alice", "www", "inside.example.com"),
 		Enabled: true,
 	}
 	if err := ws.DB.Create(site).Error; err != nil {
@@ -752,9 +752,9 @@ func TestShareMountWwwrootContainment(t *testing.T) {
 		t.Fatalf("创建共享授权失败: %v", err)
 	}
 
-	// wwwroot 内 → 可挂载且前缀正确(含 manage → 可写)
+	// 家目录内 → 可挂载且前缀正确(含 manage → 可写)
 	if _, ok := ws.ShareMountPrefixFor(site, "alice"); !ok {
-		t.Fatal("wwwroot 内的 static 根目录应可挂载")
+		t.Fatal("家目录内的 static 根目录应可挂载")
 	}
 	mounts := ws.SharedSiteMounts(bob)
 	if len(mounts) != 1 || mounts[0].Prefix != "/@shared/alice/inside.example.com" || !mounts[0].Writable {
@@ -800,7 +800,7 @@ func TestRootView(t *testing.T) {
 		}
 	}
 
-	insideRoot := filepath.Join(ws.wwwroot, "alice", "inside.example.com")
+	insideRoot := filepath.Join(ws.homeBase, "alice", "www", "inside.example.com")
 	sites := []model.Site{
 		{UserID: alice.ID, Domains: []string{"inside.example.com"}, Type: model.SiteTypeStatic, Mode: model.SiteModeStatic, Root: insideRoot, Enabled: true},
 		{UserID: alice.ID, Domains: []string{"outside.example.com"}, Type: model.SiteTypeStatic, Mode: model.SiteModeStatic, Root: filepath.Join(t.TempDir(), "outside.example.com"), Enabled: true},
@@ -834,8 +834,8 @@ func TestRootView(t *testing.T) {
 	}
 
 	// 归属人 → 家目录视角;牢笼外根目录 → 空(不可达)
-	if got := ws.rootViewOf(alice, inside); got != "/home/alice/inside.example.com" {
-		t.Fatalf("归属人 rootView 应为 /home/alice/inside.example.com: got %q", got)
+	if got := ws.rootViewOf(alice, inside); got != "/home/alice/www/inside.example.com" {
+		t.Fatalf("归属人 rootView 应为 /home/alice/www/inside.example.com: got %q", got)
 	}
 	if got := ws.rootViewOf(alice, outside); got != "" {
 		t.Fatalf("牢笼外根目录 rootView 应为空: got %q", got)

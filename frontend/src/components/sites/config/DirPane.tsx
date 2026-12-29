@@ -1,6 +1,6 @@
 /**
  * 功能页 2:网站目录(设计文档第一节表格)。
- * 根目录 = wwwrootBase 前缀(只读)+ 可编辑后缀;运行目录 runDir 为 root 下相对子目录
+ * 根目录 = wwwrootBase 前缀(只读,/home/<username>/www)+ 可编辑后缀;运行目录 runDir 为 root 下相对子目录
  * (如 public);防跨站 openBasedir 仅 php 站点显示。保存 → PUT root/runDir/openBasedir。
  * 非 root 型站点(node/go/…/proxy,无根目录概念)整页仅显示说明。
  */
@@ -67,9 +67,9 @@ export function DirPane({ site, canManage, onSaved }: PaneProps) {
 
   if (!usesRoot) {
     return (
-      <PaneSection title="网站目录" description="当前站点类型通过上游地址对外提供服务,不使用网站目录">
+      <PaneSection title="网站目录">
         <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-          该类型站点的流量经反向代理转发至上游,无需配置根目录;上游与路径代理请在「反向代理」页维护。
+          该类型不使用网站目录,上游在「反向代理」页维护。
         </p>
       </PaneSection>
     )
@@ -80,7 +80,6 @@ export function DirPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="网站目录"
-      description="站点根目录与运行目录;保存后 Nginx 立即按新目录对外服务"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">
@@ -125,7 +124,7 @@ export function DirPane({ site, canManage, onSaved }: PaneProps) {
           label="运行目录"
           name="cfg-run-dir"
           placeholder="留空使用根目录;如 public"
-          hint="root 下的相对子目录(如框架入口所在目录),留空表示直接使用根目录"
+          hint="root 下的相对子目录,留空使用根目录"
           spellCheck={false}
           className="font-mono text-xs"
           disabled={!canManage}
@@ -137,9 +136,7 @@ export function DirPane({ site, canManage, onSaved }: PaneProps) {
           <div className="flex items-center justify-between gap-3 rounded-lg bg-raised px-3 py-2.5">
             <div className="min-w-0">
               <p className="text-sm font-medium text-slate-700">防跨站攻击(open_basedir)</p>
-              <p className="mt-0.5 text-xs text-slate-400">
-                限制 PHP 仅可访问站点目录与 /tmp,多站点间互相隔离
-              </p>
+              <p className="mt-0.5 text-xs text-slate-400">限制 PHP 仅可访问站点目录与 /tmp</p>
             </div>
             <Switch
               checked={openBasedir}

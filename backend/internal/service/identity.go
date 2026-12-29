@@ -12,7 +12,7 @@ import (
 	"litepanel/internal/model"
 )
 
-// 普通用户运行身份:面板用户不是系统用户,映射到专属 uid/gid 段(100000+用户ID),
+// 普通用户运行身份:面板用户同步建真实系统用户,uid/gid 映射段 100000+用户ID,
 // 终端与普通用户创建的网站/本地应用默认以此身份运行,绝不以 root 运行。
 // 管理员创建的应用保持可配置(RunUser),不受此映射强制。
 const panelUIDBase = 100000
@@ -38,11 +38,11 @@ func ordinaryCredential(db *gorm.DB, ownerID uint) (*syscall.Credential, *model.
 
 // chownIfOwnHome dir 位于本人家目录内时递归同步属主(降权执行前保证可写);
 // 家目录外不触碰,防把系统目录属主改掉。
-func chownIfOwnHome(wwwRoot string, owner *model.User, dir string) {
-	if owner == nil || dir == "" || wwwRoot == "" {
+func chownIfOwnHome(homeBase string, owner *model.User, dir string) {
+	if owner == nil || dir == "" || homeBase == "" {
 		return
 	}
-	home := filepath.Join(wwwRoot, owner.Username)
+	home := UserHomeDir(homeBase, owner.Username)
 	clean := filepath.Clean(dir)
 	if clean == home || strings.HasPrefix(clean, home+string(filepath.Separator)) {
 		uid := PanelUID(owner.ID)

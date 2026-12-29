@@ -76,7 +76,7 @@
 
 ### POST /api/v1/auth/setup
 
-首次初始化管理员(公开)。已初始化 → 400;username 需 3-32 字符、password ≥ 8 位,否则 400。
+首次初始化管理员(公开)。已初始化 → 400;username 需 3-32 字符、以小写字母或下划线开头、只能含小写字母/数字/下划线/连字符(`^[a-z_][a-z0-9_-]{2,31}$`),且不得为系统保留名(root/www-data/nginx/mysql/postgres/redis/docker/nobody/daemon/bin/sys/systemd-network/systemd-resolve/messagebus/sshd/ftp/www/git/ubuntu/debian/centos;`admin` 允许);password ≥ 8 位,否则 400。创建管理员同步创建同名系统用户(nologin),家目录 `/home/<username>`(权限 711)。
 
 请求:
 
@@ -857,9 +857,9 @@ Task 模型:
 
 - 二进制:系统 nginx(依次探测 `LITEPANEL_NGINX_BIN`、`/usr/sbin/nginx`、`/usr/bin/nginx`、`/usr/local/sbin/nginx`、`/usr/local/bin/nginx`、PATH、`<dataDir>/nginx/nginx`);配置:`dataDir/nginx/nginx.conf`(主文件,含全局/http 配置、默认 server 与 `include <dataDir>/nginx/sites/*.conf`,每站 server 块在 `dataDir/nginx/sites/site-<ID>.conf`);日志:`dataDir/nginx/nginx.log`;ACME webroot:`dataDir/nginx/acme-webroot`
 - 监听端口默认 80/443,可用环境变量 `LITEPANEL_NGINX_HTTP_PORT` / `LITEPANEL_NGINX_HTTPS_PORT` 覆盖(兼容旧名 `LITEPANEL_CADDY_HTTP_PORT` / `LITEPANEL_CADDY_HTTPS_PORT`)
-- 进程策略与本地应用一致:**面板退出时停止 Nginx**;面板启动时若已安装且存在 `enabled=true` 站点则自动拉起。用户显式 stop 后站点变更不再自动拉起,start/restart 后恢复。零启用站点停进程
+- 进程策略与本地应用一致:**面板退出时停止 Nginx**;面板启动时若已安装且存在 `enabled=true` 站点则自动拉起。用户显式 stop 后站点变更不再自动拉起,start/restart 后恢复。Nginx 启停与站点解耦:无启用站点也可启动(default_server 返回 404),停用/删除最后一个站点不自动停 Nginx,仅用户显式 stop 才停
 - 站点变更统一管线:渲染全部站点 .conf → 组装到临时目录执行真 `nginx -t`(二进制已安装时;失败返回 500 带 stderr 摘要且**不落盘、不落库**)→ 通过后原子落盘 → 已运行则 SIGHUP 热加载,未运行且未显式停止则自动启动;**热加载失败返回 500**(message 含 nginx 输出摘要),站点数据已保存
-- HTTPS 三模式:`http` 仅 HTTP;`manual` 自有证书(HTTPS + HTTP 301 跳转);`auto` 由 certbot 以 HTTP-01 自动签发/续期——域名必须解析到本机且 80 端口可达,**通配符域名不支持**;未签发前站点先以 HTTP 服务并保留 `/.well-known/acme-challenge/` 路径,签发成功后自动切换 HTTPS;面板每 12 小时巡检续期(到期前 30 天内续),单站签发失败有 1 小时冷却防打爆 Let's Encrypt 限流。证书位于 `/etc/letsencrypt/live/<首个域名>/`(可用 `LITEPANEL_LETSENCRYPT_DIR` 覆盖根目录)
+- HTTPS 三模式(界面文案:关闭/手动上传/申请免费 SSL,建站默认关闭):`http` 关闭,仅 HTTP;`manual` 手动上传证书(HTTPS + HTTP 301 跳转,经 `POST /sites/cert-upload` 上传文件或粘贴 PEM,后端校验格式与证书私钥匹配后存 `<DataDir>/nginx/certs/<指纹>/` 权限 0600,返回 certPath/keyPath 再填入建站请求;手填服务器路径仍兼容);`auto` 申请免费 SSL,由 certbot 以 HTTP-01 自动签发/续期——域名必须解析到本机且 80 端口可达,**通配符域名不支持**;未签发前站点先以 HTTP 服务并保留 `/.well-known/acme-challenge/` 路径,签发成功后自动切换 HTTPS;面板每 12 小时巡检续期(到期前 30 天内续),单站签发失败有 1 小时冷却防打爆 Let's Encrypt 限流。证书位于 `/etc/letsencrypt/live/<首个域名>/`(可用 `LITEPANEL_LETSENCRYPT_DIR` 覆盖根目录)
 - 站点访问日志:每个 `enabled=true` 站点块内输出 `access_log`(JSON 格式 `litepanel_json`),独立落盘到 `dataDir/logs/sites/site-<ID>.log`(10MB 滚动保留 3 份);WAF 命中请求另以 `litepanel_waf` 格式写入同文件供事件采集;查看接口见 [GET /sites/:id/logs](#get-apiv1sitesidlogstail200follow01)
 
 ### GET /api/v1/websites/status
@@ -1040,9 +1040,9 @@ Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` �
 - `shared`/`sharedPerms`(v0.7):当前用户为被共享者时 `shared=true` 且 `sharedPerms` 为其享有的权限(恒含 `view`);归属人/admin 行恒为 `false`/`[]`(非 null)。操作权限矩阵:PUT 与 enable/disable 需 `manage`(不足 → 403 `无权修改该站点`),DELETE 需 `delete`(不足 → 403 `无权删除该站点`);详见 [docs/api/website.md](api/website.md)
 - `type` 站点类型,取 `static` / `php` / `node` / `go` / `python` / `java` / `docker` / `proxy` / `binary`(前端建站弹窗的 9 个分类 tab)
 - `mode` 由服务端按 `type` 推导存储(`static`/`php` → `static`,其余 7 种 → `proxy`),客户端传入的 `mode` 一律忽略;`php` 类型需已安装 PHP 运行环境(见下);`binary` 类型为 v0.10.1 新增——建站即建本地进程应用,Nginx 反代至 `127.0.0.1:<port>`,详见 [POST /sites](#post-apiv1sites) 与 [docs/api/website.md](api/website.md) 的 binary 站点一节
-- `php` 类型按 static 站点处理:`root` 缺省自动取 `<wwwroot>/<主域名>`、创建目录与占位 `index.php`(PHP 代码,输出含域名的占位页);nginx.conf 输出 `root` + `index` + `fastcgi_pass unix:<socket>`;创建/enable 后自动拉起对应版本实例。**`phpVersion`(v0.16)**:PHP 站点版本(`major.minor`,如 `8.2`),建站缺省回填默认运行环境 minor(响应中 php 站点恒非空,其他类型恒空串);版本切换见 [PUT /sites/:id](#put-apiv1sitesid),实例机制见 [PHP-FPM](#php-fpmphp-站点运行时)
+- `php` 类型按 static 站点处理:`root` 缺省自动取 `<wwwrootBase>/<主域名>`(即 `/home/<username>/www/<主域名>`)、创建目录与占位 `index.php`(PHP 代码,输出含域名的占位页);nginx.conf 输出 `root` + `index` + `fastcgi_pass unix:<socket>`;创建/enable 后自动拉起对应版本实例。**`phpVersion`(v0.16)**:PHP 站点版本(`major.minor`,如 `8.2`),建站缺省回填默认运行环境 minor(响应中 php 站点恒非空,其他类型恒空串);版本切换见 [PUT /sites/:id](#put-apiv1sitesid),实例机制见 [PHP-FPM](#php-fpmphp-站点运行时)
 - `upstreamAppId` 为 `number|null`,指向面板内应用;指向 docker 应用时生成 `proxy_pass http://127.0.0.1:<该应用第一个 host 端口>;`,否则用 `upstream` 字符串(无 scheme 自动补 `http://`)
-- `httpsMode` 取 `auto`(自动证书)/`http`(仅 HTTP)/`manual`(自定义证书,提供 `certPath`/`keyPath`)
+- `httpsMode` 取 `auto`(申请免费 SSL)/`http`(关闭)/`manual`(手动上传,提供 `certPath`/`keyPath`,可先经 `POST /sites/cert-upload` 上传:multipart 字段 `cert`/`key` 文件或 JSON `{certPem,keyPem}`,响应 `{certPath,keyPath,domains,expiresAt}`,校验不过 400 不落盘)
 - `remark` 备注,≤255 字符
 - v0.8 配置面板字段(经 [PUT /sites/:id](#put-apiv1sitesid) 修改,全部可选、未传不修改;未启用的功能不生成任何 Nginx 指令):
   - `runDir` 运行目录:`root` 下相对子目录(如 `public`),Trim `/` 后不含 `..`、不以 `/` 开头,≤128 字符;生成 `root * <root>/<runDir>`
@@ -1063,13 +1063,13 @@ Site 模型(v0.8 起含配置面板字段;`indexDocs`/`redirects`/`proxyRules` �
 
 ### GET /api/v1/sites/options
 
-建站可选项(需认证)。`wwwrootBase` 为 static 站点的默认根目录基址(`LITEPANEL_WWWROOT` 覆盖,默认 `<DataDir>/wwwroot`);**v0.7.1 起统一规则:任何用户(含 admin)都返回 `<wwwroot>/<username>`**(static/php 站点 root 缺省取 `<wwwrootBase>/<主域名>`;v0.5~v0.7 admin 曾返回 wwwroot 根——存量站点 root 已落库不受影响,仅新建站点走新默认值)。
+建站可选项(需认证)。`wwwrootBase` 为 static/php 站点的默认根目录基址,任何用户(含 admin)均为 `/home/<username>/www`(字段名保留兼容;家目录基址可用 `LITEPANEL_HOME_BASE` 覆盖,默认 `/home`);`homeDir` 为当前用户家目录 `/home/<username>`。static/php 站点 root 缺省取 `<wwwrootBase>/<主域名>`。旧版 `<DataDir>/wwwroot/<username>` 目录在启动时自动迁移到家目录(`LITEPANEL_WWWROOT` 仅作迁移源,已废弃)。
 
 ```json
 // 200(admin)
-{ "code": 0, "message": "success", "data": { "wwwrootBase": "/opt/litepanel/wwwroot/admin" } }
+{ "code": 0, "message": "success", "data": { "wwwrootBase": "/home/admin/www", "homeDir": "/home/admin" } }
 // 200(普通用户 alice)
-{ "code": 0, "message": "success", "data": { "wwwrootBase": "/opt/litepanel/wwwroot/alice" } }
+{ "code": 0, "message": "success", "data": { "wwwrootBase": "/home/alice/www", "homeDir": "/home/alice" } }
 ```
 
 ### POST /api/v1/sites
@@ -1394,7 +1394,7 @@ User 模型:
 
 - `role` 取 `admin` / `user`;`status` 取 `enabled` / `disabled`(禁用后该用户令牌立即失效,无法登录)
 - `appCount`/`siteCount` 为名下应用/站点计数(删除保护提示用)
-- 密码哈希不返回;创建/重置密码时密码 ≥ 8 位、用户名 3-32 字符(同 setup 校验)
+- 密码哈希不返回;创建/重置密码时密码 ≥ 8 位;username 需 3-32 字符、以小写字母或下划线开头、只能含小写字母/数字/下划线/连字符(`^[a-z_][a-z0-9_-]{2,31}$`),且不得为系统保留名(root/www-data/nginx/mysql/postgres/redis/docker/nobody/daemon/bin/sys/systemd-network/systemd-resolve/messagebus/sshd/ftp/www/git/ubuntu/debian/centos;`admin` 允许)(同 setup 校验)。创建用户同步创建同名系统用户(nologin),家目录 `/home/<username>`(权限 711),站点默认根 `/home/<username>/www/<主域名>`
 
 ### GET /api/v1/users
 
@@ -1402,7 +1402,7 @@ User 模型:
 
 ### POST /api/v1/users
 
-创建用户(需认证,admin-only)。
+创建用户(需认证,admin-only)。用户名校验同 setup(格式 + 系统保留名黑名单,`admin` 允许);创建成功同步创建同名系统用户(nologin)与家目录 `/home/<username>`(权限 711)。
 
 ```json
 // 请求
@@ -1568,10 +1568,10 @@ AuditLog 模型:
 
 角色权限(v0.6;本节各子文档如与此处冲突,以此处为准):
 
-- **文件管理器 `/files`**(所有登录用户):普通用户根目录锁定 `<wwwroot>/<username>/`,请求路径按用户视角(`/x` → `<root>/x`)翻译并回译响应;路径穿越或符号链接逃逸 → 403 `路径超出可用范围`;首次访问自动建目录。admin 维持全盘绝对路径
+- **文件管理器 `/files`**(所有登录用户):普通用户根目录锁定家目录 `/home/<username>/`,请求路径按用户视角(`/x` → `<root>/x`)翻译并回译响应;路径穿越或符号链接逃逸 → 403 `路径超出可用范围`;首次访问自动建目录。admin 维持全盘绝对路径
 - **计划任务 `/crons`**(所有登录用户):按归属隔离——普通用户仅见/管自己的任务(跨用户 → 404),响应带 `ownerId`/`ownerUsername`;执行产生的 Task 归任务所有者
 - **MySQL `/db`**(读写分离):`GET /db/servers`、`GET|POST /db/servers/:id/databases`、`DELETE /db/servers/:id/databases/:name` 所有登录用户;普通用户建库实际库名自动加 `<username>_` 前缀,仅见/仅可删自己名下的库(跨用户 → 404)。服务器 CRUD/测试、`users`/`grants`/`query`(SQL 控制台)维持 **admin-only**
-- **终端 `/terminal/ws`**(所有登录用户):普通用户会话工作目录 = `<wwwroot>/<username>`;注意面板以单一系统用户运行,终端即该用户完整权限,非安全隔离边界
+- **终端 `/terminal/ws`**(所有登录用户):普通用户会话工作目录 = 家目录 `/home/<username>`;注意面板以单一系统用户运行,终端即该用户完整权限,非安全隔离边界
 - **防火墙 `/firewall`**:`GET /firewall/status` 所有登录用户(只读);`POST /firewall/enable` 与规则增删 **admin-only**
 - **WAF `/waf`**(见 [docs/api/waf.md](api/waf.md)):`GET /waf/status`、`GET /waf/config`、`GET /waf/events`、`GET /waf/stats`、`GET /waf/sites`(P1.5 站点防护集中列表,按站点归属/共享过滤)所有登录用户;`PUT /waf/config` 与 `DELETE /waf/events` **admin-only**;`PUT /waf/sites`(P1.5 批量设置站点 WAF)登录即可、逐站校验 manage 权限
 - 软件商店 `/store`:`GET /store/apps`、`GET /store/apps/:id` 所有登录用户可读;`POST /store/install` 归当前用户(安装出的应用带归属);`installed` 状态按当前用户名下应用计算(普通用户只见自己装过哪些,admin 见全部)。v0.17 起目录存 DB 并动态管理:管理员经 `/admin/store/apps` 增删改条目、经 `/admin/store/sources` 配置应用源从 1Panel 格式仓库同步导入(均 admin-only,同步为 `store_sync` 异步任务),`GET /store/assets/:file` 为公开 logo 资源路由,详见 [docs/api/store.md](api/store.md)。数据库类应用(mysql/mariadb/postgresql/redis/memcached/mongodb)已迁移至系统软件商店原生安装,Docker 目录不再包含
@@ -1590,7 +1590,8 @@ AuditLog 模型:
 | `LITEPANEL_PORT` | `8899` | 监听端口 |
 | `LITEPANEL_DATA_DIR` | `/opt/litepanel`(可写),否则 `./data` | 数据目录(数据库、应用日志、任务日志、运行环境) |
 | `LITEPANEL_DIST` | `../frontend/dist` → `./frontend/dist` | 前端静态资源目录 |
-| `LITEPANEL_WWWROOT` | `<LITEPANEL_DATA_DIR>/wwwroot` | 静态站点默认根目录基址(static 站点 `root` 缺省取 `<wwwroot>/<主域名>`,`GET /api/v1/sites/options` 返回该值) |
+| `LITEPANEL_HOME_BASE` | `/home` | 用户家目录基址(家目录 `<基址>/<username>`,权限 711;static/php 站点 `root` 缺省取 `<基址>/<username>/www/<主域名>`,`GET /api/v1/sites/options` 的 `wwwrootBase`/`homeDir` 据此返回) |
+| `LITEPANEL_WWWROOT` | `<LITEPANEL_DATA_DIR>/wwwroot` | **已废弃**:仅作旧版 `<wwwroot>/<username>` 目录启动自动迁移到家目录的迁移源,不再决定站点根目录 |
 | `LITEPANEL_NGINX_HTTP_PORT` | `80` | Nginx HTTP 监听端口(兼容旧名 `LITEPANEL_CADDY_HTTP_PORT`) |
 | `LITEPANEL_NGINX_HTTPS_PORT` | `443` | Nginx HTTPS 监听端口(兼容旧名 `LITEPANEL_CADDY_HTTPS_PORT`) |
 | `LITEPANEL_PHP_FPM_ADDR` | — | **已废弃**(v0.16 php-fpm 多实例改用 unix socket,`dataDir/php-fpm/<minor>/fpm.sock`;设置该变量不再生效) |

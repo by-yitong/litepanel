@@ -248,7 +248,7 @@ export function WafOverviewTab() {
       <Card>
         <CardHeader
           title="攻击趋势"
-          description={`近 ${days} 天事件总数与拦截数`}
+          description={`近 ${days} 天`}
           actions={
             <div className="flex rounded-lg bg-raised p-0.5" role="group" aria-label="统计范围">
               {([7, 30] as const).map((value) => (

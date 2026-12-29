@@ -8,7 +8,6 @@ export default function StorePage() {
     <div className="space-y-4">
       <header>
         <h1 className="text-xl font-semibold tracking-tight text-slate-900">软件商店</h1>
-        <p className="mt-1 text-sm text-slate-500">原生软件包 + systemd 服务,安装后全机共用</p>
       </header>
 
       <SysStoreSection />

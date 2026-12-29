@@ -75,7 +75,7 @@ export interface RedisKeyDetailDrawerProps {
 /** 键值查看抽屉(按需挂载:仅存在查看目标时渲染) */
 export function RedisKeyDetailDrawer({ serverId, name, onClose }: RedisKeyDetailDrawerProps) {
   return (
-    <Drawer open title={`键值 · ${name}`} description="value 按键类型展示,string 原样、结构化数据转 JSON" onClose={onClose}>
+    <Drawer open title={`键值 · ${name}`} onClose={onClose}>
       <KeyDetailBody serverId={serverId} name={name} />
     </Drawer>
   )

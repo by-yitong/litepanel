@@ -70,7 +70,7 @@ function RegistryCreateDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog open title="添加仓库" description="认证信息保存在面板数据库,不回传密码" onClose={onClose}>
+    <Dialog open title="添加仓库" onClose={onClose}>
       <div className="space-y-4">
         <TextField
           label="名称"
@@ -92,7 +92,6 @@ function RegistryCreateDialog({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between rounded-lg bg-slate-50/60 px-3 py-2.5">
           <div>
             <p className="text-sm font-medium text-slate-700">需要认证</p>
-            <p className="mt-0.5 text-xs text-slate-400">私有仓库开启,拉取时自动登录</p>
           </div>
           <Switch checked={auth} onChange={setAuth} label="需要认证" />
         </div>
@@ -178,7 +177,7 @@ export function RegistriesTab() {
           <EmptyState
             icon={Warehouse}
             title="暂无仓库"
-            description="添加私有镜像仓库后,拉取镜像时可直接选用"
+            description="点击「添加仓库」添加"
           />
         ) : (
           <div className="overflow-x-auto">

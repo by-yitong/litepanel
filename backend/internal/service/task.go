@@ -19,11 +19,11 @@ import (
 
 // TaskManager 异步任务执行器:任务落库、goroutine 执行、文件日志、取消。
 type TaskManager struct {
-	db      *gorm.DB
-	dataDir string
-	wwwRoot string // 用户家目录基址,ExecAs 降权前同步属主用
-	mu      sync.Mutex
-	active  map[uint]*activeTask
+	db       *gorm.DB
+	dataDir  string
+	homeBase string // 用户家目录基址(/home),ExecAs 降权前同步属主用
+	mu       sync.Mutex
+	active   map[uint]*activeTask
 }
 
 type activeTask struct {
@@ -206,13 +206,17 @@ func (tm *TaskManager) Exec(ctx context.Context, taskID uint, log io.Writer, dir
 func (tm *TaskManager) ExecAs(ctx context.Context, taskID uint, log io.Writer, dir string, env []string, ownerID uint, name string, args ...string) error {
 	cred, owner := ordinaryCredential(tm.db, ownerID)
 	if cred != nil {
-		wwwRoot := tm.wwwRoot
-		if wwwRoot == "" {
-			wwwRoot = filepath.Join(tm.dataDir, "wwwroot")
+		homeBase := tm.homeBase
+		if homeBase == "" {
+			homeBase = homeBaseOf(nil)
 		}
-		chownIfOwnHome(wwwRoot, owner, dir)
+		home := UserHomeDir(homeBase, owner.Username)
+		_ = EnsureUserHome(owner, homeBase)
+		chownIfOwnHome(homeBase, owner, dir)
+		if dir == "" {
+			dir = home // 计划任务等默认在家目录执行
+		}
 		// 环境补 HOME/USER,避免降权进程仍指向 root 家目录
-		home := filepath.Join(wwwRoot, owner.Username)
 		env = append(append([]string{}, env...), "HOME="+home, "USER="+owner.Username, "LOGNAME="+owner.Username)
 	}
 	return tm.exec(ctx, taskID, log, dir, env, cred, name, args...)

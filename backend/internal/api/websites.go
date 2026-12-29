@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -45,6 +46,51 @@ func (s *Server) websiteOperate(c *gin.Context) {
 		s.audit(c, "nginx."+req.Operation, "component", nil, "nginx", "")
 	}
 	ok(c, gin.H{"ok": true})
+}
+
+// uploadSiteCert 手动上传证书:multipart 文件(cert/key)或 JSON 粘贴(certPem/keyPem),
+// 后端校验 PEM 与证书私钥匹配后落盘 0600,返回 certPath/keyPath 供建站/SSL 页引用。
+func (s *Server) uploadSiteCert(c *gin.Context) {
+	var certPEM, keyPEM []byte
+	if strings.HasPrefix(c.ContentType(), "multipart/form-data") {
+		readPart := func(name string) ([]byte, error) {
+			fh, err := c.FormFile(name)
+			if err != nil {
+				return nil, err
+			}
+			f, err := fh.Open()
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			return io.ReadAll(io.LimitReader(f, (1<<20)+1))
+		}
+		var err error
+		if certPEM, err = readPart("cert"); err != nil {
+			respondErr(c, service.Errf(400, "缺少证书文件(cert)"))
+			return
+		}
+		if keyPEM, err = readPart("key"); err != nil {
+			respondErr(c, service.Errf(400, "缺少私钥文件(key)"))
+			return
+		}
+	} else {
+		var req struct {
+			CertPEM string `json:"certPem"`
+			KeyPEM  string `json:"keyPem"`
+		}
+		if !bindJSON(c, &req) {
+			return
+		}
+		certPEM, keyPEM = []byte(req.CertPEM), []byte(req.KeyPEM)
+	}
+	result, err := s.Panel.Websites.StoreUploadedCert(certPEM, keyPEM)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	s.audit(c, "site.cert_upload", "site", nil, strings.Join(result.Domains, ","), "")
+	ok(c, result)
 }
 
 func (s *Server) websiteLogs(c *gin.Context) {
@@ -131,9 +177,10 @@ func (s *Server) listSites(c *gin.Context) {
 	ok(c, sites)
 }
 
-// siteOptions 建站可选项(wwwroot 基址等;v0.5 普通用户返回 <wwwroot>/<username>)。
+// siteOptions 建站可选项:wwwrootBase=~/www(字段名兼容),homeDir=真实家目录。
 func (s *Server) siteOptions(c *gin.Context) {
-	ok(c, gin.H{"wwwrootBase": s.Panel.Websites.WWWRootBase(viewerFrom(c))})
+	viewer := viewerFrom(c)
+	ok(c, gin.H{"wwwrootBase": s.Panel.Websites.WWWRootBase(viewer), "homeDir": s.Panel.Websites.HomeDir(viewer)})
 }
 
 func (s *Server) createSite(c *gin.Context) {
@@ -190,9 +237,9 @@ func (s *Server) createSite(c *gin.Context) {
 		}
 		workDir := strings.TrimSpace(workDirOf(req))
 		if req.Type == model.SiteTypeBinary {
-			// binary 沿用现状:workDir 可选,缺省兜底 <DataDir>/apps/<主域名归一化>(自动创建)
+			// binary:workDir 可选,缺省兜底 ~/apps/<主域名归一化>(自动创建)
 			var err error
-			workDir, err = s.binaryWorkDir(req.Domains[0], workDirOf(req))
+			workDir, err = s.binaryWorkDir(viewerFrom(c), req.Domains[0], workDirOf(req))
 			if err != nil {
 				respondErr(c, err)
 				return
@@ -394,9 +441,9 @@ func workDirOf(req createSiteRequest) string {
 	return *req.WorkDir
 }
 
-// binaryWorkDir binary 站点工作目录:请求给空时兜底 <DataDir>/apps/<主域名归一化>
+// binaryWorkDir binary 站点工作目录:请求给空时兜底 ~/apps/<主域名归一化>
 // (local 应用链路强制工作目录存在,故此处创建;目录名只保留文件系统安全字符)。
-func (s *Server) binaryWorkDir(domain, workDir string) (string, error) {
+func (s *Server) binaryWorkDir(viewer *service.Viewer, domain, workDir string) (string, error) {
 	if strings.TrimSpace(workDir) != "" {
 		return workDir, nil
 	}
@@ -412,8 +459,8 @@ func (s *Server) binaryWorkDir(domain, workDir string) (string, error) {
 	if name == "" || name == "." || name == ".." {
 		return "", service.Errf(400, "主域名无法派生工作目录,请手动指定工作目录")
 	}
-	dir := filepath.Join(s.Panel.Cfg.DataDir, "apps", name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir := filepath.Join(s.Panel.Websites.HomeDir(viewer), "apps", name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", service.Errf(500, "创建工作目录失败: %v", err)
 	}
 	return dir, nil

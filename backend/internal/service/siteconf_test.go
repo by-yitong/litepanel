@@ -309,7 +309,7 @@ func TestSiteConfigPipeline(t *testing.T) {
 	}
 }
 
-// TestApplyConfigZeroEnabled 零启用站点:占位 conf 落盘、主配置保持 include、Stop 幂等不报错。
+// TestApplyConfigZeroEnabled 零启用站点:占位 conf 落盘、主配置保持 include/default_server。
 func TestApplyConfigZeroEnabled(t *testing.T) {
 	ws := newTestWebsiteService(t)
 	site, err := ws.CreateSite(nil, &model.Site{
@@ -354,5 +354,57 @@ func TestSiteConfDeletedWithSite(t *testing.T) {
 	}
 	if _, err := os.Stat(ws.siteConfPath(site.ID)); !os.IsNotExist(err) {
 		t.Fatalf("删除站点后 conf 应一并删除: %v", err)
+	}
+}
+
+// TestNginxDecoupledFromSites Nginx 启停与站点解耦:
+// 无站点可启动;停用最后一个站点仍运行;显式 stop 后站点变更不自动拉起;
+// 显式 start 后恢复。
+func TestNginxDecoupledFromSites(t *testing.T) {
+	ws := newTestWebsiteService(t)
+	withFakeNginxBinary(t, ws, true)
+
+	// 无任何站点:允许启动(default_server 兜底),状态显示运行中
+	if err := ws.Operate("start"); err != nil {
+		t.Fatalf("无站点启动 Nginx 应成功: %v", err)
+	}
+	if !ws.IsRunning() || !ws.Status().Running {
+		t.Fatal("无站点时 Nginx 应为运行中")
+	}
+
+	// 建站 → 停用最后一个站点:Nginx 仍运行
+	site, err := ws.CreateSite(nil, &model.Site{
+		Domains: []string{"only.example.com"}, Type: model.SiteTypeProxy, Upstream: "127.0.0.1:8080", HTTPSMode: model.SiteHTTPSModeHTTP,
+	})
+	if err != nil {
+		t.Fatalf("创建站点失败: %v", err)
+	}
+	if _, err := ws.OperateSite(testAdminViewer, site.ID, "disable"); err != nil {
+		t.Fatalf("disable 失败: %v", err)
+	}
+	if !ws.IsRunning() {
+		t.Fatal("停用最后一个站点后 Nginx 不应自动停止")
+	}
+
+	// 显式 stop 后启用站点:不自动拉起
+	if err := ws.Operate("stop"); err != nil {
+		t.Fatal(err)
+	}
+	if ws.IsRunning() {
+		t.Fatal("显式 stop 后应停止")
+	}
+	if _, err := ws.OperateSite(testAdminViewer, site.ID, "enable"); err != nil {
+		t.Fatalf("enable 失败: %v", err)
+	}
+	if ws.IsRunning() {
+		t.Fatal("显式 stop 后站点变更不应自动拉起 Nginx")
+	}
+
+	// 显式 start 恢复
+	if err := ws.Operate("start"); err != nil {
+		t.Fatal(err)
+	}
+	if !ws.IsRunning() {
+		t.Fatal("显式 start 后应运行")
 	}
 }

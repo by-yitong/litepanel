@@ -217,7 +217,7 @@ export function RedisTab() {
         <EmptyState
           icon={Lock}
           title="Redis 管理需要管理员权限"
-          description="实例接入与键管理仅管理员可用,可切换到其他类型查看数据库。"
+          description="仅管理员可用"
         />
       </Card>
     )
@@ -387,7 +387,7 @@ export function RedisTab() {
           <EmptyState
             icon={Database}
             title="暂无 Redis 实例"
-            description="点击「添加远程实例」接入外部 Redis;本机已安装的服务会被自动检测,提示一键接入。"
+            description="点击「添加远程实例」接入"
             action={
               <Button variant="primary" onClick={openCreate}>
                 <Plus className="size-4" />

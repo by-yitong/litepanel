@@ -59,7 +59,7 @@
 
 ### POST /api/v1/auth/setup
 
-首次创建管理员(公开)。已初始化 → 400;username 需 3-32 字符、password ≥ 8 位,否则 400。创建的会话设备为 web/「网页端」。
+首次创建管理员(公开)。已初始化 → 400;username 需 3-32 字符、以小写字母或下划线开头、只能含小写字母/数字/下划线/连字符(`^[a-z_][a-z0-9_-]{2,31}$`),且不得为系统保留名(root/www-data/nginx/mysql/postgres/redis/docker/nobody/daemon/bin/sys/systemd-network/systemd-resolve/messagebus/sshd/ftp/www/git/ubuntu/debian/centos;`admin` 允许);password ≥ 8 位,否则 400。创建管理员同步创建同名系统用户(nologin),家目录 `/home/<username>`(权限 711)。创建的会话设备为 web/「网页端」。
 
 请求:
 

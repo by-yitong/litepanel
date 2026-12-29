@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { api, qk, setToken } from '../api/client'
 import { describeDevice } from '../lib/device'
+import { USERNAME_HINT, validateUsername } from '../lib/username'
 import { BrandLogo } from '../components/BrandLogo'
 import { Button } from '../components/ui/Button'
 import { FormError, TextField } from '../components/ui/Field'
@@ -32,8 +33,9 @@ export default function SetupPage() {
 
   const validate = (): boolean => {
     const next: typeof errors = {}
-    if (username.trim().length < 3 || username.trim().length > 32) {
-      next.username = '用户名长度需为 3-32 个字符'
+    const usernameError = validateUsername(username.trim())
+    if (usernameError) {
+      next.username = usernameError
     }
     if (password.length < 8) {
       next.password = '密码至少 8 个字符'
@@ -73,7 +75,6 @@ export default function SetupPage() {
           <BrandLogo size={40} />
           <div>
             <h1 className="text-lg font-semibold text-slate-900">初始化 LitePanel</h1>
-            <p className="text-sm text-slate-500">创建管理员账号,开始使用面板</p>
           </div>
         </div>
         <form
@@ -85,7 +86,8 @@ export default function SetupPage() {
             label="用户名"
             name="setup-username"
             autoComplete="username"
-            placeholder="3-32 个字符"
+            placeholder="如 admin"
+            hint={USERNAME_HINT}
             value={username}
             error={errors.username}
             onChange={(e) => setUsername(e.target.value)}

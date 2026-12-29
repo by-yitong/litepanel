@@ -51,7 +51,6 @@ export function WafPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="WAF 防火墙"
-      description="Nginx 内置规则防护 SQL 注入、XSS、扫描器等常见攻击并限流;检测模式只记录事件不拦截请求"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} disabled={controlsDisabled} /> : undefined}
     >
       <div className="space-y-4">
@@ -67,21 +66,21 @@ export function WafPane({ site, canManage, onSaved }: PaneProps) {
         ) : engineUnavailable ? (
           <div role="status" className="flex items-start gap-2 rounded-lg bg-blue-500/10 px-3 py-2.5 text-xs leading-relaxed text-accent-ink-hi">
             <Info className="mt-0.5 size-3.5 shrink-0 text-accent-ink" aria-hidden />
-            <p>当前 Nginx 未包含 WAF 引擎,请通过部署脚本更新为 WAF 增强版后再启用站点防护</p>
+            <p>当前 Nginx 未包含 WAF 引擎,请更新为 WAF 增强版</p>
           </div>
         ) : globalOff ? (
           <div role="status" className="flex items-start gap-2 rounded-lg bg-blue-500/10 px-3 py-2.5 text-xs leading-relaxed text-accent-ink-hi">
             <Info className="mt-0.5 size-3.5 shrink-0 text-accent-ink" aria-hidden />
-            <p>WAF 全局开关未开启,请先在「WAF → 全局设置」中开启后再配置站点</p>
+            <p>WAF 全局开关未开启,请先在「WAF → 全局设置」中开启</p>
           </div>
         ) : null}
 
         <div className="flex items-center justify-between gap-3 rounded-lg bg-raised px-3 py-2.5">
           <div className="min-w-0">
             <p className="text-sm font-medium text-slate-700">启用 WAF 防护</p>
-            <p className="mt-0.5 text-xs text-slate-400">
-              {engineUnavailable || globalOff ? '满足全局条件后可开启' : '关闭后本站不做 WAF 检测'}
-            </p>
+            {engineUnavailable || globalOff ? (
+              <p className="mt-0.5 text-xs text-slate-400">满足全局条件后可开启</p>
+            ) : null}
           </div>
           <Switch
             checked={waf.enabled}
@@ -120,7 +119,6 @@ export function WafPane({ site, canManage, onSaved }: PaneProps) {
               </button>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-slate-400">本站未单独选择过模式时,默认跟随全局默认模式</p>
         </div>
       </div>
     </PaneSection>

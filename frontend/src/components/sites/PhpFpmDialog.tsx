@@ -68,7 +68,6 @@ export function PhpFpmDialog({ open, onClose }: PhpFpmDialogProps) {
     <Dialog
       open={open}
       title="PHP-FPM 服务"
-      description="每个 PHP 版本运行独立的 php-fpm 实例,PHP 站点按所选版本转发"
       onClose={onClose}
       widthClassName="max-w-xl"
     >
@@ -88,7 +87,7 @@ export function PhpFpmDialog({ open, onClose }: PhpFpmDialogProps) {
           <EmptyState
             icon={Server}
             title="暂无 php-fpm 实例"
-            description="请先到「运行环境」页安装 PHP,安装后即可在此管理对应版本的实例"
+            description="先到「运行环境」页安装 PHP"
           />
         ) : (
           <ul className="space-y-3">

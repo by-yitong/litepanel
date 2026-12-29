@@ -348,7 +348,7 @@ pm.max_spare_servers = 2
 			}
 		}
 		// 本人目录属主同步,PHP 以本人身份能写站点文件
-		ensureOrdinaryOwnership(filepath.Join(s.Cfg.WWWRoot, u.Username), uid, nil)
+		ensureOrdinaryOwnership(UserHomeDir(homeBaseOf(s.Cfg), u.Username), uid, nil)
 	}
 	if entries, err := os.ReadDir(poolsDir); err == nil {
 		for _, e := range entries {

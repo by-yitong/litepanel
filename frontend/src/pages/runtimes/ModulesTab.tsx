@@ -33,14 +33,14 @@ const SUB_TABS: ReadonlyArray<{ key: SubTab; label: string }> = [
 const CATALOG: ReadonlyArray<{ name: string; type: string; desc: string; matches: string[] }> = [
   { name: 'opcache', type: '缓存器', desc: '用于加速 PHP 脚本', matches: ['zend opcache', 'opcache'] },
   { name: 'redis', type: '缓存器', desc: '基于内存亦可持久化的 Key-Value 数据库', matches: ['redis'] },
-  { name: 'memcache', type: '缓存器', desc: '强大的内容缓存器', matches: ['memcache'] },
+  { name: 'memcache', type: '缓存器', desc: '内容缓存', matches: ['memcache'] },
   { name: 'memcached', type: '缓存器', desc: '比 memcache 支持更多高级功能', matches: ['memcached'] },
   { name: 'apcu', type: '缓存器', desc: '脚本缓存器', matches: ['apcu'] },
-  { name: 'imagick', type: '通用扩展', desc: 'Imagick 高性能图形库', matches: ['imagick'] },
+  { name: 'imagick', type: '通用扩展', desc: 'Imagick 图形库', matches: ['imagick'] },
   { name: 'xdebug', type: '调试器', desc: '开源的 PHP 程序调试器', matches: ['xdebug'] },
   { name: 'ionCube', type: '脚本解密', desc: '用于解密 ionCube Encoder 加密脚本', matches: ['ioncube'] },
   { name: 'fileinfo', type: '通用扩展', desc: '识别文件 MIME 类型', matches: ['fileinfo'] },
-  { name: 'imap', type: '邮件服务', desc: '邮件服务器必备', matches: ['imap'] },
+  { name: 'imap', type: '邮件服务', desc: '邮件收发', matches: ['imap'] },
   { name: 'mcrypt', type: '通用扩展', desc: 'mcrypt 加密/解密(PHP 7.2 起已移除)', matches: ['mcrypt'] },
   { name: 'curl', type: '网络', desc: 'HTTP/HTTPS 等网络请求', matches: ['curl'] },
   { name: 'sockets', type: '网络', desc: 'BSD Socket 通信', matches: ['sockets'] },
@@ -152,7 +152,7 @@ export function ModulesTab({ runtimeId }: { runtimeId: number }) {
           <EmptyState
             icon={Puzzle}
             title="pecl 扩展安装不可用"
-            description="当前 PHP 为静态编译(static-php.dev),构建内不含 phpize/php-config,无法编译安装 pecl 扩展;如需 pecl,请使用源码编译方式安装 PHP。"
+            description="静态编译 PHP 不含 phpize/php-config,无法安装 pecl 扩展;请改用源码编译 PHP。"
           />
         )
       ) : subTab === 'installed' ? (
@@ -521,7 +521,7 @@ function InstalledTable({ modules }: { modules: string[] }) {
       <EmptyState
         icon={Puzzle}
         title="未检测到已安装扩展"
-        description="若列表为空可能是查询异常,可点击右上角刷新重试"
+        description="可点击刷新重试"
       />
     )
   }

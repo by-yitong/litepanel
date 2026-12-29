@@ -22,11 +22,12 @@ import { Spinner } from '../ui/Spinner'
 import { Switch } from '../ui/Switch'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { useToast } from '../ui/Toast'
+import { HttpsModeField } from './HttpsModeField'
 import { SITE_TYPE_TABS, siteTypeIsProject, siteTypeMeta, siteTypeUsesRoot, siteTypeUsesUpstream } from './site-meta'
 
 export interface SiteDialogProps {
   open: boolean
-  /** 新建时由页面选定的类型(页面类型 tab 传入);提供则弹窗不再显示类型 tab */
+  /** 新建时由页面选定的类型(页面类型 tab 传入;Docker 页传 'docker');提供则弹窗不再显示类型 tab */
   defaultType?: SiteType
   onClose: () => void
 }
@@ -37,7 +38,7 @@ interface SiteFormState {
   upstream: string
   /** 关联应用 id('' = 未关联) */
   upstreamAppId: string
-  /** wwwrootBase 下的相对后缀 */
+  /** wwwrootBase(/home/<username>/www)下的相对后缀 */
   rootSuffix: string
   /** 用户手动改过后缀后不再跟随主域名 */
   rootTouched: boolean
@@ -73,13 +74,13 @@ interface SiteFormState {
 }
 
 const emptyForm: SiteFormState = {
-  type: 'static',
+  type: 'proxy',
   domainsText: '',
   upstream: '',
   upstreamAppId: '',
   rootSuffix: '',
   rootTouched: false,
-  httpsMode: 'auto',
+  httpsMode: 'http',
   certPath: '',
   keyPath: '',
   remark: '',
@@ -99,12 +100,6 @@ const emptyForm: SiteFormState = {
 }
 
 /** tab 顺序与文案见 site-meta.SITE_TYPE_TABS(与站点页共用) */
-
-const HTTPS_OPTIONS: Array<{ key: SiteHttpsMode; label: string; hint: string }> = [
-  { key: 'auto', label: '自动(推荐)', hint: '需将域名 A 记录指向本机' },
-  { key: 'http', label: '仅 HTTP', hint: '不申请证书,仅明文访问' },
-  { key: 'manual', label: '手动证书', hint: '自行填写证书与私钥路径' },
-]
 
 /** v0.11:项目式站点按类型的启动命令占位符 */
 const PROJECT_COMMAND_PLACEHOLDER: Partial<Record<SiteType, string>> = {
@@ -219,7 +214,7 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
     setDnsError(null)
   }, [open, defaultType])
 
-  // 站点可选项(wwwrootBase 前缀)
+  // 站点可选项(wwwrootBase 前缀,即家目录 www/:/home/<username>/www)
   const optionsQuery = useQuery({
     queryKey: qk.siteOptions,
     queryFn: api.siteOptions,
@@ -374,9 +369,8 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
     }
     // 上游地址仅 docker/proxy 手填(binary 与项目类型的 upstream 均由后端按端口生成)
     if (needsUpstream && !isBinary && !isProjectType && !form.upstream.trim()) next.upstream = '请输入上游地址'
-    if (form.httpsMode === 'manual') {
-      if (!form.certPath.trim()) next.certPath = '请输入证书路径'
-      if (!form.keyPath.trim()) next.keyPath = '请输入私钥路径'
+    if (form.httpsMode === 'manual' && (!form.certPath.trim() || !form.keyPath.trim())) {
+      next.https = '手动上传需先上传证书与私钥并校验通过'
     }
     setErrors(next)
     return Object.keys(next).length === 0
@@ -491,11 +485,6 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
     <Dialog
       open={open}
       title="新建站点"
-      description={
-        defaultType
-          ? `类型:${siteTypeMeta[defaultType]?.label ?? defaultType};填写域名即可创建,创建后可在列表「配置」中完善`
-          : '选择类型并填写域名,通过 Nginx 对外提供服务'
-      }
       onClose={onClose}
       widthClassName="max-w-2xl"
     >
@@ -504,7 +493,6 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
         {defaultType && siteTypeMeta[defaultType] ? (
           <div className="flex items-center gap-2">
             <Badge tone={siteTypeMeta[defaultType].tone}>{siteTypeMeta[defaultType].label}</Badge>
-            <span className="text-xs text-slate-400">类型已按页面所选,可在站点页顶部切换</span>
           </div>
         ) : (
           <Tabs
@@ -609,8 +597,8 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
                 />
               </div>
               <p className="mt-1.5 text-xs text-slate-400">
-                目录不存在将自动创建并生成占位 index.html
-                {effectiveRoot ? <span className="break-all">(完整路径:{effectiveRoot})</span> : null}
+                目录不存在将自动创建
+                {effectiveRoot ? <span className="break-all"> · {effectiveRoot}</span> : null}
               </p>
             </div>
 
@@ -627,7 +615,6 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
               placeholder="./server --listen 127.0.0.1:9000"
               value={form.command}
               error={errors.command}
-              hint="站点创建后会作为本地应用启动此命令"
               spellCheck={false}
               className="font-mono text-xs"
               onChange={(e) => setForm((prev) => ({ ...prev, command: e.target.value }))}
@@ -656,7 +643,7 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
               />
             </div>
             <p className="-mt-2 text-xs text-slate-400">
-              创建后自动注册本地进程应用并以主域名命名,删除站点将联动卸载该应用;命令、端口与工作目录创建后不可修改
+              删除站点将联动卸载该应用;命令、端口与工作目录创建后不可修改
             </p>
           </>
         ) : isProjectType ? (
@@ -667,7 +654,6 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
               placeholder={PROJECT_COMMAND_PLACEHOLDER[form.type]}
               value={form.command}
               error={errors.command}
-              hint="站点创建后会作为本地应用启动此命令"
               spellCheck={false}
               className="font-mono text-xs"
               onChange={(e) => setForm((prev) => ({ ...prev, command: e.target.value }))}
@@ -850,7 +836,7 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
               onChange={(e) => setForm((prev) => ({ ...prev, runUser: e.target.value }))}
             />
             <p className="-mt-2 text-xs text-slate-400">
-              创建后自动注册本地进程应用并以主域名命名,删除站点将联动卸载该应用;命令、端口与项目路径创建后不可修改
+              删除站点将联动卸载该应用;命令、端口与项目路径创建后不可修改
             </p>
           </>
         ) : (
@@ -861,6 +847,7 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
               placeholder="127.0.0.1:3000"
               value={form.upstream}
               error={errors.upstream}
+              hint="必填,如 127.0.0.1:3000"
               spellCheck={false}
               className="font-mono text-xs"
               onChange={(e) => setForm((prev) => ({ ...prev, upstream: e.target.value }))}
@@ -879,66 +866,18 @@ export function SiteDialog({ open, defaultType, onClose }: SiteDialogProps) {
                 </option>
               ))}
             </SelectField>
-            {form.type !== 'proxy' && form.type !== 'docker' ? (
-              <p className="-mt-2 text-xs text-slate-400">适用于已在面板运行环境中部署的本项目服务</p>
-            ) : null}
           </>
         )}
 
-        {/* HTTPS 模式 */}
-        <div>
-          <p className="lp-label">HTTPS</p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {HTTPS_OPTIONS.map(({ key, label, hint }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setForm((prev) => ({ ...prev, httpsMode: key }))}
-                aria-pressed={form.httpsMode === key}
-                className={cn(
-                  'rounded-lg px-3 py-2.5 text-left transition-colors',
-                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400',
-                  form.httpsMode === key
-                    ? ' bg-blue-500/15'
-                    : 'hover:bg-slate-50',
-                )}
-              >
-                <span
-                  className={cn(
-                    'block text-sm font-medium',
-                    form.httpsMode === key ? 'text-accent-ink-hi' : 'text-slate-700',
-                  )}
-                >
-                  {label}
-                </span>
-                <span className="mt-0.5 block text-xs leading-snug text-slate-500">{hint}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {form.httpsMode === 'manual' ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <TextField
-              label="证书路径(cert)"
-              name="site-cert"
-              placeholder="如 /etc/ssl/certs/site.pem"
-              value={form.certPath}
-              error={errors.certPath}
-              spellCheck={false}
-              onChange={(e) => setForm((prev) => ({ ...prev, certPath: e.target.value }))}
-            />
-            <TextField
-              label="私钥路径(key)"
-              name="site-key"
-              placeholder="如 /etc/ssl/private/site.key"
-              value={form.keyPath}
-              error={errors.keyPath}
-              spellCheck={false}
-              onChange={(e) => setForm((prev) => ({ ...prev, keyPath: e.target.value }))}
-            />
-          </div>
-        ) : null}
+        {/* HTTPS:默认关闭;申请免费 SSL / 手动上传两个互斥开关,手动走真上传 */}
+        <HttpsModeField
+          value={form.httpsMode}
+          onChange={(mode) => setForm((prev) => ({ ...prev, httpsMode: mode }))}
+          certPath={form.certPath}
+          keyPath={form.keyPath}
+          onCertPathsChange={(certPath, keyPath) => setForm((prev) => ({ ...prev, certPath, keyPath }))}
+          error={errors.https}
+        />
 
         {/* 备注 */}
         <TextField

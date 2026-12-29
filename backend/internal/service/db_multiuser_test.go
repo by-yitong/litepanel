@@ -112,11 +112,11 @@ func TestUserServiceUpdateProtections(t *testing.T) {
 	us := newUserService(db, newSessionService(db))
 
 	// 唯一 admin(未在 users 表中的合成 viewer 触发最后管理员保护分支)
-	admin, err := us.Create("root", "passw0rd123", model.RoleAdmin)
+	admin, err := us.Create("boss", "passw0rd123", model.RoleAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	selfViewer := &Viewer{ID: admin.ID, Username: "root", Role: model.RoleAdmin, IsAdmin: true}
+	selfViewer := &Viewer{ID: admin.ID, Username: "boss", Role: model.RoleAdmin, IsAdmin: true}
 
 	disabled := model.UserStatusDisabled
 	if _, err := us.Update(selfViewer, admin.ID, UserUpdate{Status: &disabled}); err == nil || err.Error() != "不能禁用或降级当前登录的管理员" {
@@ -127,7 +127,7 @@ func TestUserServiceUpdateProtections(t *testing.T) {
 		t.Fatalf("降级自己应 400 固定文案,实际: %v", err)
 	}
 
-	// 合成另一 admin viewer(不在 users 表)禁用 root:无其他启用 admin → 最后管理员保护
+	// 合成另一 admin viewer(不在 users 表)禁用 boss:无其他启用 admin → 最后管理员保护
 	ghost := &Viewer{ID: 9999, Username: "ghost", Role: model.RoleAdmin, IsAdmin: true}
 	if _, err := us.Update(ghost, admin.ID, UserUpdate{Status: &disabled}); err == nil || err.Error() != "系统至少需要保留一个启用的管理员" {
 		t.Fatalf("最后一个启用的管理员失权应 400 固定文案,实际: %v", err)

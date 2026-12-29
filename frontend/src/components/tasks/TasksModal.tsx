@@ -16,7 +16,7 @@ export function TasksModal({ open, onClose }: TasksModalProps) {
     <Dialog
       open
       title="任务"
-      description="安装、卸载与依赖任务的后台进度,点击行查看实时日志"
+      description="点击行查看实时日志"
       onClose={onClose}
       widthClassName="max-w-4xl"
     >

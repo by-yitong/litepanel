@@ -52,9 +52,7 @@ export default function LogsPage() {
     <div className="space-y-4">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">操作日志</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {isAdmin ? '全站写操作记录,按时间倒序' : '你的写操作记录,按时间倒序'}
-        </p>
+        <p className="mt-1 text-sm text-slate-500">{isAdmin ? '全站记录' : '你的记录'}</p>
       </header>
 
       {/* 筛选(admin 专属:用户下拉 + 动作输入) */}
@@ -98,7 +96,7 @@ export default function LogsPage() {
           <EmptyState
             icon={ScrollText}
             title={hasFilter ? '没有符合条件的日志' : '暂无操作日志'}
-            description={hasFilter ? '试试调整筛选条件' : '创建应用、站点等写操作成功后会记录在这里'}
+            description={hasFilter ? '试试调整筛选条件' : undefined}
           />
         ) : (
           <>

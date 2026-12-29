@@ -121,7 +121,7 @@ export function TasksPanel() {
         <EmptyState
           icon={ListTodo}
           title={hasFilter ? '没有符合条件的任务' : '暂无任务'}
-          description={hasFilter ? '试试调整筛选条件' : '应用的安装、卸载与运行环境的变更会在这里生成任务'}
+          description={hasFilter ? '试试调整筛选条件' : undefined}
         />
       ) : (
         <>

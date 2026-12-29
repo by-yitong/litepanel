@@ -5,6 +5,7 @@ import '../../core/api/api_client.dart';
 import '../../core/providers.dart';
 import '../../core/theme/theme.dart';
 import '../../core/utils/format.dart';
+import '../../core/utils/username.dart';
 import '../../core/widgets/widgets.dart';
 
 /// 用户管理(admin):GET /users(id 升序)列表;右上 + 创建(POST /users);
@@ -346,12 +347,12 @@ class _UsersPageState extends ConsumerState<UsersPage> {
         TextFormField(
           controller: usernameCtrl,
           style: monoStyle(color: context.panel.textPrimary, fontSize: 13.5),
-          decoration: const InputDecoration(labelText: '用户名(3-32 字符)'),
-          validator: (v) {
-            final s = v?.trim() ?? '';
-            if (s.length < 3 || s.length > 32) return '用户名需 3-32 字符';
-            return null;
-          },
+          decoration: const InputDecoration(
+            labelText: '用户名',
+            hintText: '如 alice',
+            helperText: usernameHint,
+          ),
+          validator: (v) => validateUsername(v?.trim() ?? ''),
         ),
         const SizedBox(height: 12),
         TextFormField(

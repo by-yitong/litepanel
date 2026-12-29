@@ -248,12 +248,12 @@ export function WafSitesTab({ onGoSettings }: { onGoSettings: () => void }) {
             onRetry={() => void sitesQuery.refetch()}
           />
         ) : items.length === 0 ? (
-          <EmptyState icon={Globe} title="暂无站点" description="先在「网站」中创建站点,再回到这里集中管理防护" />
+          <EmptyState icon={Globe} title="暂无站点" description="先在「网站」中创建站点" />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Search}
             title="没有匹配的站点"
-            description="换个关键词试试,或清空搜索查看全部站点"
+            description="换个关键词试试"
             action={
               <Button size="sm" variant="secondary" onClick={() => setKeyword('')}>
                 清空搜索

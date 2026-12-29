@@ -58,7 +58,6 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
       <header className="mb-4 flex items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">php-fpm 服务</h3>
-          <p className="mt-0.5 text-xs text-slate-500">PHP 站点由 Nginx 转发至 php-fpm 解析执行</p>
         </div>
         <Button
           size="sm"
@@ -147,8 +146,7 @@ export function ServiceTab({ runtimeId, version }: ServiceTabProps) {
             </Button>
           </div>
           <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs leading-relaxed text-accent-ink-hi">
-            每个 PHP 版本运行独立的 php-fpm 实例;本页状态与操作仅影响 PHP {minor}
-            的实例,ini / FPM 配置修改同样只作用于该版本。
+            仅影响 PHP {minor} 实例。
           </p>
         </div>
       )}

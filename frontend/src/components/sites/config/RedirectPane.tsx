@@ -81,7 +81,6 @@ export function RedirectPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="重定向"
-      description="路径前缀跳转或整域跳转;保存后立即生效"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-3">
@@ -201,7 +200,7 @@ export function RedirectPane({ site, canManage, onSaved }: PaneProps) {
           </div>
         ) : (
           <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-            暂无重定向规则;路径型如 /old → /new,域名型可将 www.example.com 整域跳转到 https://example.com
+            暂无重定向规则,如 /old → /new
           </p>
         )}
 

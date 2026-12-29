@@ -397,17 +397,17 @@ function MineDashboard() {
     (counts.databases ?? 0) === 0 &&
     (counts.containers ?? 0) === 0
 
-  // 副行 hostname / platform 来自 overview,加载失败时退化为仅用户名
+  // 副行只留数据:hostname / platform 来自 overview,加载失败时不显示
   const overviewData = overviewQuery.data
   const subtitle = overviewData
-    ? `${mineQuery.data.username} 的资源概览 · ${overviewData.hostname} · ${overviewData.platform} · 每 5 秒自动刷新`
-    : `${mineQuery.data.username} 的资源概览`
+    ? `${overviewData.hostname} · ${overviewData.platform} · 每 5 秒自动刷新`
+    : null
 
   return (
     <div className="space-y-4">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">概览</h1>
-        <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
+        {subtitle ? <p className="mt-1 text-sm text-slate-500">{subtitle}</p> : null}
       </header>
 
       {/* 系统指标区:加载中 / 失败仅影响本区,不阻塞下方个人计数 */}
@@ -440,7 +440,7 @@ function MineDashboard() {
           <EmptyState
             icon={Boxes}
             title="还没有任何资源"
-            description="创建应用、站点或计划任务后,这里会展示你的资源概览"
+            description="创建应用、站点或计划任务"
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <Button variant="primary" onClick={() => navigate('/docker?tab=store')}>

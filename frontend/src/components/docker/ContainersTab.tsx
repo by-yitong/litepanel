@@ -131,7 +131,7 @@ export function ContainersTab() {
             onRetry={() => void containersQuery.refetch()}
           />
         ) : containers.length === 0 ? (
-          <EmptyState icon={Container} title="暂无容器" description="通过应用页创建 Docker 应用后,容器会出现在这里" />
+          <EmptyState icon={Container} title="暂无容器" description="在应用页创建 Docker 应用" />
         ) : (
           <div className="overflow-x-auto">
             <DataTable

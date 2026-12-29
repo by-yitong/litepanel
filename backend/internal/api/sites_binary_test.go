@@ -117,7 +117,7 @@ func TestSitesBinaryCreateAndValidation(t *testing.T) {
 		t.Fatalf("binary 关联应用不符: %v", app)
 	}
 
-	// 200:workDir 缺省 → 兜底 <DataDir>/apps/<主域名归一化> 且目录自动创建
+	// 200:workDir 缺省 → 兜底 ~/apps/<主域名归一化> 且目录自动创建
 	resp = e.do(t, http.MethodPost, "/api/v1/sites",
 		binaryBody(func(b map[string]any) { delete(b, "workDir"); b["domains"] = []string{"bin2.example.com"} }), e.token)
 	out = expectEnvelope(t, resp, 200)
@@ -128,7 +128,7 @@ func TestSitesBinaryCreateAndValidation(t *testing.T) {
 	app2ID := int(site2["upstreamAppId"].(float64))
 	resp = e.do(t, http.MethodGet, fmt.Sprintf("/api/v1/apps/%d", app2ID), nil, e.token)
 	out = expectEnvelope(t, resp, 200)
-	wantDir := filepath.Join(e.panel.Cfg.DataDir, "apps", "bin2.example.com")
+	wantDir := filepath.Join(e.panel.Cfg.HomeBase, "admin", "apps", "bin2.example.com")
 	if app := out["data"].(map[string]any); app["workdir"] != wantDir {
 		t.Fatalf("缺省 workDir 应兜底 %s: %v", wantDir, app["workdir"])
 	} else if info, err := os.Stat(wantDir); err != nil || !info.IsDir() {

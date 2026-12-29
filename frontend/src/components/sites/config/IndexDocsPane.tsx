@@ -64,7 +64,7 @@ export function IndexDocsPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="默认文档"
-      description="访问目录时依次匹配的 index 文件,顺序即优先级;保存后立即生效"
+      description="顺序即优先级"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">

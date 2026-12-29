@@ -16,7 +16,7 @@ export interface ServerInfoDialogProps {
   open: boolean
   /** 弹窗标题(如「MySQL 服务」「PostgreSQL 服务」) */
   title: string
-  description: string
+  description?: string
   /** 接入方式文案(serverKindMeta[server.kind]?.label) */
   kindLabel: string
   /** 地址(serverTarget / pgServerTarget 结果) */

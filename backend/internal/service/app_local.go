@@ -31,7 +31,7 @@ var (
 type LocalManager struct {
 	db        *gorm.DB
 	dataDir   string
-	wwwRoot   string // 用户家目录基址(<wwwRoot>/<username>),降权时同步属主
+	homeBase  string // 用户家目录基址(/home),降权时同步属主
 	mu        sync.Mutex
 	procs     map[uint]*localProc
 	fastFails map[uint]int // v0.12 守护模式连续快速失败计数(进程存活 < autoRestartMinRuntime)
@@ -44,11 +44,18 @@ type localProc struct {
 }
 
 func newLocalManager(db *gorm.DB, dataDir string) *LocalManager {
-	return &LocalManager{db: db, dataDir: dataDir, wwwRoot: filepath.Join(dataDir, "wwwroot"), procs: map[uint]*localProc{}, fastFails: map[uint]int{}}
+	return &LocalManager{db: db, dataDir: dataDir, homeBase: homeBaseOf(nil), procs: map[uint]*localProc{}, fastFails: map[uint]int{}}
 }
 
-// AppLogPath 本地应用日志文件路径。
+// AppLogPath 本地应用日志文件路径:归属用户家目录 ~/logs/app-<id>.log;
+// 归属未知(系统应用)回退面板数据目录。
 func (lm *LocalManager) AppLogPath(app *model.App) string {
+	if app != nil && app.UserID != 0 && lm.db != nil {
+		var owner model.User
+		if err := lm.db.First(&owner, app.UserID).Error; err == nil && safeHomeSegment(owner.Username) {
+			return filepath.Join(UserHomeDir(lm.homeBase, owner.Username), "logs", fmt.Sprintf("app-%d.log", app.ID))
+		}
+	}
 	return filepath.Join(lm.dataDir, "apps", fmt.Sprintf("%d", app.ID), "app.log")
 }
 
@@ -116,10 +123,10 @@ func (lm *LocalManager) Start(app *model.App) error {
 	if !ownerIsAdmin {
 		uid := PanelUID(app.UserID)
 		if os.Geteuid() == 0 {
-			home := lm.wwwRoot
 			var owner model.User
 			if err := lm.db.First(&owner, app.UserID).Error; err == nil && owner.Username != "" {
-				home = filepath.Join(home, owner.Username)
+				home := UserHomeDir(lm.homeBase, owner.Username)
+				_ = EnsureUserHome(&owner, lm.homeBase)
 				ensureOrdinaryOwnership(home, uid, nil)
 			}
 			credential = &syscall.Credential{Uid: uid, Gid: uid}
@@ -329,11 +336,12 @@ func (lm *LocalManager) Restart(app *model.App) error {
 	return lm.Start(app)
 }
 
-// Cleanup 卸载清理:停止进程并删除 dataDir/apps/<id>。
+// Cleanup 卸载清理:停止进程并删除应用日志与旧 dataDir/apps/<id>。
 func (lm *LocalManager) Cleanup(app *model.App) error {
 	if err := lm.Stop(app); err != nil {
 		return err
 	}
+	_ = os.Remove(lm.AppLogPath(app))
 	return os.RemoveAll(filepath.Join(lm.dataDir, "apps", fmt.Sprintf("%d", app.ID)))
 }
 

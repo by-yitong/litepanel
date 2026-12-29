@@ -103,7 +103,6 @@ export function NginxInstallDialog({ open, mode, taskId, replay, onInstalled, on
             <span className="font-medium text-slate-800">certbot</span>(自动 HTTPS 证书签发)。
             面板以子进程方式托管 Nginx,配置在数据目录 nginx/ 下,不使用系统 nginx 服务。
           </p>
-          <p className="text-xs text-slate-400">WAF 为 Nginx 内置规则(攻击特征匹配 + 限流),随站点配置注入,无需单独安装</p>
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="secondary" disabled={installMutation.isPending} onClick={onClose}>
               取消
@@ -150,7 +149,6 @@ export function NginxInstallDialog({ open, mode, taskId, replay, onInstalled, on
           {/* 回放(follow=0)后端返回 text/plain,须走 fetch 文本模式;实时跟随才是 SSE */}
           {logUrl ? <LogViewer mode={replay ? 'text' : 'sse'} url={logUrl} heightClass="h-80" /> : null}
 
-          <p className="text-xs text-slate-400">关闭弹窗不会取消安装任务,可随时重新打开查看进度</p>
         </div>
       )}
     </Dialog>

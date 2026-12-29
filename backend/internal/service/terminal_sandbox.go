@@ -15,7 +15,7 @@ import (
 type TerminalSandbox struct {
 	UserID   uint // 面板用户 ID,映射运行 uid/gid(100000+ID),沙箱内绝不为 root
 	Username string
-	Home     string            // 宿主路径:<wwwroot>/<username>,沙箱内挂到 /home/<username>(同时保留宿主路径别名)
+	Home     string            // 宿主真实家目录 /home/<username>,沙箱内同路径挂载
 	Shared   []SharedSiteMount // 被共享站点,按 Writable 决定 bind / ro-bind
 	DataDir  string            // 面板数据目录(仅取 runtimes/bin 子目录只读挂载)
 	Bwrap    string            // bwrap 路径,空则 LookPath(测试可注入不存在的路径)
@@ -41,7 +41,7 @@ func (sb *TerminalSandbox) command(shell string) (*exec.Cmd, error) {
 	if sb.Username == "" || sb.Home == "" {
 		return nil, fmt.Errorf("终端沙箱参数不完整")
 	}
-	if err := os.MkdirAll(sb.Home, 0o755); err != nil {
+	if err := os.MkdirAll(sb.Home, 0o711); err != nil {
 		return nil, fmt.Errorf("创建用户目录失败: %w", err)
 	}
 

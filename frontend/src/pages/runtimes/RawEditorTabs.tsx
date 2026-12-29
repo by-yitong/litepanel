@@ -130,7 +130,7 @@ export function IniFileTab({ runtimeId, runtimeVersion }: RawTabBaseProps) {
       </div>
       {!exists ? (
         <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-accent-ink-hi">
-          配置文件尚未创建,保存后将自动创建。
+          配置文件尚未创建,保存后自动创建。
         </p>
       ) : null}
       <CodeEditorBlock
@@ -139,7 +139,7 @@ export function IniFileTab({ runtimeId, runtimeVersion }: RawTabBaseProps) {
         onChange={setText}
         ariaLabel="php.ini 配置文件内容"
       />
-      <p className="text-xs text-slate-400">全文覆盖保存,最大 512KB。</p>
+      <p className="text-xs text-slate-400">最大 512KB</p>
     </section>
   )
 }

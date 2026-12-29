@@ -54,7 +54,7 @@ function ComposeEditDrawer({ name, onClose }: { name: string; onClose: () => voi
   })
 
   return (
-    <Drawer open title={`编辑编排 · ${name}`} description="docker-compose.yml 全文,保存后可重新启动生效" onClose={onClose}>
+    <Drawer open title={`编辑编排 · ${name}`} description="保存后重新启动生效" onClose={onClose}>
       {fileQuery.isPending ? (
         <SkeletonRows rows={6} />
       ) : fileQuery.isError ? (
@@ -128,7 +128,6 @@ function ComposeCreateDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       open
       title="新建编排"
-      description="创建面板托管的 docker-compose.yml,可在此启动/停止"
       onClose={onClose}
       widthClassName="max-w-2xl"
     >
@@ -137,7 +136,7 @@ function ComposeCreateDialog({ onClose }: { onClose: () => void }) {
           label="名称"
           name="compose-name"
           placeholder="如 my-stack"
-          hint="用作 compose 项目名与小写目录名"
+          hint="小写目录名"
           value={name}
           error={nameError ?? undefined}
           autoFocus
@@ -228,7 +227,7 @@ export function ComposeTab() {
     <div className="space-y-4">
       {!composeAvailable && projectsQuery.isSuccess ? (
         <p className="rounded-lg bg-blue-500/10 px-4 py-2.5 text-xs text-accent-ink-hi">
-          Docker Compose 插件不可用,仅显示面板托管的编排,启动/停止操作不可用。
+          Docker Compose 插件不可用,启动/停止不可用。
         </p>
       ) : null}
 
@@ -254,7 +253,7 @@ export function ComposeTab() {
           <EmptyState
             icon={FileCog}
             title="暂无编排"
-            description="新建面板托管编排,或服务器上已有的 docker compose 项目会自动出现在这里"
+            description="点击「新建编排」创建"
           />
         ) : (
           <div className="overflow-x-auto">

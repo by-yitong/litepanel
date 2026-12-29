@@ -126,7 +126,6 @@ export function CronRunsDrawer({ open, job, onClose }: CronRunsDrawerProps) {
         <EmptyState
           icon={History}
           title="暂无执行记录"
-          description="任务按表达式触发或手动立即执行后,记录会出现在这里"
         />
       ) : (
         <div className="space-y-3">

@@ -13,7 +13,7 @@ export function TrashDialog({ open, onClose }: { open: boolean; onClose: () => v
     <Dialog
       open={open}
       title="回收站"
-      description="删除的文件与数据库在保留期内可恢复,到期后自动彻底删除"
+      description="保留期内可恢复,到期后自动彻底删除"
       onClose={onClose}
       widthClassName="max-w-3xl"
     >

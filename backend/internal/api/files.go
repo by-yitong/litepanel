@@ -1,7 +1,7 @@
 package api
 
 // 文件管理器路由:契约见 docs/plan-six-features.md 第 1 节 / docs/api/files.md。
-// v0.6:所有登录用户可用;普通用户路径经 FilesJail 锁定在 <wwwroot>/<username>/ 内,
+// v0.6:所有登录用户可用;普通用户路径经 FilesJail 锁定在真实家目录 /home/<username>/ 内,
 // 请求路径按用户视角翻译、响应路径回译;admin 维持全盘绝对路径。
 // 普通用户视角与终端 bubblewrap 一致:家目录 /home/<username>,共享在 ~/​@shared 下。
 
@@ -43,7 +43,7 @@ func filesJailFor(c *gin.Context, website *service.WebsiteService) (*service.Fil
 	if viewer.IsAdmin {
 		return nil, true
 	}
-	jail, err := service.NewFilesJailHome(website.WWWRootBase(viewer), viewer.Username)
+	jail, err := service.NewFilesJailHome(website.HomeDir(viewer), viewer.Username)
 	if err != nil {
 		respondErr(c, err)
 		return nil, false

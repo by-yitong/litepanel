@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Braces, Coffee, FileCode2, Hexagon, Package, Plus, RefreshCw, ScrollText, Settings2, Star, Terminal, Trash2, Unlink } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, qk } from '../api/client'
 import type { Runtime, RuntimeFlavor, RuntimeName, TaskPage } from '../api/types'
 import { useTaskLog } from '../components/tasks/TaskLogContext'
@@ -33,6 +34,15 @@ function runtimeIcon(name: string): typeof Hexagon {
   return RUNTIME_OPTIONS.find((r) => r.name === name)?.icon ?? Terminal
 }
 
+/** 查询参数里的运行环境名校验(非法值按未传处理) */
+function parseRuntimeName(value: string | null): RuntimeName | null {
+  return RUNTIME_OPTIONS.some((r) => r.name === value) ? (value as RuntimeName) : null
+}
+
+function runtimeLabel(name: RuntimeName): string {
+  return RUNTIME_OPTIONS.find((r) => r.name === name)?.label ?? name
+}
+
 /** 该运行环境最新一次匹配类型任务的 id(任务列表按 id 倒序,取首个命中);无则 null。 */
 function latestRuntimeTaskId(page: TaskPage | undefined, type: 'runtime_install' | 'runtime_uninstall', runtimeId: number): number | null {
   const hit = page?.items.find((t) => t.type === type && t.targetType === 'runtime' && t.targetId === runtimeId)
@@ -62,11 +72,19 @@ const PHP_FLAVOR_OPTIONS: ReadonlyArray<{
   },
 ]
 
-/** 安装运行环境对话框 */
-function InstallRuntimeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** 安装运行环境对话框(initialName 为带参跳入时的预选环境,靠 key 重挂载生效) */
+function InstallRuntimeDialog({
+  open,
+  initialName,
+  onClose,
+}: {
+  open: boolean
+  initialName: RuntimeName | null
+  onClose: () => void
+}) {
   const { openLog } = useTaskLog()
   const { toast } = useToast()
-  const [name, setName] = useState<RuntimeName | null>(null)
+  const [name, setName] = useState<RuntimeName | null>(initialName)
   const [version, setVersion] = useState('')
   // 仅 php 出现安装方式选择,源码编译为推荐默认;其他环境不传 flavor,行为不变
   const [flavor, setFlavor] = useState<RuntimeFlavor>('source')
@@ -110,7 +128,7 @@ function InstallRuntimeDialog({ open, onClose }: { open: boolean; onClose: () =>
     versionsQuery.error instanceof Error ? versionsQuery.error.message : '未知错误'
 
   return (
-    <Dialog open={open} title="安装运行环境" description="选择环境与安装方式,可用版本以列表为准,进度在任务日志实时查看" onClose={onClose}>
+    <Dialog open={open} title="安装运行环境" description="进度见任务日志" onClose={onClose}>
       <div className="space-y-4">
         <div>
           <p className="lp-label">选择环境</p>
@@ -205,7 +223,7 @@ function InstallRuntimeDialog({ open, onClose }: { open: boolean; onClose: () =>
             <EmptyState
               icon={Package}
               title="暂无可安装版本"
-              description="源码编译版本列表为空,镜像源可能暂不可用,可重新获取"
+              description="镜像源可能暂不可用,可重新获取"
               action={
                 <Button size="sm" variant="secondary" onClick={() => void versionsQuery.refetch()}>
                   <RefreshCw className="size-3.5" />
@@ -309,7 +327,6 @@ function DependencyDialog({
     <Dialog
       open={runtime !== null}
       title={`安装依赖 · ${runtime?.name ?? ''} ${runtime?.version ?? ''}`}
-      description="在指定目录执行包管理器命令,或自定义完整命令"
       onClose={onClose}
     >
       <div className="space-y-4">
@@ -384,7 +401,32 @@ export default function RuntimesPage() {
   const { toast } = useToast()
   const { isAdmin } = useMe()
 
+  const [searchParams, setSearchParams] = useSearchParams()
+  // 站点页管理条带参跳入:?name=go 仅显示该环境;?install=go 打开安装弹窗并预选
+  const nameFilter = parseRuntimeName(searchParams.get('name'))
+  const installParam = parseRuntimeName(searchParams.get('install'))
   const [installOpen, setInstallOpen] = useState(false)
+  const [installInitial, setInstallInitial] = useState<RuntimeName | null>(null)
+  const installDialogOpen = installOpen || installParam !== null
+  const installDialogInitial = installParam ?? installInitial
+  const openInstall = (name?: RuntimeName) => {
+    setInstallInitial(name ?? null)
+    setInstallOpen(true)
+  }
+  const closeInstall = () => {
+    setInstallOpen(false)
+    setInstallInitial(null)
+    if (installParam !== null) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('install')
+      setSearchParams(next, { replace: true })
+    }
+  }
+  const clearNameFilter = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('name')
+    setSearchParams(next, { replace: true })
+  }
   const [depTarget, setDepTarget] = useState<Runtime | null>(null)
   const [uninstallTarget, setUninstallTarget] = useState<Runtime | null>(null)
   const [phpTarget, setPhpTarget] = useState<Runtime | null>(null)
@@ -436,6 +478,7 @@ export default function RuntimesPage() {
   })
 
   const runtimes = runtimesQuery.data ?? []
+  const visibleRuntimes = nameFilter ? runtimes.filter((r) => r.name === nameFilter) : runtimes
 
   // busy/error 行「查看日志」的数据源:该环境最新一次安装/卸载任务。
   // 仅在存在对应状态行时才拉取,type 服务端过滤 + 5s 轮询跟 runtimes 对齐。
@@ -457,12 +500,19 @@ export default function RuntimesPage() {
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">运行环境</h1>
-          <p className="mt-1 text-sm text-slate-500">Node / Python / Java / Go / PHP 多版本管理</p>
+          {nameFilter ? (
+            <>
+              <Badge tone="blue">仅显示 {runtimeLabel(nameFilter)}</Badge>
+              <Button size="sm" variant="secondary" onClick={clearNameFilter}>
+                查看全部
+              </Button>
+            </>
+          ) : null}
         </div>
         {isAdmin ? (
-          <Button variant="primary" onClick={() => setInstallOpen(true)}>
+          <Button variant="primary" onClick={() => openInstall()}>
             <Plus className="size-4" />
             安装运行环境
           </Button>
@@ -477,13 +527,31 @@ export default function RuntimesPage() {
             message={`运行环境加载失败:${runtimesQuery.error instanceof Error ? runtimesQuery.error.message : '未知错误'}`}
             onRetry={() => void runtimesQuery.refetch()}
           />
+        ) : visibleRuntimes.length === 0 && nameFilter ? (
+          <EmptyState
+            icon={runtimeIcon(nameFilter)}
+            title={`尚未安装 ${runtimeLabel(nameFilter)}`}
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button variant="primary" onClick={() => openInstall(nameFilter)}>
+                  <Plus className="size-4" />
+                  安装 {runtimeLabel(nameFilter)}
+                </Button>
+                {runtimes.length > 0 ? (
+                  <Button variant="secondary" onClick={clearNameFilter}>
+                    查看全部
+                  </Button>
+                ) : null}
+              </div>
+            }
+          />
         ) : runtimes.length === 0 ? (
           <EmptyState
             icon={Package}
             title="暂无运行环境"
-            description="安装一个运行环境后,本地应用可引用它运行"
+            description="点击「安装运行环境」添加"
             action={
-              <Button variant="primary" onClick={() => setInstallOpen(true)}>
+              <Button variant="primary" onClick={() => openInstall()}>
                 <Plus className="size-4" />
                 安装运行环境
               </Button>
@@ -492,7 +560,7 @@ export default function RuntimesPage() {
         ) : (
           <div className="overflow-x-auto">
             <DataTable
-              data={runtimes}
+              data={visibleRuntimes}
               rowKey={(runtime) => runtime.id}
               columns={[
                 {
@@ -676,7 +744,13 @@ export default function RuntimesPage() {
         )}
       </Card>
 
-      <InstallRuntimeDialog open={installOpen} onClose={() => setInstallOpen(false)} />
+      {/* key 随预选环境与开关变化重挂载:带参跳入时预选生效,重开不残留上次选择 */}
+      <InstallRuntimeDialog
+        key={`${installDialogInitial ?? 'none'}-${installDialogOpen}`}
+        open={installDialogOpen}
+        initialName={installDialogInitial}
+        onClose={closeInstall}
+      />
 
       <DependencyDialog runtime={depTarget} onClose={() => setDepTarget(null)} />
 

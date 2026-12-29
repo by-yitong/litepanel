@@ -42,7 +42,6 @@ export function SessionsCard() {
     <Card className="overflow-hidden">
       <CardHeader
         title="登录设备"
-        description="本账号最近的登录会话;可吊销不再使用的设备"
       />
       {sessionsQuery.isPending ? (
         <SkeletonRows rows={3} />
@@ -55,7 +54,6 @@ export function SessionsCard() {
         <EmptyState
           icon={Smartphone}
           title="暂无登录设备"
-          description="登录后此处会显示最近的会话记录"
         />
       ) : (
         <div className="overflow-x-auto">

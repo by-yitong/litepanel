@@ -78,7 +78,7 @@ export function SysInstallDrawer({ app, onClose }: SysInstallDrawerProps) {
             name="sys-password"
             type="password"
             autoComplete="new-password"
-            hint="可选;留空由面板随机生成并记录"
+            hint="留空自动生成"
             placeholder="留空自动生成随机密码"
             value={password}
             disabled={installDone}
@@ -94,7 +94,7 @@ export function SysInstallDrawer({ app, onClose }: SysInstallDrawerProps) {
 
         {installDone ? (
           <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-ok-ink">
-            安装任务已创建,软件包下载与 systemd 服务启用进度已在任务日志弹窗中实时展示。
+            安装任务已创建,进度见任务日志。
           </p>
         ) : null}
 

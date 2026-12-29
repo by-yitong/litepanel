@@ -180,7 +180,7 @@ export function CronDialog({ open, job, onClose }: CronDialogProps) {
     <Dialog
       open={open}
       title={job ? `编辑计划任务 · ${job.name}` : '新建计划任务'}
-      description={job ? '保存后调度立即生效' : '按 cron 表达式定时执行脚本或 URL 请求'}
+      description={job ? undefined : '脚本或 URL 请求'}
       onClose={onClose}
       widthClassName="max-w-xl"
     >
@@ -223,7 +223,7 @@ export function CronDialog({ open, job, onClose }: CronDialogProps) {
           {errors.spec ? (
             <p className="lp-error-text">{errors.spec}</p>
           ) : (
-            <p className="mt-1.5 text-xs text-slate-400">5 字段依次为:分 时 日 月 周;输入框失焦时自动校验</p>
+            <p className="mt-1.5 text-xs text-slate-400">分 时 日 月 周</p>
           )}
           <SpecCheckResult result={checkResult} error={checkError} />
         </div>
@@ -286,11 +286,7 @@ export function CronDialog({ open, job, onClose }: CronDialogProps) {
               aria-invalid={errors.command ? 'true' : undefined}
               onChange={(e) => setForm((prev) => ({ ...prev, command: e.target.value }))}
             />
-            {errors.command ? (
-              <p className="lp-error-text">{errors.command}</p>
-            ) : (
-              <p className="mt-1.5 text-xs text-slate-400">以 bash 执行;可取消,输出与退出码进入任务日志</p>
-            )}
+            {errors.command ? <p className="lp-error-text">{errors.command}</p> : null}
           </div>
         ) : (
           <TextField
@@ -311,7 +307,6 @@ export function CronDialog({ open, job, onClose }: CronDialogProps) {
         <div className="flex items-center justify-between gap-3 rounded-lg px-3.5 py-3">
           <div className="min-w-0">
             <p className="text-sm font-medium text-slate-700">启用任务</p>
-            <p className="mt-0.5 text-xs text-slate-400">停用后不再触发调度,下次执行时间清空</p>
           </div>
           <Switch
             checked={form.enabled}

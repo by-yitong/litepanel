@@ -401,7 +401,6 @@ export function PgTab() {
         <ServerInfoDialog
           open={infoOpen && activeServer !== null}
           title="PostgreSQL 服务"
-          description="PostgreSQL 服务器连接状态"
           kindLabel={serverKindMeta[activeServer.kind]?.label ?? '—'}
           target={pgServerTarget(activeServer)}
           username={activeServer.username}

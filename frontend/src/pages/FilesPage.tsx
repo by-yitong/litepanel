@@ -123,7 +123,7 @@ function buildDialogShape(d: PathDialog, cwd: string): DialogShape {
     case 'create':
       return {
         title: '新建文件',
-        description: '创建空文件,父目录必须已存在',
+        description: '父目录必须已存在',
         label: '文件路径',
         initialValue: `${prefix}/`,
         submitText: '创建',
@@ -625,7 +625,6 @@ export default function FilesPage() {
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">文件</h1>
-          <p className="mt-1 text-sm text-slate-500">浏览、上传、编辑服务器文件,支持压缩与批量操作</p>
         </div>
         {/* 回收站入口:弹出共用回收站面板(默认文件 Tab),恢复成功会自动刷新当前目录列表 */}
         <Button size="sm" variant="secondary" className="shrink-0" onClick={openTrash}>
@@ -702,7 +701,7 @@ export default function FilesPage() {
                     spellCheck={false}
                     autoFocus
                     aria-label="目录绝对路径"
-                    placeholder="/wwwroot"
+                    placeholder="/home/<用户名>/www"
                     onChange={(e) => setPathDraft(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') setPathEditing(false)
@@ -941,7 +940,7 @@ export default function FilesPage() {
                 <EmptyState
                   icon={FolderOpen}
                   title="目录为空"
-                  description="上传文件或新建文件夹开始使用"
+                  description="上传文件或新建文件夹"
                   action={
                     <div className="flex flex-wrap items-center justify-center gap-2">
                       <Button

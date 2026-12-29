@@ -174,7 +174,7 @@ export const ShareDialog = memo(function ShareDialog({
     <Dialog
       open={open}
       title={`共享 · ${resourceName}`}
-      description="共享给指定用户或所有人;对同一目标再次保存会更新其权限"
+      description="再次保存会更新其权限"
       onClose={onClose}
       widthClassName="max-w-xl"
     >
@@ -253,14 +253,13 @@ export const ShareDialog = memo(function ShareDialog({
               <p className="text-xs text-slate-400">用户列表加载中…</p>
             ) : normalUsers.length === 0 ? (
               <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-                暂无可共享的普通用户,可先在「设置 · 用户」中创建
+                暂无可共享的普通用户,请先在「设置 · 用户」中创建
               </p>
             ) : (
               <SelectField
                 label="用户"
                 name="share-target-user"
                 value={username}
-                hint="仅列出已启用的普通用户"
                 onChange={(e) => setUsername(e.target.value)}
               >
                 <option value="">请选择用户</option>
@@ -293,7 +292,6 @@ export const ShareDialog = memo(function ShareDialog({
                 )
               })}
             </div>
-            <p className="mt-1.5 text-xs text-slate-400">任何共享都包含「查看」权限,可浏览共享站点的目录</p>
           </fieldset>
 
           <div className="flex justify-end gap-2 pt-1">

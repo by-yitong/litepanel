@@ -141,7 +141,7 @@ export function StoreAdminSection() {
       <Card className="overflow-hidden">
         <CardHeader
           title="应用管理"
-          description={`维护应用商店目录,共 ${apps.length} 个应用;变更即时同步到商店`}
+          description={`共 ${apps.length} 个应用`}
           actions={
             <Button size="sm" variant="primary" onClick={openCreate}>
               <PackagePlus className="size-3.5" aria-hidden />
@@ -155,7 +155,7 @@ export function StoreAdminSection() {
           <EmptyState
             icon={Store}
             title="暂无应用"
-            description="目录为空。点击「新增应用」添加自定义应用,添加后即刻出现在应用商店"
+            description="点击「新增应用」添加"
             action={
               <Button variant="primary" size="sm" onClick={openCreate}>
                 <PackagePlus className="size-3.5" aria-hidden />

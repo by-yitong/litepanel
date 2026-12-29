@@ -55,7 +55,6 @@ export function AccessPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="访问限制"
-      description="按来源 IP 放行或拦截访问;保存后立即生效"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">

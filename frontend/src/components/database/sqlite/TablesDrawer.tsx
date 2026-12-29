@@ -28,7 +28,7 @@ function TablesBody({ fileId }: { fileId: number }) {
       <EmptyState
         icon={Table2}
         title="暂无数据表"
-        description="在 SQL 控制台执行 CREATE TABLE 后即可在此查看"
+        description="在 SQL 控制台执行 CREATE TABLE"
       />
     )
   }
@@ -70,7 +70,7 @@ export function SqliteTablesDrawer({ file, onClose }: SqliteTablesDrawerProps) {
     <Drawer
       open
       title={`表清单 · ${file.name}`}
-      description={`共 ${file.tables} 张表;列数来自 PRAGMA table_info`}
+      description={`共 ${file.tables} 张表`}
       onClose={onClose}
     >
       <TablesBody fileId={file.id} />

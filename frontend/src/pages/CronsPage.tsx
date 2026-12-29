@@ -123,7 +123,7 @@ export default function CronsPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">计划任务</h1>
-          <p className="mt-1 text-sm text-slate-500">按 cron 表达式定时执行脚本或 URL 请求 · 共 {jobs.length} 个任务</p>
+          <p className="mt-1 text-sm text-slate-500">共 {jobs.length} 个任务</p>
         </div>
         <Button variant="primary" onClick={openCreate}>
           <Plus className="size-4" />
@@ -143,7 +143,7 @@ export default function CronsPage() {
           <EmptyState
             icon={CalendarClock}
             title="暂无计划任务"
-            description="创建第一个计划任务,定时执行备份、清理脚本或健康检查请求"
+            description="点击「新建任务」创建"
             action={
               <Button variant="primary" onClick={openCreate}>
                 <Plus className="size-4" />

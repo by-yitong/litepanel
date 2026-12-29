@@ -155,8 +155,8 @@ export function DockerStoreSection() {
             title={apps.length === 0 ? '目录为空' : '没有匹配的应用'}
             description={
               apps.length === 0
-                ? '面板未内置应用目录,请检查面板版本'
-                : '换个关键词,或切换分类 / 关闭过滤试试'
+                ? '请检查面板版本'
+                : '换个关键词或切换分类试试'
             }
           />
         </Card>

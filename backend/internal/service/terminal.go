@@ -110,7 +110,7 @@ const (
 
 // Start 在已升级的 WebSocket 连接上运行一个 PTY 会话,阻塞直至会话结束。
 // 超出并发上限时:先发 output 提示与 exit -1,再关闭连接并返回。
-// cwd 非空时会话工作目录设为该目录(v0.6:普通用户锁定 <wwwroot>/<username>)。
+// cwd 非空时会话工作目录设为该目录(v0.6:普通用户锁定 /home/<username>)。
 func (s *TerminalService) Start(conn TerminalConn, username, cwd string) {
 	ws := &terminalWSWriter{conn: conn}
 	conn.SetReadLimit(terminalReadLimit)

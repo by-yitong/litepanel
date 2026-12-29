@@ -33,6 +33,7 @@ type UserUpdate struct {
 type UserService struct {
 	db       *gorm.DB
 	sessions *SessionService
+	homeBase string // 家目录基址(/home),建/删用户同步系统用户与家目录
 }
 
 func newUserService(db *gorm.DB, sessions *SessionService) *UserService {
@@ -108,6 +109,12 @@ func (s *UserService) Create(username, password, role string) (*model.User, erro
 	if err := s.db.Create(user).Error; err != nil {
 		return nil, Errf(500, "创建用户失败: %v", err)
 	}
+	if err := ProvisionUser(user, s.homeBase); err != nil {
+		_ = RemoveSystemUser(user)
+		_ = DeleteUserHomeData(user, s.homeBase)
+		s.db.Delete(user) // 系统用户/家目录建失败回滚,不留半成品用户
+		return nil, Errf(500, "创建系统用户/家目录失败: %v", err)
+	}
 	return user, nil
 }
 
@@ -170,6 +177,7 @@ func (s *UserService) Update(viewer *Viewer, id uint, req UserUpdate) (*model.Us
 }
 
 // Delete 删除用户;名下有应用或站点时拒绝;不能删除自己;任务记录保留(历史)。
+// 同步删除真实系统用户与家目录 /home/<username>。
 func (s *UserService) Delete(viewer *Viewer, id uint) error {
 	user, err := s.Get(id)
 	if err != nil {
@@ -183,6 +191,13 @@ func (s *UserService) Delete(viewer *Viewer, id uint) error {
 	s.db.Model(&model.Site{}).Where("user_id = ?", user.ID).Count(&siteCount)
 	if appCount > 0 || siteCount > 0 {
 		return Errf(400, "该用户名下仍有 %d 个应用、%d 个站点,请先清理后再删除", appCount, siteCount)
+	}
+	// 同步清理真实系统用户与家目录(名下应用/站点已在上方拦截,此处只剩家目录本身)
+	if err := RemoveSystemUser(user); err != nil {
+		return Errf(500, "删除系统用户失败: %v", err)
+	}
+	if err := DeleteUserHomeData(user, s.homeBase); err != nil {
+		return Errf(500, "删除用户家目录失败: %v", err)
 	}
 	if err := s.db.Delete(user).Error; err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {

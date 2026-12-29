@@ -141,7 +141,6 @@ export function TaskLogModal({ taskId, onClose }: TaskLogModalProps) {
             )}
           </div>
 
-          <p className="text-xs text-slate-400">关闭弹窗不会取消任务,可随时从任务列表重新打开</p>
         </div>
       ) : null}
     </Dialog>

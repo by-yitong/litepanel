@@ -3,7 +3,6 @@ import {
   Boxes,
   Copy,
   Check,
-  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -13,6 +12,7 @@ import {
   Plus,
   RotateCw,
   ScrollText,
+  Search,
   Settings2,
   Square,
   Trash2,
@@ -23,7 +23,7 @@ import { api, qk } from '../api/client'
 import type { App, AppOperation, NginxOperation, NginxStatus, Site, SiteOperation, SiteType } from '../api/types'
 import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button, IconButton, IconLink } from '../components/ui/Button'
-import { Card, CardBody, CardHeader } from '../components/ui/Card'
+import { Card, CardHeader } from '../components/ui/Card'
 import { DataTable } from '../components/ui/DataTable'
 import { Dialog } from '../components/ui/Dialog'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -31,6 +31,7 @@ import { Drawer } from '../components/ui/Drawer'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
 import { LogViewer } from '../components/LogViewer'
+import { Select } from '../components/ui/Select'
 import { Skeleton, SkeletonRows } from '../components/ui/Skeleton'
 import { Switch } from '../components/ui/Switch'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
@@ -42,6 +43,7 @@ import { NginxInstallDialog, type NginxInstallDialogMode } from '../components/s
 import { PhpFpmDialog } from '../components/sites/PhpFpmDialog'
 import { SiteConfigDialog } from '../components/sites/SiteConfigDialog'
 import { SiteDialog } from '../components/sites/SiteDialog'
+import { TabServiceBar } from '../components/sites/TabServiceBar'
 import { SITE_TYPE_TABS, effectiveSiteType, httpsModeMeta, siteCanManage, siteTypeBadge, siteTypeUsesUpstream } from '../components/sites/site-meta'
 import { useMe } from '../hooks/useMe'
 import { copyText } from '../lib/clipboard'
@@ -184,7 +186,7 @@ function LocalAppsCard() {
     <Card className="overflow-hidden">
       <CardHeader
         title="本地进程应用"
-        description="二进制站点背后的本地进程,删除站点将联动卸载"
+        description="删除站点将联动卸载"
         actions={
           <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="size-3.5" />
@@ -203,7 +205,7 @@ function LocalAppsCard() {
         <EmptyState
           icon={Boxes}
           title="暂无本地进程应用"
-          description="创建二进制站点或点击右上角新建"
+          description="点击「新建」创建"
         />
       ) : (
         <div className="overflow-x-auto">
@@ -348,6 +350,9 @@ export default function SitesPage() {
   })
   // 页面级类型 tab:筛选站点列表,并作为「新建站点」的默认类型('all' 时弹窗内自选)
   const [activeType, setActiveType] = useState<'all' | SiteType>('all')
+  // 工具栏:关键词搜索(域名/备注/上游/根目录/归属)+ 启用状态筛选
+  const [searchText, setSearchText] = useState('')
+  const [enabledFilter, setEnabledFilter] = useState<'all' | 'enabled' | 'disabled'>('all')
 
   const statusQuery = useQuery({
     queryKey: qk.nginxStatus,
@@ -368,13 +373,17 @@ export default function SitesPage() {
     queryFn: api.listSites,
   })
 
-  // PHP-FPM 入口仅在装过 PHP 运行环境时出现(弹窗内含各版本实例状态)
-  const hasPhpRuntime = useQuery({
+  // 运行环境全量:tab 管理条展示 PHP/Go/Node/Python/Java 已装与默认版本;
+  // 有版本安装/卸载中时 5s 轮询跟进状态,其余时间靠 staleTime 缓存
+  const runtimesQuery = useQuery({
     queryKey: qk.runtimes,
     queryFn: api.listRuntimes,
-    staleTime: 60_000,
-    select: (runtimes) => runtimes.some((r) => r.name === 'php'),
-  }).data === true
+    staleTime: 30_000,
+    refetchInterval: (query) =>
+      query.state.data?.some((r) => r.status === 'installing' || r.status === 'uninstalling')
+        ? 5000
+        : false,
+  })
 
   // 上游应用名展示 + 新建下拉共用
   const appsQuery = useQuery({ queryKey: qk.apps, queryFn: api.listApps, staleTime: 60_000 })
@@ -436,13 +445,26 @@ export default function SitesPage() {
   const running = status?.running === true
   const state = nginxStateMeta(status)
   const sites = sitesQuery.data ?? []
-  const filteredSites = useMemo(
-    () => (activeType === 'all' ? sites : sites.filter((s) => effectiveSiteType(s) === activeType)),
-    [sites, activeType],
-  )
+  // Docker 项目站点已迁 Docker 页「绑定域名」管理,站点页列表不再展示
+  const visibleSites = useMemo(() => sites.filter((site) => effectiveSiteType(site) !== 'docker'), [sites])
+  const filteredSites = useMemo(() => {
+    const keyword = searchText.trim().toLowerCase()
+    return visibleSites.filter((site) => {
+      if (activeType !== 'all' && effectiveSiteType(site) !== activeType) return false
+      if (enabledFilter === 'enabled' && !site.enabled) return false
+      if (enabledFilter === 'disabled' && site.enabled) return false
+      if (!keyword) return true
+      const haystack = [...site.domains, site.remark, site.upstream, site.root, site.ownerUsername]
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(keyword)
+    })
+  }, [visibleSites, activeType, enabledFilter, searchText])
   const activeTypeLabel = SITE_TYPE_TABS.find((t) => t.key === activeType)?.label ?? ''
+  // Nginx 明确未安装时不可建站(状态未知/加载中不误禁用)
+  const createDisabled = statusQuery.isSuccess && !installed
   // 归属列:admin 全量显示;普通用户仅被共享行需要显示属主(v0.7)
-  const showOwnerColumn = isAdmin === true || sites.some((s) => s.shared === true)
+  const showOwnerColumn = isAdmin === true || visibleSites.some((s) => s.shared === true)
   const closeCreateDialog = useCallback(() => setCreateOpen(false), [])
   const closeConfigDialog = useCallback(() => setConfigTarget(null), [])
   const closeInstallDialog = useCallback(() => {
@@ -455,349 +477,352 @@ export default function SitesPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">站点</h1>
-          <p className="mt-1 text-sm text-slate-500">Nginx 站点、应用项目与反向代理管理</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {installed ? (
-            <Button
-              variant="secondary"
-              title="Nginx 状态与操作"
-              onClick={() => setNginxOpen(true)}
-            >
-              <StatusDot tone={state.tone} pulse={running} />
-              Nginx
-              {status?.version ? <span className="font-mono text-xs text-slate-500">{status.version}</span> : null}
-            </Button>
-          ) : null}
-          {installed && hasPhpRuntime ? (
-            <Button
-              variant="secondary"
-              title="PHP-FPM 各版本实例状态与操作"
-              onClick={() => setPhpFpmOpen(true)}
-            >
-              <Cpu className="size-4" />
-              PHP-FPM
-            </Button>
-          ) : null}
-        </div>
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">站点</h1>
       </header>
 
-      {statusQuery.isPending ? (
-        <Card>
-          <CardBody className="space-y-3">
-            <Skeleton className="h-9 w-full max-w-md" />
-            <Skeleton className="h-4 w-2/3" />
-          </CardBody>
-        </Card>
-      ) : statusQuery.isError ? (
-        <Card>
-          <CardBody>
-            <ErrorState
-              message={`Nginx 状态加载失败:${statusQuery.error instanceof Error ? statusQuery.error.message : '未知错误'}`}
-              onRetry={() => void statusQuery.refetch()}
+      {/* ① 类型 tab 独占一行 */}
+      <Tabs
+        value={activeType}
+        onValueChange={(v) => setActiveType(v as 'all' | SiteType)}
+        className="min-w-0"
+      >
+        <TabsList aria-label="站点类型">
+          {[{ key: 'all' as const, label: '全部' }, ...SITE_TYPE_TABS].map(({ key, label }) => (
+            <TabsTrigger key={key} value={key}>
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      {/* ② tab 内容顶部管理条:按类型显示 Nginx 或对应运行时(状态/版本/操作) */}
+      <TabServiceBar
+        activeType={activeType}
+        nginxStatus={status}
+        nginxPending={statusQuery.isPending}
+        nginxError={statusQuery.isError}
+        nginxInstalling={nginxInstalling}
+        nginxPendingOp={nginxPendingOp}
+        onNginxOperation={(operation) => nginxOpMutation.mutate(operation)}
+        onNginxInstall={() => setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })}
+        onNginxInstallLog={() => setInstallDialog({ open: true, mode: 'log', taskId: null, replay: false })}
+        onNginxDetail={() => setNginxOpen(true)}
+        onNginxRetry={() => void statusQuery.refetch()}
+        runtimes={runtimesQuery.data}
+        runtimesPending={runtimesQuery.isPending}
+        runtimesError={runtimesQuery.isError}
+        onRuntimesRetry={() => void runtimesQuery.refetch()}
+        onOpenPhpFpm={() => setPhpFpmOpen(true)}
+      />
+
+      {/* ③ 工具栏:左新建,右搜索/筛选/刷新;移动端换行不挤压(Nginx/PHP-FPM 操作已移入上方管理条) */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="primary"
+          className="shrink-0"
+          disabled={createDisabled}
+          title={createDisabled ? '请先安装 Nginx' : undefined}
+          onClick={() => setCreateOpen(true)}
+        >
+          <Plus className="size-4" />
+          {activeType === 'all' ? '新建站点' : `新建${activeTypeLabel}`}
+        </Button>
+        <div className="ms-auto flex min-w-0 flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 sm:flex-none">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+              aria-hidden
             />
-          </CardBody>
-        </Card>
-      ) : !installed ? (
-        /* 未安装:页面主体为居中空态卡,安装后才能建站 */
-        <Card>
-          <CardBody>
-            <EmptyState
-              icon={Globe}
-              title="尚未安装 Nginx"
-              description="站点功能依赖 Nginx,安装后即可创建站点"
-              action={
-                <div className="flex flex-col items-center gap-3 sm:flex-row">
-                  <Button
-                    variant="primary"
-                    disabled={nginxInstalling}
-                    loading={nginxInstalling}
-                    onClick={() => setInstallDialog({ open: true, mode: 'select', taskId: null, replay: false })}
-                  >
-                    <Download className="size-4" />
-                    {nginxInstalling ? '正在安装…' : '安装 Nginx'}
-                  </Button>
-                  {nginxInstalling ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => setInstallDialog({ open: true, mode: 'log', taskId: null, replay: false })}
-                    >
-                      <ScrollText className="size-4" />
-                      查看安装日志
-                    </Button>
-                  ) : null}
-                </div>
-              }
+            <input
+              type="search"
+              className="lp-input h-9 w-full pl-8 sm:w-56"
+              placeholder="搜索域名 / 备注 / 上游"
+              aria-label="搜索站点"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
             />
-          </CardBody>
-        </Card>
-      ) : (
-        <>
-          {/* 类型 tab 与「新建」按钮同行:按钮创建当前选中类型 */}
-          <div className="flex items-center justify-between gap-3">
-            <Tabs
-              value={activeType}
-              onValueChange={(v) => setActiveType(v as 'all' | SiteType)}
-              className="min-w-0 flex-1"
-            >
-              <TabsList aria-label="站点类型">
-                {[{ key: 'all' as const, label: '全部' }, ...SITE_TYPE_TABS].map(({ key, label }) => (
-                  <TabsTrigger key={key} value={key}>
-                    {label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-            <Button variant="primary" className="shrink-0" onClick={() => setCreateOpen(true)}>
-              <Plus className="size-4" />
-              {activeType === 'all' ? '新建站点' : `新建${activeTypeLabel}`}
-            </Button>
           </div>
+          <Select
+            value={enabledFilter}
+            onChange={(v) => setEnabledFilter(v as 'all' | 'enabled' | 'disabled')}
+            ariaLabel="按启用状态筛选"
+            className="w-28 shrink-0"
+          >
+            <option value="all">全部状态</option>
+            <option value="enabled">已启用</option>
+            <option value="disabled">已停用</option>
+          </Select>
+          <Button
+            variant="secondary"
+            className="shrink-0"
+            loading={sitesQuery.isFetching}
+            title="刷新站点列表"
+            onClick={() => {
+              void sitesQuery.refetch()
+              void statusQuery.refetch()
+              void runtimesQuery.refetch()
+            }}
+          >
+            <RotateCw className="size-4" />
+            刷新
+          </Button>
+        </div>
+      </div>
 
-          {/* 站点列表卡 */}
-          <Card className="overflow-hidden">
-            {sitesQuery.isPending ? (
-              <div className="space-y-3 p-5">
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-            ) : sitesQuery.isError ? (
-              <ErrorState
-                message={`站点列表加载失败:${sitesQuery.error instanceof Error ? sitesQuery.error.message : '未知错误'}`}
-                onRetry={() => void sitesQuery.refetch()}
-              />
-            ) : sites.length === 0 ? (
-              <EmptyState
-                icon={Globe}
-                title="暂无站点"
-                description="创建静态网站、应用项目或反向代理,通过域名对外提供服务"
-                action={
-                  <Button variant="primary" onClick={() => setCreateOpen(true)}>
-                    <Plus className="size-4" />
-                    新建站点
-                  </Button>
-                }
-              />
-            ) : filteredSites.length === 0 ? (
-              <EmptyState
-                icon={Globe}
-                title={`${activeTypeLabel}暂无站点`}
-                description="可切换其他类型查看,或新建一个当前类型的站点"
-                action={
-                  <Button variant="primary" onClick={() => setCreateOpen(true)}>
-                    <Plus className="size-4" />
-                    新建{activeTypeLabel}
-                  </Button>
-                }
-              />
-            ) : (
-              <div className="overflow-x-auto">
-                <DataTable
-                  data={filteredSites}
-                  rowKey={(site) => site.id}
-                  columns={[
-                    {
-                      id: 'domains',
-                      header: '域名',
-                      accessor: (site) => site.domains[0] ?? '',
-                      cell: (site) => (
-                        <div className="space-y-0.5">
-                          {site.domains.map((d, i) => {
-                            const url = siteVisitUrl(d)
-                            return (
-                              <div key={`${d}-${i}`} className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  title={`配置站点 ${d}${i === 0 ? '(主域名)' : ''}`}
-                                  onClick={() => setConfigTarget(site)}
-                                  className={cn(
-                                    'max-w-48 truncate text-left transition-colors hover:text-blue-600 hover:underline',
-                                    i === 0 ? 'font-medium text-slate-900' : 'text-xs text-slate-500',
-                                  )}
-                                >
-                                  {d}
-                                </button>
-                                {url ? (
-                                  <IconLink label={`访问 ${d}`} href={url}>
-                                    <ExternalLink className="size-3.5" />
-                                  </IconLink>
-                                ) : null}
-                              </div>
-                            )
-                          })}
-                        </div>
-                      ),
-                    },
-                    ...(showOwnerColumn
-                      ? [
-                          {
-                            id: 'owner',
-                            header: '归属',
-                            accessor: (site: Site) => site.ownerUsername,
-                            cell: (site: Site) => {
-                              // 与原行逻辑一致:admin 或被共享行才显示归属内容,其余行留空
-                              if (!(isAdmin === true || site.shared === true)) return null
-                              const sharedPerms = site.shared
-                                ? (site.sharedPerms ?? VIEW_ONLY_PERMS)
-                                : null
-                              const sharedTitle =
-                                sharedPerms != null
-                                  ? `共享权限:${sharedPerms.map((perm) => sharePermMeta(perm).label).join('、')}`
-                                  : undefined
-                              return (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {site.shared ? (
-                                    <span title={sharedTitle}>
-                                      <Badge tone="cyan">共享</Badge>
-                                    </span>
-                                  ) : null}
-                                  <Badge tone="slate">{site.ownerUsername}</Badge>
-                                </div>
-                              )
-                            },
-                          },
-                        ]
-                      : []),
-                    {
-                      id: 'type',
-                      header: '类型',
-                      accessor: (site) => siteTypeBadge(site).label,
-                      cell: (site) => {
-                        const typeMeta = siteTypeBadge(site)
-                        // php 站点在类型徽章旁展示所选 PHP 版本(旧数据 phpVersion 为空串时不显示)
-                        const usesPhp = effectiveSiteType(site) === 'php' && !!site.phpVersion
+      {/* 站点列表卡 */}
+      <Card className="overflow-hidden">
+        {sitesQuery.isPending ? (
+          <div className="space-y-3 p-5">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : sitesQuery.isError ? (
+          <ErrorState
+            message={`站点列表加载失败:${sitesQuery.error instanceof Error ? sitesQuery.error.message : '未知错误'}`}
+            onRetry={() => void sitesQuery.refetch()}
+          />
+        ) : visibleSites.length === 0 ? (
+          <EmptyState
+            icon={Globe}
+            title="暂无站点"
+            description="点击「新建」创建"
+            action={
+              <Button
+                variant="primary"
+                disabled={createDisabled}
+                title={createDisabled ? '请先安装 Nginx' : undefined}
+                onClick={() => setCreateOpen(true)}
+              >
+                <Plus className="size-4" />
+                新建站点
+              </Button>
+            }
+          />
+        ) : filteredSites.length === 0 ? (
+          <EmptyState
+            icon={Globe}
+            title={searchText.trim() || enabledFilter !== 'all' ? '没有符合条件的站点' : `${activeTypeLabel}暂无站点`}
+            description={
+              searchText.trim() || enabledFilter !== 'all'
+                ? '可调整搜索关键词或筛选条件,或新建一个当前类型的站点'
+                : '可切换其他类型查看,或新建一个当前类型的站点'
+            }
+            action={
+              <Button
+                variant="primary"
+                disabled={createDisabled}
+                title={createDisabled ? '请先安装 Nginx' : undefined}
+                onClick={() => setCreateOpen(true)}
+              >
+                <Plus className="size-4" />
+                新建{activeTypeLabel}
+              </Button>
+            }
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <DataTable
+              data={filteredSites}
+              rowKey={(site) => site.id}
+              columns={[
+                {
+                  id: 'domains',
+                  header: '域名',
+                  accessor: (site) => site.domains[0] ?? '',
+                  cell: (site) => (
+                    <div className="space-y-0.5">
+                      {site.domains.map((d, i) => {
+                        const url = siteVisitUrl(d)
                         return (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
-                            {usesPhp ? <Badge tone="cyan">PHP {site.phpVersion}</Badge> : null}
+                          <div key={`${d}-${i}`} className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              title={`配置站点 ${d}${i === 0 ? '(主域名)' : ''}`}
+                              onClick={() => setConfigTarget(site)}
+                              className={cn(
+                                'max-w-48 truncate text-left transition-colors hover:text-blue-600 hover:underline',
+                                i === 0 ? 'font-medium text-slate-900' : 'text-xs text-slate-500',
+                              )}
+                            >
+                              {d}
+                            </button>
+                            {url ? (
+                              <IconLink label={`访问 ${d}`} href={url}>
+                                <ExternalLink className="size-3.5" />
+                              </IconLink>
+                            ) : null}
                           </div>
                         )
-                      },
-                    },
-                    {
-                      id: 'upstream',
-                      header: '上游 / 根目录',
-                      accessor: (site) =>
-                        site.upstreamAppId != null
-                          ? (appNameById.get(site.upstreamAppId) ?? site.upstream)
-                          : site.upstream || site.root,
-                      cell: (site) => {
-                        const appName =
-                          site.upstreamAppId != null
-                            ? (appNameById.get(site.upstreamAppId) ?? null)
+                      })}
+                    </div>
+                  ),
+                },
+                ...(showOwnerColumn
+                  ? [
+                      {
+                        id: 'owner',
+                        header: '归属',
+                        accessor: (site: Site) => site.ownerUsername,
+                        cell: (site: Site) => {
+                          // 与原行逻辑一致:admin 或被共享行才显示归属内容,其余行留空
+                          if (!(isAdmin === true || site.shared === true)) return null
+                          const sharedPerms = site.shared
+                            ? (site.sharedPerms ?? VIEW_ONLY_PERMS)
                             : null
-                        return siteTypeUsesUpstream(effectiveSiteType(site)) ? (
-                          appName != null ? (
-                            <span className="inline-flex items-center gap-1.5 text-slate-700">
-                              <Boxes className="size-3.5 shrink-0 text-accent-ink" aria-hidden />
-                              {appName}
-                            </span>
-                          ) : (
-                            <span className="block max-w-44 truncate font-mono text-xs" title={site.upstream}>
-                              {site.upstream || '—'}
-                            </span>
+                          const sharedTitle =
+                            sharedPerms != null
+                              ? `共享权限:${sharedPerms.map((perm) => sharePermMeta(perm).label).join('、')}`
+                              : undefined
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {site.shared ? (
+                                <span title={sharedTitle}>
+                                  <Badge tone="cyan">共享</Badge>
+                                </span>
+                              ) : null}
+                              <Badge tone="slate">{site.ownerUsername}</Badge>
+                            </div>
                           )
-                        ) : (
-                          /* v0.8:目录图标移到根目录列,紧随路径之后 */
-                          <div className="flex items-center gap-1">
-                            <span className="block max-w-44 truncate font-mono text-xs" title={site.root}>
-                              {site.root || '—'}
-                            </span>
-                            {site.rootView ? (
-                              <IconButton
-                                label={`打开网站目录 ${site.rootView}`}
-                                onClick={() =>
-                                  navigate(`/files?path=${encodeURIComponent(site.rootView)}`)
-                                }
-                              >
-                                <FolderOpen className="size-3.5" />
-                              </IconButton>
-                            ) : null}
-                          </div>
-                        )
+                        },
                       },
-                    },
-                    {
-                      id: 'https',
-                      header: 'HTTPS',
-                      accessor: (site) => site.httpsMode,
-                      cell: (site) => {
-                        const httpsMeta = httpsModeMeta[site.httpsMode] ?? {
-                          label: site.httpsMode,
-                          tone: 'slate' as const,
-                        }
-                        return <Badge tone={httpsMeta.tone}>{httpsMeta.label}</Badge>
-                      },
-                    },
-                    {
-                      id: 'enabled',
-                      header: '启用',
-                      accessor: (site) => Number(site.enabled),
-                      cell: (site) =>
-                        siteCanManage(site) ? (
-                          <Switch
-                            checked={site.enabled}
-                            disabled={pendingSiteId === site.id}
-                            label={`启用站点 ${site.domains[0]}`}
-                            onChange={(checked) =>
-                              handleToggle(site.id, checked ? 'enable' : 'disable')
+                    ]
+                  : []),
+                {
+                  id: 'type',
+                  header: '类型',
+                  accessor: (site) => siteTypeBadge(site).label,
+                  cell: (site) => {
+                    const typeMeta = siteTypeBadge(site)
+                    // php 站点在类型徽章旁展示所选 PHP 版本(旧数据 phpVersion 为空串时不显示)
+                    const usesPhp = effectiveSiteType(site) === 'php' && !!site.phpVersion
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
+                        {usesPhp ? <Badge tone="cyan">PHP {site.phpVersion}</Badge> : null}
+                      </div>
+                    )
+                  },
+                },
+                {
+                  id: 'upstream',
+                  header: '上游 / 根目录',
+                  accessor: (site) =>
+                    site.upstreamAppId != null
+                      ? (appNameById.get(site.upstreamAppId) ?? site.upstream)
+                      : site.upstream || site.root,
+                  cell: (site) => {
+                    const appName =
+                      site.upstreamAppId != null
+                        ? (appNameById.get(site.upstreamAppId) ?? null)
+                        : null
+                    return siteTypeUsesUpstream(effectiveSiteType(site)) ? (
+                      appName != null ? (
+                        <span className="inline-flex items-center gap-1.5 text-slate-700">
+                          <Boxes className="size-3.5 shrink-0 text-accent-ink" aria-hidden />
+                          {appName}
+                        </span>
+                      ) : (
+                        <span className="block max-w-44 truncate font-mono text-xs" title={site.upstream}>
+                          {site.upstream || '—'}
+                        </span>
+                      )
+                    ) : (
+                      /* v0.8:目录图标移到根目录列,紧随路径之后 */
+                      <div className="flex items-center gap-1">
+                        <span className="block max-w-44 truncate font-mono text-xs" title={site.root}>
+                          {site.root || '—'}
+                        </span>
+                        {site.rootView ? (
+                          <IconButton
+                            label={`打开网站目录 ${site.rootView}`}
+                            onClick={() =>
+                              navigate(`/files?path=${encodeURIComponent(site.rootView)}`)
                             }
-                          />
-                        ) : (
-                          <span
-                            className="text-xs text-slate-400"
-                            title="共享权限不含「修改」,无法启停"
                           >
-                            —
-                          </span>
-                        ),
-                    },
-                    {
-                      id: 'actions',
-                      header: '操作',
-                      headerClassName: 'text-right',
-                      cell: (site) => {
-                        // v0.7:被共享行按 sharedPerms 门槛显示删除;非共享行全量操作
-                        const sharedPerms = site.shared
-                          ? (site.sharedPerms ?? VIEW_ONLY_PERMS)
-                          : null
-                        const canDelete = sharedPerms === null || sharedPerms.includes('delete')
-                        return (
-                          /* v0.8:共享/日志移入配置面板,访问/目录图标移到对应列,行内仅剩配置与删除 */
-                          <div className="flex justify-end gap-1.5">
-                            <Button size="sm" variant="secondary" onClick={() => setConfigTarget(site)}>
-                              <Settings2 className="size-3.5" />
-                              配置
-                            </Button>
-                            {canDelete ? (
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                disabled={pendingSiteId === site.id}
-                                onClick={() => setDeleteTarget(site)}
-                              >
-                                <Trash2 className="size-3.5" />
-                                删除
-                              </Button>
-                            ) : null}
-                          </div>
-                        )
-                      },
-                    },
-                  ]}
-                />
-              </div>
-            )}
-          </Card>
+                            <FolderOpen className="size-3.5" />
+                          </IconButton>
+                        ) : null}
+                      </div>
+                    )
+                  },
+                },
+                {
+                  id: 'https',
+                  header: 'HTTPS',
+                  accessor: (site) => site.httpsMode,
+                  cell: (site) => {
+                    const httpsMeta = httpsModeMeta[site.httpsMode] ?? {
+                      label: site.httpsMode,
+                      tone: 'slate' as const,
+                    }
+                    return <Badge tone={httpsMeta.tone}>{httpsMeta.label}</Badge>
+                  },
+                },
+                {
+                  id: 'enabled',
+                  header: '启用',
+                  accessor: (site) => Number(site.enabled),
+                  cell: (site) =>
+                    siteCanManage(site) ? (
+                      <Switch
+                        checked={site.enabled}
+                        disabled={pendingSiteId === site.id}
+                        label={`启用站点 ${site.domains[0]}`}
+                        onChange={(checked) =>
+                          handleToggle(site.id, checked ? 'enable' : 'disable')
+                        }
+                      />
+                    ) : (
+                      <span
+                        className="text-xs text-slate-400"
+                        title="共享权限不含「修改」,无法启停"
+                      >
+                        —
+                      </span>
+                    ),
+                },
+                {
+                  id: 'actions',
+                  header: '操作',
+                  headerClassName: 'text-right',
+                  cell: (site) => {
+                    // v0.7:被共享行按 sharedPerms 门槛显示删除;非共享行全量操作
+                    const sharedPerms = site.shared
+                      ? (site.sharedPerms ?? VIEW_ONLY_PERMS)
+                      : null
+                    const canDelete = sharedPerms === null || sharedPerms.includes('delete')
+                    return (
+                      /* v0.8:共享/日志移入配置面板,访问/目录图标移到对应列,行内仅剩配置与删除 */
+                      <div className="flex justify-end gap-1.5">
+                        <Button size="sm" variant="secondary" onClick={() => setConfigTarget(site)}>
+                          <Settings2 className="size-3.5" />
+                          配置
+                        </Button>
+                        {canDelete ? (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={pendingSiteId === site.id}
+                            onClick={() => setDeleteTarget(site)}
+                          >
+                            <Trash2 className="size-3.5" />
+                            删除
+                          </Button>
+                        ) : null}
+                      </div>
+                    )
+                  },
+                },
+              ]}
+            />
+          </div>
+        )}
+      </Card>
 
-          {/* v0.10.1:二进制类型下,站点表格下方展示其背后的本地进程应用 */}
-          {activeType === 'binary' ? <LocalAppsCard /> : null}
-        </>
-      )}
+      {/* v0.10.1:二进制类型下,站点表格下方展示其背后的本地进程应用 */}
+      {activeType === 'binary' ? <LocalAppsCard /> : null}
 
       {/* 新建(v0.8 起仅创建;修改走下方配置面板) */}
       <SiteDialog
@@ -826,7 +851,6 @@ export default function SitesPage() {
       <Dialog
         open={nginxOpen}
         title="Nginx 服务"
-        description="站点由 Nginx 反代服务对外提供"
         onClose={() => setNginxOpen(false)}
         widthClassName="max-w-xl"
       >
@@ -956,7 +980,7 @@ export default function SitesPage() {
       <Drawer
         open={logsOpen}
         title="Nginx 运行日志"
-        description="初始加载最近 200 行,之后实时接收;可暂停跟随"
+        description="最近 200 行"
         onClose={() => setLogsOpen(false)}
       >
         {logsOpen ? <LogViewer mode="sse" url={api.nginxLogsUrl()} heightClass="h-[70vh]" /> : null}
@@ -966,7 +990,7 @@ export default function SitesPage() {
       <Drawer
         open={configOpen}
         title="nginx.conf 配置"
-        description={status?.configPath || '当前生效的 Nginx 配置文件'}
+        description={status?.configPath || undefined}
         onClose={() => setConfigOpen(false)}
       >
         {configOpen ? <NginxConfPanel /> : null}

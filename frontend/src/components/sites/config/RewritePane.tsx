@@ -62,7 +62,6 @@ export function RewritePane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="伪静态"
-      description="按模板注入 URL 重写规则,常用于 PHP 框架单入口;保存后立即生效"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">

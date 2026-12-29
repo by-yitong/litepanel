@@ -84,7 +84,7 @@ export function CapabilityBanner({ capability, isPending, isError, error, onRetr
     <div className={cn('flex items-center gap-2.5 rounded-lg bg-blue-500/10 px-4 py-3 text-accent-ink-hi')}>
       <Info className="size-4 shrink-0" aria-hidden />
       <p className="min-w-0 text-xs font-medium leading-relaxed">
-        包管理器:{capability.pm} · 已具备安装权限
+        包管理器:{capability.pm}
       </p>
     </div>
   )

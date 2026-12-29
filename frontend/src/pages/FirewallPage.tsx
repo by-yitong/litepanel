@@ -16,22 +16,14 @@ import { useToast } from '../components/ui/Toast'
 import { cn } from '../lib/format'
 import { useMe } from '../hooks/useMe'
 
-const modeMeta: Record<FirewallMode, { label: string; tone: BadgeTone; description: string }> = {
-  ufw: {
-    label: 'ufw',
-    tone: 'blue',
-    description: '通过 ufw 管理端口放行与拒绝,规则自动持久化,支持启停',
-  },
+const modeMeta: Record<FirewallMode, { label: string; tone: BadgeTone; description?: string }> = {
+  ufw: { label: 'ufw', tone: 'blue' },
   iptables: {
     label: 'iptables',
     tone: 'slate',
-    description: '未检测到 ufw,直接管理 iptables INPUT 链;规则不持久化,重启后失效',
+    description: '规则不持久化,重启后失效',
   },
-  none: {
-    label: '未安装',
-    tone: 'slate',
-    description: '未检测到 ufw 或 iptables,无法管理防火墙',
-  },
+  none: { label: '未安装', tone: 'slate' },
 }
 
 const actionMeta: Record<FirewallRule['action'], { label: string; tone: BadgeTone }> = {
@@ -170,28 +162,26 @@ export default function FirewallPage() {
   const switchDisabled = mode !== 'ufw' || enableMutation.isPending
   const switchHint = enableMutation.isPending
     ? '正在执行…'
-    : mode === 'ufw'
-      ? status.enabled
-        ? '关闭防火墙需要二次确认'
-        : '开启后将按规则过滤入站流量'
-      : mode === 'iptables'
-        ? 'iptables 模式无需启停'
-        : '安装 ufw 或 iptables 后可管理'
+    : mode === 'iptables'
+      ? 'iptables 模式无需启停'
+      : mode === 'none'
+        ? '安装 ufw 或 iptables 后可管理'
+        : null
 
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">防火墙</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {mode === 'none' ? '服务器端口访问控制' : `共 ${rules.length} 条规则 · 每 10 秒自动刷新`}
-          </p>
+          {mode === 'none' ? null : (
+            <p className="mt-1 text-sm text-slate-500">共 {rules.length} 条规则 · 每 10 秒自动刷新</p>
+          )}
         </div>
       </header>
 
       {/* 状态卡:模式 + 启用开关 + 警示条 */}
       <Card>
-        <CardHeader title="防火墙状态" description="后端按 ufw → iptables 优先级探测,每次查询时重新检测" />
+        <CardHeader title="防火墙状态" />
         <CardBody className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
@@ -201,7 +191,9 @@ export default function FirewallPage() {
                   {status.enabled ? '已启用' : '已停用'}
                 </Badge>
               </div>
-              <p className="mt-2 text-sm text-slate-500">{modeMeta[mode].description}</p>
+              {modeMeta[mode].description ? (
+                <p className="mt-2 text-sm text-slate-500">{modeMeta[mode].description}</p>
+              ) : null}
             </div>
             {isAdmin ? (
               <div className="flex flex-col items-start gap-1.5 sm:items-end">
@@ -214,17 +206,17 @@ export default function FirewallPage() {
                   />
                   <span className="text-sm font-medium text-slate-700">启用防火墙</span>
                 </div>
-                <p className="text-xs text-slate-400">{switchHint}</p>
+                {switchHint ? <p className="text-xs text-slate-400">{switchHint}</p> : null}
               </div>
             ) : null}
           </div>
 
           {mode === 'none' ? (
-            <NoticeStrip text="未检测到 ufw 或 iptables。建议在服务器上安装 ufw(如 apt install ufw 或 dnf install ufw)后,由面板统一管理端口规则。" />
+            <NoticeStrip text="未检测到 ufw 或 iptables,请安装 ufw(apt install ufw / dnf install ufw)。" />
           ) : status.warning ? (
             <NoticeStrip text={status.warning} />
           ) : mode === 'ufw' && !status.enabled ? (
-            <NoticeStrip text="防火墙未启用,所有端口均对外开放,建议尽快开启。" />
+            <NoticeStrip text="防火墙未启用,所有端口均对外开放。" />
           ) : null}
         </CardBody>
       </Card>
@@ -233,7 +225,7 @@ export default function FirewallPage() {
       <Card className="overflow-hidden">
         <CardHeader
           title="端口规则"
-          description={mode === 'none' ? '安装防火墙后此处展示规则' : `共 ${rules.length} 条`}
+          description={mode === 'none' ? undefined : `共 ${rules.length} 条`}
           actions={
             <>
               <Button

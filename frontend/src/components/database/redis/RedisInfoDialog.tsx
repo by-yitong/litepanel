@@ -37,7 +37,6 @@ export function RedisInfoDialog({ open, serverId, onClose, onOpenConnInfo }: Red
     <Dialog
       open={open}
       title="Redis 实例"
-      description="INFO 指标与操作"
       onClose={onClose}
       widthClassName="max-w-3xl"
     >

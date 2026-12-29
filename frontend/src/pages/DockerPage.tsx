@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api, qk } from '../api/client'
 import { ComposeTab } from '../components/docker/ComposeTab'
 import { ContainersTab } from '../components/docker/ContainersTab'
+import { DockerSitesTab } from '../components/docker/DockerSitesTab'
 import { DockerInfoTab } from '../components/docker/DockerInfoTab'
 import { ImagesTab } from '../components/docker/ImagesTab'
 import { NetworksTab } from '../components/docker/NetworksTab'
@@ -30,6 +31,7 @@ const DOCKER_TABS = [
   { key: 'store', label: '应用商店', adminOnly: false },
   { key: 'storeadmin', label: '应用管理', adminOnly: true },
   { key: 'containers', label: '容器', adminOnly: false },
+  { key: 'sites', label: '绑定域名', adminOnly: false },
   { key: 'images', label: '本地镜像', adminOnly: true },
   { key: 'compose', label: '容器编排', adminOnly: true },
   { key: 'networks', label: '网络', adminOnly: true },
@@ -92,15 +94,16 @@ export default function DockerPage() {
       <div className="space-y-4">
         <header>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">Docker</h1>
-          <p className="mt-1 text-sm text-slate-500">容器、镜像与编排统一管理</p>
         </header>
         <Card>
           <EmptyState
             icon={Container}
             title="未检测到 Docker"
-            description="服务器上未安装 Docker 或面板无法访问 docker 命令。安装 Docker 并重启面板后,即可在此管理容器、镜像与编排。"
+            description="安装 Docker 并重启面板后可用。"
           />
         </Card>
+        {/* Docker 未装时存量绑定域名仍须可见可管,不随整页门控隐藏 */}
+        <DockerSitesTab />
       </div>
     )
   }
@@ -110,9 +113,9 @@ export default function DockerPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">Docker</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {dockerVersion ? `Docker ${dockerVersion}` : '容器、镜像与编排统一管理'}
-          </p>
+          {dockerVersion ? (
+            <p className="mt-1 text-sm text-slate-500">Docker {dockerVersion}</p>
+          ) : null}
         </div>
       </header>
 
@@ -130,6 +133,7 @@ export default function DockerPage() {
       {activeTab === 'store' ? <DockerStoreSection /> : null}
       {activeTab === 'storeadmin' ? <StoreAdminSection /> : null}
       {activeTab === 'containers' ? <ContainersTab /> : null}
+      {activeTab === 'sites' ? <DockerSitesTab /> : null}
       {activeTab === 'images' ? <ImagesTab /> : null}
       {activeTab === 'compose' ? <ComposeTab /> : null}
       {activeTab === 'networks' ? <NetworksTab /> : null}

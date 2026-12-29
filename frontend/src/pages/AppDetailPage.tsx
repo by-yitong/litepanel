@@ -356,7 +356,7 @@ export default function AppDetailPage() {
         <Card>
           <CardHeader
             title="配置编辑"
-            description={app.mode === 'docker' && !editable ? 'Docker 应用仅停止状态可修改配置' : '修改后保存生效'}
+            description={app.mode === 'docker' && !editable ? 'Docker 应用仅停止状态可修改配置' : undefined}
           />
           <CardBody className="space-y-4">
             <div className="space-y-4 disabled:opacity-60" aria-disabled={!editable}>
@@ -583,7 +583,7 @@ export default function AppDetailPage() {
 
       {/* 日志 */}
       <Card>
-        <CardHeader title="运行日志" description="初始加载最近 200 行,之后实时接收;可暂停跟随" />
+        <CardHeader title="运行日志" description="最近 200 行" />
         <CardBody>
           <LogViewer mode="sse" url={api.appLogsUrl(app.id)} heightClass="h-96" />
         </CardBody>

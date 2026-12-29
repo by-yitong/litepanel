@@ -109,7 +109,6 @@ export function AppBindCard() {
     <Card>
       <CardHeader
         title="App 接入"
-        description="用 LitePanel App 扫码绑定本面板,无需手动填写地址"
         actions={
           <Button
             variant="primary"
@@ -125,9 +124,7 @@ export function AppBindCard() {
       <CardBody>
         {error ? <p className="mb-3 text-sm text-danger-ink">{error}</p> : null}
         {consumed ? (
-          <p className="text-sm leading-relaxed text-slate-500">
-            二维码已被使用,请重新生成后再扫码绑定。
-          </p>
+          <p className="text-sm leading-relaxed text-slate-500">二维码已被使用,请重新生成。</p>
         ) : ticket ? (
           <div className="flex flex-col items-center gap-3">
             {/* 白底衬垫保证深色模式下二维码可扫 */}
@@ -135,13 +132,12 @@ export function AppBindCard() {
               <QRCodeSVG value={qrValue} size={168} />
             </div>
             <p className="text-center text-xs leading-relaxed text-slate-500">
-              5 分钟内有效,仅可用一次,过期请重新生成;扫码后请在下方弹窗中确认绑定
+              5 分钟内有效,仅可用一次;扫码后在弹窗中确认绑定
             </p>
           </div>
         ) : (
           <p className="text-sm leading-relaxed text-slate-500">
-            生成接入二维码后,在手机上打开 LitePanel App 扫一扫即可绑定面板。二维码包含一次性接入票据,
-            5 分钟内有效且仅可使用一次;如过期或已被使用,请重新生成。
+            用 LitePanel App 扫码绑定。5 分钟内有效,仅可用一次。
           </p>
         )}
       </CardBody>

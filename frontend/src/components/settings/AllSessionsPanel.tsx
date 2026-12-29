@@ -42,7 +42,7 @@ export function AllSessionsPanel() {
     <Card className="overflow-hidden">
       <CardHeader
         title="全部设备"
-        description="所有用户的登录会话;吊销后该设备立即退出登录"
+        description="吊销后该设备立即退出登录"
       />
       {sessionsQuery.isPending ? (
         <SkeletonRows rows={4} />
@@ -55,7 +55,6 @@ export function AllSessionsPanel() {
         <EmptyState
           icon={MonitorSmartphone}
           title="暂无登录设备"
-          description="用户登录后此处会显示会话记录"
         />
       ) : (
         <div className="overflow-x-auto">

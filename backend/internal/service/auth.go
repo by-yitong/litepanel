@@ -22,6 +22,7 @@ const settingJWTSecret = "jwt_secret"
 type AuthService struct {
 	db       *gorm.DB
 	sessions *SessionService
+	homeBase string // 家目录基址(/home),setup 建管理员时同步系统用户与家目录
 }
 
 func newAuthService(db *gorm.DB, sessions *SessionService) *AuthService {
@@ -50,6 +51,12 @@ func (s *AuthService) Setup(username, password string) (*SessionCredentials, err
 	user := &model.User{Username: username, Password: string(hash), Role: model.RoleAdmin, Status: model.UserStatusEnabled}
 	if err := s.db.Create(user).Error; err != nil {
 		return nil, Errf(500, "创建用户失败: %v", err)
+	}
+	if err := ProvisionUser(user, s.homeBase); err != nil {
+		_ = RemoveSystemUser(user)
+		_ = DeleteUserHomeData(user, s.homeBase)
+		s.db.Delete(user) // 系统用户/家目录建失败回滚,不留半成品管理员
+		return nil, Errf(500, "创建系统用户/家目录失败: %v", err)
 	}
 	deviceType, deviceName := NormalizeDevice(DeviceTypeWeb, "")
 	return s.IssueSession(user, deviceType, deviceName)
@@ -103,8 +110,8 @@ func (s *AuthService) ChangePassword(username, oldPassword, newPassword string) 
 }
 
 func validateCredentials(username, password string) error {
-	if n := len(username); n < 3 || n > 32 {
-		return Errf(400, "用户名长度需在 3-32 字符之间")
+	if err := ValidateUsername(username); err != nil {
+		return err
 	}
 	if len(password) < 8 {
 		return Errf(400, "密码长度至少 8 位")

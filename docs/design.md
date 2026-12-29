@@ -224,3 +224,13 @@ A/B 目录互不重叠,并行派发;完成后主 agent 集成验收(构建/测�
 - 只影响**新建**站点的默认 root 推导;存量站点 root 已落库,不受影响、不迁移
 - admin 的文件管理器本就无牢笼(全盘绝对路径)、共享挂载按落库 root 计算,均不受影响
 - 站点更新时清空 root 的自动回填,admin 站点同样回填到 `<wwwroot>/<admin 用户名>/<主域名>`
+
+## /home 家目录模型(取代 wwwroot 布局)
+
+每用户目录从 `<DataDir>/wwwroot/<username>` 改为真实家目录 `/home/<username>`;上文各版本条目中的 wwwroot 描述为历史记录,现行口径以本节为准。
+
+- 创建面板用户(含 setup 首个管理员)同步创建同名系统用户,shell 为 nologin;家目录 `/home/<username>` 权限 711。家目录基址可用 `LITEPANEL_HOME_BASE` 覆盖(默认 `/home`)。
+- 站点默认根目录为家目录下的 `www/` 子目录:`/home/<username>/www/<主域名>`。`GET /sites/options` 的 `wwwrootBase` 字段保留兼容,值变为 `/home/<username>/www`,并新增 `homeDir`(`/home/<username>`)。
+- 用户名校验:`^[a-z_][a-z0-9_-]{2,31}$`(3-32 字符,小写字母或下划线开头),且不得为系统保留名(root、www-data、nginx、mysql、postgres、redis、docker、nobody、daemon、bin、sys、systemd-network、systemd-resolve、messagebus、sshd、ftp、www、git、ubuntu、debian、centos);`admin` 为面板默认管理员名,允许使用。前端创建用户表单与 Setup 页、移动端创建用户表单同步同一校验与中文提示。
+- 文件管理器普通用户牢笼根、终端工作目录均为家目录 `/home/<username>`;共享挂载仅覆盖 Root 位于归属人家目录 `www/` 内的 static 站点。
+- 旧目录迁移:启动时自动把旧版 `<DataDir>/wwwroot/<username>` 迁移到家目录;`LITEPANEL_WWWROOT` 已废弃,仅作旧目录迁移源,不再决定站点根目录。

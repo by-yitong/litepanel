@@ -98,7 +98,7 @@ class _SiteFormPageState extends ConsumerState<SiteFormPage> {
   late final bool _isEdit;
   late final String _type; // 编辑时固定
   String? _newType; // 创建时选择
-  String _httpsMode = 'auto';
+  String _httpsMode = 'http'; // 默认关闭,与 Web 端一致
   String _upstreamMode = 'address'; // proxy 类:app | address
   int? _upstreamAppId;
   Future<List<Map<String, dynamic>>>? _appsFuture;
@@ -157,7 +157,7 @@ class _SiteFormPageState extends ConsumerState<SiteFormPage> {
     _isEdit = widget.site != null;
     final s = widget.site;
     _type = (s?['type'] as String?) ?? '';
-    _httpsMode = (s?['httpsMode'] as String?) ?? 'auto';
+    _httpsMode = (s?['httpsMode'] as String?) ?? (_isEdit ? 'auto' : 'http');
     final upstreamAppId = s?['upstreamAppId'];
     _domainsCtrl = TextEditingController(
       text: (((s?['domains'] as List?) ?? const []).cast<String>()).join('\n'),
@@ -600,7 +600,8 @@ class _SiteFormPageState extends ConsumerState<SiteFormPage> {
         children: [
           TextFormField(
             controller: _rootCtrl,
-            decoration: const InputDecoration(hintText: '留空自动生成(如 /wwwroot/主域名)'),
+            decoration:
+                const InputDecoration(hintText: '留空自动生成(如 /home/<用户名>/www/主域名)'),
           ),
           if (_effectiveType == 'php') ...[
             const SizedBox(height: 10),
@@ -970,23 +971,23 @@ class _SiteFormPageState extends ConsumerState<SiteFormPage> {
               value: 'auto',
               dense: true,
               contentPadding: EdgeInsets.zero,
-              title: const Text('自动证书', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('自动申请与续签(域名需解析到本机)',
+              title: const Text('申请免费 SSL', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('certbot 自动签发续期(域名需解析到本机)',
                   style: TextStyle(fontSize: 11.5)),
             ),
             RadioListTile<String>(
               value: 'http',
               dense: true,
               contentPadding: EdgeInsets.zero,
-              title: const Text('仅 HTTP', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('不配置 TLS', style: TextStyle(fontSize: 11.5)),
+              title: const Text('关闭', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('不启用 HTTPS,仅 HTTP 访问', style: TextStyle(fontSize: 11.5)),
             ),
             RadioListTile<String>(
               value: 'manual',
               dense: true,
               contentPadding: EdgeInsets.zero,
-              title: const Text('手动证书', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('使用服务器上的证书文件', style: TextStyle(fontSize: 11.5)),
+              title: const Text('手动上传', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('使用服务器上的证书文件(App 暂不支持上传,可在 Web 端上传)', style: TextStyle(fontSize: 11.5)),
             ),
             if (_httpsMode == 'manual') ...[
               TextFormField(

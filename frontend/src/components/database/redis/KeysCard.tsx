@@ -92,7 +92,6 @@ export function RedisKeysCard({ serverId }: RedisKeysCardProps) {
     <Card className="overflow-hidden">
       <CardHeader
         title="键"
-        description="SCAN 游标遍历:按模式搜索后从头分页,下一页携带游标继续"
       />
       <form className="flex flex-wrap items-end justify-between gap-3 px-5 py-4" onSubmit={submitSearch}>
         <div className="flex flex-wrap items-end gap-2">

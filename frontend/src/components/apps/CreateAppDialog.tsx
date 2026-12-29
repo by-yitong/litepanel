@@ -173,7 +173,6 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
     <Dialog
       open={open}
       title="新建应用"
-      description="Docker 应用通过镜像创建容器;本地应用由面板托管子进程"
       onClose={onClose}
       widthClassName="max-w-2xl"
     >
@@ -325,7 +324,6 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
             <div className="flex items-center justify-between rounded-lg px-4 py-3">
               <div>
                 <p className="text-sm font-medium text-slate-700">创建后自动启动</p>
-                <p className="mt-0.5 text-xs text-slate-500">镜像拉取完成后自动启动容器</p>
               </div>
               <Switch checked={dockerAutoStart} onChange={setDockerAutoStart} label="创建后自动启动" />
             </div>
@@ -368,7 +366,7 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
               <div className="flex items-center justify-between rounded-lg px-4 py-3">
                 <div>
                   <p className="text-sm font-medium text-slate-700">使用虚拟环境 (.venv)</p>
-                  <p className="mt-0.5 text-xs text-slate-500">在工作目录创建 .venv 并在其中运行,需选择 Python 运行环境</p>
+                  <p className="mt-0.5 text-xs text-slate-500">需选择 Python 运行环境</p>
                 </div>
                 <Switch checked={useVenv} onChange={setUseVenv} label="使用虚拟环境" />
               </div>
@@ -408,7 +406,6 @@ export function CreateAppDialog({ open, onClose, onCreated, lockType }: CreateAp
             <div className="flex items-center justify-between rounded-lg px-4 py-3">
               <div>
                 <p className="text-sm font-medium text-slate-700">开机自启动</p>
-                <p className="mt-0.5 text-xs text-slate-500">面板启动时自动拉起该应用</p>
               </div>
               <Switch checked={localAutostart} onChange={setLocalAutostart} label="开机自启动" />
             </div>

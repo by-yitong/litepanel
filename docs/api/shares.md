@@ -180,7 +180,7 @@
 
 - `resourceName`:site 为主域名(站点已删除 → 空串,授权成孤儿);container 为容器名(Docker 列表解析,未安装/列表失败 → 回退为 `resourceKey` 短 ID)。
 - `perms` 为数组,恒含 `view`。
-- `mountPrefix` / `writable`:仅 static 站点且根目录位于面板 wwwroot 内时返回(wwwroot 之外的 root 不建立挂载);container 行两字段省略。`mountPrefix` 即文件管理器挂载点 `/@shared/<ownerUsername>/<站点根目录名>`,`writable` = perms 是否含 `manage`。
+- `mountPrefix` / `writable`:仅 static 站点且根目录位于归属人家目录 `www/` 内时返回(家目录 `www/` 之外的 root 不建立挂载);container 行两字段省略。`mountPrefix` 即文件管理器挂载点 `/@shared/<ownerUsername>/<站点根目录名>`,`writable` = perms 是否含 `manage`。
 
 ## GET /api/v1/users/options
 

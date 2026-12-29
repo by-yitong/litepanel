@@ -407,7 +407,6 @@ function MySqlTab() {
           <ServerInfoDialog
             open={infoOpen && activeServer !== null}
             title="MySQL 服务"
-            description="MySQL 服务器连接状态"
             kindLabel={serverKindMeta[activeServer.kind]?.label ?? '—'}
             target={serverTarget(activeServer)}
             username={activeServer.username}
@@ -471,7 +470,7 @@ function MySqlTab() {
           <EmptyState
             icon={Database}
             title="暂无数据库服务器"
-            description="点击「添加远程服务器」接入外部 MySQL;本机已安装的服务会被自动检测,提示一键接入。"
+            description="点击「添加远程服务器」接入"
             action={
               isAdmin ? (
                 <Button variant="primary" onClick={openCreate}>
@@ -550,7 +549,6 @@ export default function DatabasesPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">数据库</h1>
-          <p className="mt-1 text-sm text-slate-500">MySQL / PostgreSQL / Redis / SQLite 数据库管理</p>
         </div>
       </header>
 

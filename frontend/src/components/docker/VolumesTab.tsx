@@ -50,7 +50,7 @@ function VolumeCreateDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog open title="新建存储卷" description="用于容器数据持久化,删除卷不会删除已写入卷的容器" onClose={onClose}>
+    <Dialog open title="新建存储卷" onClose={onClose}>
       <div className="space-y-4">
         <TextField
           label="名称"
@@ -119,7 +119,7 @@ export function VolumesTab() {
             onRetry={() => void volumesQuery.refetch()}
           />
         ) : volumes.length === 0 ? (
-          <EmptyState icon={HardDrive} title="暂无存储卷" description="新建存储卷持久化容器数据" />
+          <EmptyState icon={HardDrive} title="暂无存储卷" description="点击「新建存储卷」创建" />
         ) : (
           <div className="overflow-x-auto">
             <DataTable

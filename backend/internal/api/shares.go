@@ -318,7 +318,7 @@ func (h *shareHandlers) myShares(c *gin.Context) {
 				continue // 站点已删或本就归属自己 → 不回显
 			}
 			item.ResourceName = siteTargetName(site)
-			// 可挂载站点(wwwroot 内的 static 根目录)→ 返回文件管理器挂载信息
+			// 可挂载站点(归属人家目录内的 static 根目录)→ 返回文件管理器挂载信息
 			if prefix, mountable := h.panel.Websites.ShareMountPrefixFor(site, item.OwnerUsername); mountable {
 				writable := strings.Contains(grant.Perms, model.SharePermManage)
 				// 与终端/文件管理器家目录视角一致:/home/<用户名>/@shared/...

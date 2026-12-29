@@ -47,7 +47,6 @@ export function SqliteCreateFileDialog({ open, onClose }: SqliteCreateFileDialog
     <Dialog
       open={open}
       title="新建数据库"
-      description="创建 SQLite 数据库文件,创建后可在控制台内建表"
       onClose={onClose}
     >
       <div className="space-y-4">

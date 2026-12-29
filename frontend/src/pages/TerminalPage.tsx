@@ -65,7 +65,6 @@ export default function TerminalPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">终端</h1>
-          <p className="mt-1 text-sm text-slate-500">Web SSH 交互终端 · 面板全局最多 5 个并发会话</p>
         </div>
       </header>
 

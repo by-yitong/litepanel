@@ -51,7 +51,7 @@ function PasswordCard() {
 
   return (
     <Card>
-      <CardHeader title="修改密码" description="修改成功后下次登录使用新密码" />
+      <CardHeader title="修改密码" />
       <CardBody>
         <form onSubmit={onSubmit} noValidate className="space-y-4">
           <TextField
@@ -179,9 +179,6 @@ export default function SettingsPage() {
     <div className="space-y-4">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">设置</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {isAdmin ? '面板系统信息、用户管理、菜单设置与账号安全' : '账号安全、设备管理与菜单设置'}
-        </p>
       </header>
 
       {/* admin 分区 tab;普通用户无 tab,菜单设置以卡片形式与修改密码并列 */}

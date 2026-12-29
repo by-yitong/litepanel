@@ -5,6 +5,7 @@ import { api, qk } from '../../api/client'
 import type { User, UserRole, UserStatus } from '../../api/types'
 import { useMe } from '../../hooks/useMe'
 import { formatDateTime } from '../../lib/format'
+import { USERNAME_HINT, validateUsername } from '../../lib/username'
 import { Badge, StatusDot } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Card, CardHeader } from '../ui/Card'
@@ -64,8 +65,8 @@ function CreateUserDialog({ open, onClose, onCreated }: { open: boolean; onClose
     e.preventDefault()
     setFormError(null)
     const next: typeof errors = {}
-    const name = username.trim()
-    if (name.length < 3 || name.length > 32) next.username = '用户名需 3-32 个字符'
+    const usernameError = validateUsername(username.trim())
+    if (usernameError) next.username = usernameError
     if (password.length < 8) next.password = '密码至少 8 位'
     setErrors(next)
     if (Object.keys(next).length > 0) return
@@ -76,7 +77,7 @@ function CreateUserDialog({ open, onClose, onCreated }: { open: boolean; onClose
     <Dialog
       open={open}
       title="新建用户"
-      description="创建面板账号并分配角色"
+      description="同步创建同名系统用户(nologin)"
       onClose={onClose}
       widthClassName="max-w-md"
     >
@@ -85,6 +86,8 @@ function CreateUserDialog({ open, onClose, onCreated }: { open: boolean; onClose
           label="用户名"
           name="new-user-username"
           autoComplete="off"
+          placeholder="如 alice"
+          hint={USERNAME_HINT}
           value={username}
           error={errors.username}
           onChange={(e) => setUsername(e.target.value)}
@@ -159,7 +162,6 @@ function ResetPasswordDialog({ target, onClose }: { target: User | null; onClose
     <Dialog
       open={target !== null}
       title={`重置密码:${target?.username ?? ''}`}
-      description="设置新密码后该用户下次登录使用新密码"
       onClose={onClose}
       widthClassName="max-w-md"
     >
@@ -244,7 +246,6 @@ export function UsersPanel() {
     <Card className="overflow-hidden">
       <CardHeader
         title="用户"
-        description="面板账号与角色管理;禁用后该用户立即登出且无法登录"
         actions={
           <Button variant="primary" onClick={() => setCreateOpen(true)}>
             <UserPlus className="size-4" />
@@ -264,7 +265,7 @@ export function UsersPanel() {
         <EmptyState
           icon={Users}
           title="暂无用户"
-          description="点击右上角「新建用户」创建面板账号"
+          description="点击「新建用户」创建账号"
         />
       ) : (
         <div className="overflow-x-auto">

@@ -67,7 +67,7 @@ export function HotlinkPane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="防盗链"
-      description="仅允许指定域名 Referer 引用站内静态资源,其余返回 403"
+      description="其余返回 403"
       footer={canManage ? <SaveFooter onSave={submit} loading={save.isPending} /> : undefined}
     >
       <div className="space-y-4">
@@ -77,7 +77,6 @@ export function HotlinkPane({ site, canManage, onSaved }: PaneProps) {
         <div className="flex items-center justify-between gap-3 rounded-lg bg-raised px-3 py-2.5">
           <div className="min-w-0">
             <p className="text-sm font-medium text-slate-700">启用防盗链</p>
-            <p className="mt-0.5 text-xs text-slate-400">关闭时不校验 Referer</p>
           </div>
           <Switch
             checked={hotlink.enabled}

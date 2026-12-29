@@ -24,7 +24,7 @@ const SIGNAL_OPTIONS: ReadonlyArray<{
   {
     value: 'term',
     title: '优雅终止(SIGTERM)',
-    description: '请求进程自行退出,允许其清理资源、保存数据(推荐)',
+    description: '请求进程自行退出,允许其清理资源、保存数据',
   },
   {
     value: 'kill',

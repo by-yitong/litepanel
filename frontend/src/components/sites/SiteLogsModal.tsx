@@ -240,7 +240,7 @@ export function SiteLogsModal({ site, onClose }: SiteLogsModalProps) {
               </div>
             )}
           </div>
-          <p className="text-xs text-slate-400">展示最近 {TAIL} 条记录;向上滚动可暂停跟随底部</p>
+          <p className="text-xs text-slate-400">最近 {TAIL} 条</p>
         </div>
       </Dialog>
     </div>

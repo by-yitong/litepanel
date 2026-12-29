@@ -128,7 +128,7 @@ export function SysStoreSection() {
             })}
           </div>
           {apps.length > 0 ? (
-            <p className="shrink-0 text-xs text-slate-400">目录共 {apps.length} 个软件</p>
+            <p className="shrink-0 text-xs text-slate-400">共 {apps.length} 个</p>
           ) : null}
         </div>
       </Card>
@@ -151,8 +151,8 @@ export function SysStoreSection() {
             title={apps.length === 0 ? '目录为空' : '没有匹配的软件'}
             description={
               apps.length === 0
-                ? '面板未内置系统软件目录,请检查面板版本'
-                : '换个关键词,或切换分类试试'
+                ? '请检查面板版本'
+                : '换个关键词或切换分类'
             }
           />
         </Card>

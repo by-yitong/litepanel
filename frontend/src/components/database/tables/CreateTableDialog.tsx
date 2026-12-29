@@ -427,7 +427,7 @@ export function CreateTableDialog({ engine, loading, onSubmit, onClose }: Create
     <Dialog
       open
       title="新建表"
-      description="定义表名与字段;SQL 预览实时生成,最终以服务端生成为准"
+      description="以服务端生成为准"
       onClose={onClose}
       widthClassName="max-w-5xl"
     >

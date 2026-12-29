@@ -61,7 +61,7 @@ export function RuntimePane({ site, canManage, onSaved }: PaneProps) {
 
   if (!isPhp) {
     return (
-      <PaneSection title="运行环境" description="仅 PHP 站点使用 PHP 运行环境">
+      <PaneSection title="运行环境">
         <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
           当前站点类型不经过 PHP 解析,无运行环境配置。
         </p>
@@ -72,7 +72,6 @@ export function RuntimePane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="运行环境"
-      description="站点使用的 PHP 版本;保存后 Nginx 将按新版本重新生成配置并转发"
       footer={
         canManage ? (
           <SaveFooter onSave={submit} loading={save.isPending} disabled={unchanged} />

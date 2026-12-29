@@ -141,7 +141,7 @@ function CreateDatabaseDialog({ open, engine, isAdmin, loading, onSubmit, onClos
     <Dialog
       open={open}
       title="添加数据库"
-      description="创建数据库并生成专属账号,账号仅该库可用"
+      description="生成专属账号,仅该库可用"
       onClose={onClose}
     >
       <div className="space-y-4">
@@ -171,7 +171,7 @@ function CreateDatabaseDialog({ open, engine, isAdmin, loading, onSubmit, onClos
             label="字符集"
             name="db-table-create-charset"
             value={charset}
-            hint="utf8mb4 完整支持中文与 Emoji,推荐"
+            hint="utf8mb4 完整支持中文与 Emoji"
             disabled={loading}
             onChange={(e) => setCharset(e.target.value)}
           >
@@ -346,7 +346,7 @@ export function DatabaseTable({
         <EmptyState
           icon={Database}
           title="暂无数据库"
-          description={isMysql ? '点击上方「添加数据库」创建,支持选择字符集' : '点击上方「添加数据库」创建 PostgreSQL 库'}
+          description="点击「添加数据库」创建"
         />
       ) : (
         <div className="lp-scroll overflow-x-auto">

@@ -274,7 +274,7 @@ const FileTreePanel = memo(function FileTreePanel({
         <FilePathDialog
           open
           title="新建文件"
-          description="创建空文件,父目录必须已存在"
+          description="父目录必须已存在"
           label="文件路径"
           initialValue={`${cwd}/`}
           submitText="创建"

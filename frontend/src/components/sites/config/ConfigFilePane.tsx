@@ -78,13 +78,13 @@ export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
   return (
     <PaneSection
       title="配置文件"
-      description="本站独立 Nginx 配置(.conf);保存会先经 nginx -t,失败不落盘"
+      description="保存先经 nginx -t,失败不落盘"
     >
       <div className="space-y-3">
         {!canManage ? <ReadOnlyNote /> : null}
         {site.rawMode ? (
           <p className="rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-accent-ink-hi">
-            当前为手改模式(保存过的手动修改会保留);「恢复面板生成」将丢弃手改并按面板配置重新生成
+            手改模式;「恢复面板生成」将丢弃手改
           </p>
         ) : null}
         {actionError ? (

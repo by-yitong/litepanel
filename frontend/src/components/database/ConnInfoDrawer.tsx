@@ -234,7 +234,7 @@ export function ConnInfoDrawer({
   const engineMeta = ENGINE_META[engine]
 
   return (
-    <Drawer open title={`连接信息 · ${serverName}`} description="本机接入的服务地址与账号" onClose={onClose}>
+    <Drawer open title={`连接信息 · ${serverName}`} onClose={onClose}>
       {infoQuery.isPending ? (
         <div className="space-y-3" aria-label="连接信息加载中">
           <Skeleton className="h-24 w-full" />

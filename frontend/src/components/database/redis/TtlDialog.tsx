@@ -59,7 +59,6 @@ export function RedisTtlDialog({ open, serverId, name, currentTtl, onClose }: Re
     <Dialog
       open={open}
       title={`修改 TTL · ${name}`}
-      description="对键执行 EXPIRE;勾选「永久」发送 PERSIST(-1)"
       onClose={onClose}
     >
       <div className="space-y-4">

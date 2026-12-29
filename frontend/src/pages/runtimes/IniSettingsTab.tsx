@@ -226,7 +226,6 @@ export function IniSettingsTab({ runtimeId, runtimeVersion }: IniSettingsTabProp
               <option value="1">1(开启)</option>
               <option value="0">0(关闭)</option>
             </Select>
-            <p className="mt-1.5 text-xs text-slate-400">是否启用 OPcode 字节码缓存</p>
           </div>
           <TextField
             label="opcache.memory_consumption"

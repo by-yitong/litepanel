@@ -42,11 +42,11 @@ func TestWebsitesStatusOperateConfig(t *testing.T) {
 	resp = e.do(t, http.MethodPost, "/api/v1/websites/operations", map[string]string{"operation": "explode"}, e.token)
 	expectEnvelope(t, resp, 400)
 
-	// config:无站点无文件 → 空内容
+	// config:无站点时返回含 default_server 的主配置(Nginx 与站点解耦)
 	resp = e.do(t, http.MethodGet, "/api/v1/websites/config", nil, e.token)
 	body = expectEnvelope(t, resp, 200)
-	if content := body["data"].(map[string]any)["content"].(string); content != "" {
-		t.Fatalf("无站点时 content 应为空: %q", content)
+	if content := body["data"].(map[string]any)["content"].(string); !strings.Contains(content, "default_server") {
+		t.Fatalf("无站点时 content 应含 default_server: %q", content)
 	}
 
 	// logs(text/plain,文件不存在返回空)
@@ -626,16 +626,17 @@ func TestSitesTypeAndRemark(t *testing.T) {
 	}
 }
 
-// TestSitesOptionsWWWRoot GET /sites/options 返回 wwwrootBase;LITEPANEL_WWWROOT 覆盖生效。
+// TestSitesOptionsWWWRoot GET /sites/options 返回 wwwrootBase(~/www);
+// LITEPANEL_HOME_BASE 覆盖家目录基址生效。
 func TestSitesOptionsWWWRoot(t *testing.T) {
 	dir := t.TempDir()
-	custom := filepath.Join(dir, "custom-www")
+	custom := filepath.Join(dir, "custom-home")
 	t.Setenv("LITEPANEL_DATA_DIR", dir)
-	t.Setenv("LITEPANEL_WWWROOT", custom)
+	t.Setenv("LITEPANEL_HOME_BASE", custom)
 
 	cfg := config.Load()
-	if cfg.WWWRoot != custom {
-		t.Fatalf("LITEPANEL_WWWROOT 覆盖未生效: %s", cfg.WWWRoot)
+	if cfg.HomeBase != custom {
+		t.Fatalf("LITEPANEL_HOME_BASE 覆盖未生效: %s", cfg.HomeBase)
 	}
 	db, err := service.OpenDB(filepath.Join(dir, "litepanel.db"))
 	if err != nil {
@@ -653,8 +654,8 @@ func TestSitesOptionsWWWRoot(t *testing.T) {
 
 	resp = e.do(t, http.MethodGet, "/api/v1/sites/options", nil, e.token)
 	body := expectEnvelope(t, resp, 200)
-	if got, _ := body["data"].(map[string]any)["wwwrootBase"].(string); got != filepath.Join(custom, "admin") {
-		t.Fatalf("wwwrootBase 应为 %s,实际 %s", filepath.Join(custom, "admin"), got)
+	if got, _ := body["data"].(map[string]any)["wwwrootBase"].(string); got != filepath.Join(custom, "admin", "www") {
+		t.Fatalf("wwwrootBase 应为 %s,实际 %s", filepath.Join(custom, "admin", "www"), got)
 	}
 
 	// static 自动 root 落在覆盖后的 wwwrootBase 下
@@ -663,7 +664,7 @@ func TestSitesOptionsWWWRoot(t *testing.T) {
 		"type":      "static",
 		"httpsMode": "http",
 	})
-	if want := filepath.Join(custom, "admin", "opts.example.com"); site["root"] != want {
+	if want := filepath.Join(custom, "admin", "www", "opts.example.com"); site["root"] != want {
 		t.Fatalf("自动 root 应为 %s,实际 %v", want, site["root"])
 	}
 }

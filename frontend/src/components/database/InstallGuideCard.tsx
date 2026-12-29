@@ -61,9 +61,6 @@ export const InstallGuideCard = memo(function InstallGuideCard({
         <h2 className="mt-4 text-base font-semibold tracking-tight text-slate-900">
           还没有可管理的 {engineLabel}
         </h2>
-        <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-          安装完成后自动接入,即可在这里管理;也可以接入已有的远程数据库。
-        </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
           {canInstall ? (
             <Button variant="primary" onClick={onInstall}>

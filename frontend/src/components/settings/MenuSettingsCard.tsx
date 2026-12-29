@@ -103,7 +103,6 @@ export function MenuSettingsCard() {
     <Card>
       <CardHeader
         title="菜单设置"
-        description="调整侧栏菜单的显示与顺序,仅对当前账号生效;「概览」「设置」固定显示"
         actions={
           <Button size="sm" variant="secondary" onClick={resetDefaults} disabled={saveMutation.isPending}>
             <RotateCcw className="size-3.5" />
@@ -147,7 +146,6 @@ export function MenuSettingsCard() {
                       <ArrowDown className="size-3.5" />
                     </IconButton>
                   </div>
-                  <span className="ml-1.5 shrink-0 text-xs text-slate-400">可见</span>
                   <span className="shrink-0" title={item.fixed ? '固定显示' : undefined}>
                     <Switch
                       checked={!hiddenRow}

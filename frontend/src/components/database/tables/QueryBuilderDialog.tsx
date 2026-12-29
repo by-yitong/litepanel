@@ -177,7 +177,6 @@ export function QueryBuilderDialog({ table, structure, execute, onClose }: Query
     <Dialog
       open
       title={<span className="font-mono">{table}</span>}
-      description="按字段条件查询"
       onClose={onClose}
       widthClassName="max-w-4xl"
     >

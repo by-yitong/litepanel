@@ -261,7 +261,7 @@ export function StoreAdminAppDrawer({ app, onClose }: StoreAdminAppDrawerProps) 
     <Drawer
       open
       title={app ? `编辑应用 ${app.name}` : '新增应用'}
-      description={app ? `appKey:${app.appKey}(不可修改)` : '添加后即刻出现在应用商店目录'}
+      description={app ? `appKey:${app.appKey}(不可修改)` : undefined}
       onClose={onClose}
     >
       <div className="space-y-5">
@@ -327,7 +327,7 @@ export function StoreAdminAppDrawer({ app, onClose }: StoreAdminAppDrawerProps) 
             label="Logo 地址(可选)"
             name="admin-app-logo"
             placeholder="https://example.com/logo.png 或 /api/v1/store/assets/xxx.png"
-            hint="留空时商店卡片回退分类图标"
+            hint="留空使用分类图标"
             value={form.logo}
             autoComplete="off"
             onChange={(e) => patch({ logo: e.target.value })}
@@ -337,7 +337,7 @@ export function StoreAdminAppDrawer({ app, onClose }: StoreAdminAppDrawerProps) 
               label="官网地址(可选)"
               name="admin-app-website"
               placeholder="https://example.com"
-              hint="展示在商店卡片与安装抽屉,留空不显示"
+              hint="留空不显示"
               value={form.website}
               error={errors.website}
               autoComplete="off"
@@ -368,7 +368,7 @@ export function StoreAdminAppDrawer({ app, onClose }: StoreAdminAppDrawerProps) 
               label="最低运行配置(可选)"
               name="admin-app-min-config"
               placeholder="1 核 / 512MB 内存"
-              hint="展示在安装抽屉,留空不显示"
+              hint="留空不显示"
               value={form.minConfig}
               autoComplete="off"
               onChange={(e) => patch({ minConfig: e.target.value })}

@@ -89,7 +89,7 @@ export function WafSettingsTab() {
       <Card>
         <CardHeader
           title="全局设置"
-          description={config.updatedAt ? `上次更新:${formatDateTime(config.updatedAt)}` : '修改后对所有站点生效'}
+          description={config.updatedAt ? `上次更新:${formatDateTime(config.updatedAt)}` : undefined}
         />
         <CardBody className="space-y-4">
           {!isAdmin ? <AdminOnlyNote /> : null}
@@ -98,9 +98,9 @@ export function WafSettingsTab() {
           <div className="flex items-center justify-between gap-3 rounded-lg bg-raised px-3 py-2.5">
             <div className="min-w-0">
               <p className="text-sm font-medium text-slate-700">启用 WAF</p>
-              <p className="mt-0.5 text-xs text-slate-400">
-                {effective.enabled ? 'WAF 引擎按各站点开关与模式运行' : '关闭后所有站点防护停用'}
-              </p>
+              {!effective.enabled ? (
+                <p className="mt-0.5 text-xs text-slate-400">关闭后所有站点防护停用</p>
+              ) : null}
             </div>
             <Switch
               checked={effective.enabled}
@@ -141,7 +141,6 @@ export function WafSettingsTab() {
                 </button>
               ))}
             </div>
-            <p className="mt-1.5 text-xs text-slate-400">新开启的站点默认沿用此模式,站点内可单独调整</p>
           </div>
 
           {isAdmin ? (
@@ -154,14 +153,6 @@ export function WafSettingsTab() {
         </CardBody>
       </Card>
 
-      {/* 站点级入口提示 */}
-      <Card>
-        <CardBody>
-          <p className="text-xs leading-relaxed text-slate-500">
-            站点级防护需逐站开启:前往「网站 → 站点配置 → WAF」,为每个站点单独开启并选择防护模式。
-          </p>
-        </CardBody>
-      </Card>
     </div>
   )
 }

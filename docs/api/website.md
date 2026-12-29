@@ -104,7 +104,7 @@ curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/js
   "ownerUsername": "alice",
   "shared": true,
   "sharedPerms": ["view", "manage"],
-  "root": "/opt/litepanel/data/wwwroot/alice/example.com",
+  "root": "/home/alice/www/example.com",
   "rootView": "/@shared/alice/example.com",
   "domains": ["example.com"],
   "...": "..."
@@ -113,7 +113,7 @@ curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/js
 
 - `shared`:当前请求用户是**被共享者**(非归属人、非 admin)时为 `true`;归属人/admin 行恒为 `false`。
 - `sharedPerms`:当前请求用户对该站点享有的共享权限,恒含 `view`,顺序 `view`/`manage`/`delete`;**归属人/admin 行恒为 `[]`(非 null)**。
-- `rootView`:站点根目录在**文件管理器中的用户视角路径**,按请求用户换算——admin → 服务端绝对路径(同 `root`);归属人 → 相对自身牢笼根(如 `/example.com`);被共享者 → `/@shared/<owner>/<目录名>`(与 [files.md](files.md) 挂载口径一致);**空串 = 无可跳转目录**(代理站无 `root`,或根目录不在请求用户可访问范围内)。站点页「打开网站目录」按钮据此跳转 `/files?path=<rootView>`。
+- `rootView`:站点根目录在**文件管理器中的用户视角路径**,按请求用户换算——admin → 服务端绝对路径(同 `root`);归属人 → 家目录绝对路径(如 `/home/alice/www/example.com`);被共享者 → `/home/<自己>/@shared/<owner>/<目录名>`(与 [files.md](files.md) 挂载口径一致);**空串 = 无可跳转目录**(代理站无 `root`,或根目录不在请求用户可访问范围内)。站点页「打开网站目录」按钮据此跳转 `/files?path=<rootView>`。
 - `openPort`(v0.12):项目站点建站携带 `openPort=true` 且防火墙放行成功后为 `true`(见「防火墙联动」节);删除站点时据此回收规则。
 
 可见性变更(v0.7):普通用户的站点列表/详情除本人站点外,还包含**共享给自己(user 授权)或所有人(all 授权)** 的站点;未共享站点对其保持 404(不泄露存在性)。admin 行为不变(全量,`shared=false`、`sharedPerms=[]`)。
@@ -171,7 +171,7 @@ curl -N -H "Authorization: Bearer <token>" "http://<host>/api/v1/sites/3/php-log
 ```
 
 ```text
-[18-Oct-2026 09:24:51 UTC] PHP Warning:  Undefined variable $x in /opt/lp/data/wwwroot/alice/php.example.com/index.php on line 3
+[18-Oct-2026 09:24:51 UTC] PHP Warning:  Undefined variable $x in /home/alice/www/php.example.com/index.php on line 3
 ```
 
 错误码:

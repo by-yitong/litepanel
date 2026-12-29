@@ -623,6 +623,21 @@ export type SiteMode = 'proxy' | 'static'
 
 export type SiteHttpsMode = 'auto' | 'http' | 'manual'
 
+/** POST /sites/cert-upload 入参:证书/私钥文件(multipart cert/key)或粘贴的 PEM(JSON certPem/keyPem),二选一 */
+export type CertUploadInput =
+  | { certFile: File; keyFile: File }
+  | { certPem: string; keyPem: string }
+
+/** POST /sites/cert-upload 响应:后端校验 PEM 与匹配后落盘,返回可填入建站/SSL 保存的路径 */
+export interface CertUploadResult {
+  certPath: string
+  keyPath: string
+  /** 证书覆盖的域名(SAN/CN) */
+  domains: string[]
+  /** 证书到期时间(RFC3339) */
+  expiresAt: string
+}
+
 export type SiteOperation = 'enable' | 'disable'
 
 /** v0.8:重定向规则(type=host 时 to 须 http(s):// 开头,生成器自动拼 {uri}) */
@@ -810,7 +825,10 @@ export interface UpdateSitePayload {
 
 /** GET /sites/options:建站可选项 */
 export interface SiteOptions {
+  /** static/php 站点默认根目录基址:/home/<username>/www(字段名保留兼容) */
   wwwrootBase: string
+  /** 当前用户家目录:/home/<username>(后端可能新增,旧版不返回) */
+  homeDir?: string
 }
 
 /** v0.11:taskId 存在(创建时传了 useVenv/installDeps)表示后端正在异步初始化项目环境;appId 为联动创建的本地应用 id */

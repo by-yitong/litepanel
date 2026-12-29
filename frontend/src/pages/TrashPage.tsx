@@ -91,7 +91,6 @@ function RetainDaysDialog({
     <Dialog
       open={open}
       title="回收站保留天数"
-      description="回收站条目超过保留天数后自动彻底删除"
       onClose={onClose}
       widthClassName="max-w-sm"
     >
@@ -176,9 +175,6 @@ export default function TrashPage() {
     <div className="space-y-4">
       <header>
         <h1 className="text-xl font-semibold tracking-tight text-slate-900">回收站</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          删除的文件与数据库在保留期内可恢复,到期后自动彻底删除
-        </p>
       </header>
 
       {/* 统计卡片 */}
@@ -187,13 +183,11 @@ export default function TrashPage() {
           icon={Folder}
           label="回收站文件"
           value={filesQuery.isError ? '—' : filesQuery.isPending ? '…' : String(fileItems.length)}
-          sub={isAdmin ? '全部用户的删除条目' : '你删除的文件与目录'}
         />
         <StatCard
           icon={Database}
           label="回收站数据库"
           value={databasesQuery.isError ? '—' : databasesQuery.isPending ? '…' : String(dbItems.length)}
-          sub="MySQL / PostgreSQL / SQLite"
         />
         {/* 保留天数:admin 显示修改入口,普通用户只读 */}
         <Card className="p-5">
@@ -207,7 +201,6 @@ export default function TrashPage() {
                   {retainDaysText}
                 </p>
               )}
-              <p className="mt-2 truncate text-xs text-slate-500">条目到期后自动彻底删除</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {isAdmin ? (

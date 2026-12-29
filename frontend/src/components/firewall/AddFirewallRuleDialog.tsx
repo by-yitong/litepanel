@@ -131,7 +131,6 @@ export function AddFirewallRuleDialog({ open, mode, onClose }: AddFirewallRuleDi
     <Dialog
       open={open}
       title="添加防火墙规则"
-      description="放行或拒绝指定端口的入站流量"
       onClose={onClose}
       widthClassName="max-w-md"
     >

@@ -100,7 +100,6 @@ export function AppLayout() {
             <SidebarNavLink key={id} id={id} label={label} icon={icon} end={end} />
           ))}
         </nav>
-        <p className="px-4 py-3 text-[11px] text-on-chrome-faint">轻量服务器管理面板</p>
       </aside>
 
       {/* 移动导航抽屉(<lg):左滑面板,Esc / 遮罩点击 / 选中导航项后关闭 */}
@@ -134,15 +133,14 @@ export function AppLayout() {
                 />
               ))}
             </nav>
-            <p className="px-4 py-3 text-[11px] text-on-chrome-faint">轻量服务器管理面板</p>
-          </DialogPrimitive.Content>
+              </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* 顶栏(高度 h-14 与 TerminalPage 的 100dvh 计算耦合,勿改) */}
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 bg-canvas px-4 lg:px-6">
-          {/* <lg:汉堡 + 标题;≥lg:副述文案 */}
+          {/* <lg:汉堡 + 标题 */}
           <div className="flex min-w-0 items-center gap-1 lg:hidden">
             <Button
               variant="ghost"
@@ -155,8 +153,7 @@ export function AppLayout() {
             </Button>
             <span className="text-sm font-semibold text-slate-900">LitePanel</span>
           </div>
-          <span className="hidden text-sm text-slate-500 lg:inline">轻量服务器管理面板</span>
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2">
             {/* 用户菜单:顶栏只留头像 + 昵称,主题切换/角色/退出收进下拉;任务入口在侧栏/抽屉头部 */}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>

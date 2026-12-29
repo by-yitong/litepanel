@@ -50,13 +50,22 @@ type Panel struct {
 
 // NewPanel 装配全部服务并执行启动恢复。
 func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
+	// 配置归一化:Load 已填生产值;手工构造(测试/嵌入)缺省回退数据目录内,
+	// 避免测试触碰真实 /home 与系统账号。
+	if cfg.HomeBase == "" {
+		cfg.HomeBase = filepath.Join(cfg.DataDir, "home")
+	}
+	if cfg.LegacyWWWRoot == "" {
+		cfg.LegacyWWWRoot = filepath.Join(cfg.DataDir, "wwwroot")
+	}
 	tm := newTaskManager(db, cfg.DataDir)
-	tm.wwwRoot = cfg.WWWRoot
+	tm.homeBase = cfg.HomeBase
 	docker := newDockerService()
 	local := newLocalManager(db, cfg.DataDir)
-	local.wwwRoot = cfg.WWWRoot
+	local.homeBase = cfg.HomeBase
 	sessions := newSessionService(db) // v0.13 先建会话服务,auth 签发与 users 钩子都依赖它
 	auth := newAuthService(db, sessions)
+	auth.homeBase = cfg.HomeBase
 	phpFPM := newPHPFPMService(db, cfg)
 
 	p := &Panel{
@@ -85,6 +94,7 @@ func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	p.Shares = shares
 	p.PHPFPM = phpFPM
 	p.Users = newUserService(db, sessions)
+	p.Users.homeBase = cfg.HomeBase
 	p.Audit = newAuditService(db)
 
 	// v0.2 六大功能模块接线(cron 构造即启动调度,无需 Shutdown)
@@ -109,6 +119,7 @@ func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	syncLocalServers(db) // v0.9 软件商店安装的本机数据库自动接入(kind=local)
 
 	p.ensureDirs()
+	EnsureAllUserHomes(db, cfg) // 存量用户:旧 wwwroot 迁移进 /home + 补建系统用户/家目录(先于站点恢复)
 	tm.RecoverInterrupted()
 	p.StoreSrc.RecoverInterrupted() // 中断的 store_sync 任务已被标 failed,同步中的源状态回正为 error
 	p.Runtimes.RecoverInterruptedInstalls()

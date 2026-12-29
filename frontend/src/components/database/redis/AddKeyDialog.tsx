@@ -427,7 +427,7 @@ export function RedisAddKeyDialog({ open, serverId, onClose }: RedisAddKeyDialog
     <Dialog
       open={open}
       title="添加键"
-      description="写入新键与初始值;键已存在时后端将拒绝写入"
+      description="键已存在时拒绝写入"
       onClose={onClose}
       widthClassName="max-w-xl"
     >
@@ -468,7 +468,6 @@ export function RedisAddKeyDialog({ open, serverId, onClose }: RedisAddKeyDialog
               </Select>
               <Badge tone={typeMeta.tone}>{typeMeta.label}</Badge>
             </div>
-            <p className="mt-1.5 text-xs text-slate-400">不同类型对应不同的值编辑方式</p>
           </div>
           <TextField
             label="TTL(秒)"
@@ -507,11 +506,7 @@ export function RedisAddKeyDialog({ open, serverId, onClose }: RedisAddKeyDialog
                 if (valueError) setValueError(null)
               }}
             />
-            {valueError ? (
-              <p className="lp-error-text">{valueError}</p>
-            ) : (
-              <p className="mt-1.5 text-xs text-slate-400">整段文本作为 string 键值</p>
-            )}
+            {valueError ? <p className="lp-error-text">{valueError}</p> : null}
           </div>
         ) : null}
 

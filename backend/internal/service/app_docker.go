@@ -3,7 +3,6 @@ package service
 import (
 	"fmt"
 	"os/user"
-	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -111,7 +110,7 @@ func (s *AppService) dockerStart(app *model.App, logWriter *TaskLogger) error {
 	if app.UserID != 0 && s.DB.First(&owner, app.UserID).Error == nil && owner.Role != model.RoleAdmin {
 		uid := PanelUID(app.UserID)
 		runUser = fmt.Sprintf("%d:%d", uid, uid)
-		ensureOrdinaryOwnership(filepath.Join(s.Cfg.WWWRoot, owner.Username), uid, nil)
+		ensureOrdinaryOwnership(UserHomeDir(homeBaseOf(s.Cfg), owner.Username), uid, nil)
 	} else if app.RunUser != "" {
 		if u, err := user.Lookup(app.RunUser); err == nil {
 			runUser = u.Uid + ":" + u.Gid

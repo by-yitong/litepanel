@@ -41,6 +41,7 @@ func NewFilesJailHome(root, username string) (*FilesJail, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(root, 0o711) // 家目录:他人不可读,Nginx 可穿越
 	if username != "" {
 		j.viewRoot = "/home/" + username
 	}
