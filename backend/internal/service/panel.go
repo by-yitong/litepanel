@@ -46,6 +46,7 @@ type Panel struct {
 	StoreSrc    *StoreSourceService // 应用源(1Panel 格式仓库拉取并导入目录)
 	SysStore    *SysStoreService
 	Process     *ProcessService // 系统进程管理(实时采集,无持久化)
+	Agent       *AgentService   // 内置 server-agent(读写文件/跑命令,仅管理员)
 	localMgr    *LocalManager
 }
 
@@ -118,6 +119,7 @@ func NewPanel(cfg *config.Config, db *gorm.DB) *Panel {
 	p.StoreSrc = NewStoreSourceService(db, tm, cfg)
 	p.SysStore = NewSysStoreService(db, tm)
 	p.Process = NewProcessService()
+	p.Agent = newAgentService(cfg, db, p.Settings)
 	syncLocalServers(db) // v0.9 软件商店安装的本机数据库自动接入(kind=local)
 
 	p.ensureDirs()

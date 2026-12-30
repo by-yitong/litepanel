@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"litepanel/internal/agentcore"
 	"litepanel/internal/config"
 )
 
@@ -160,7 +161,8 @@ func (s *mcpServer) handleInitialize(params json.RawMessage) any {
 		},
 		"instructions": "LitePanel 服务器管理面板的 MCP 接口:站点/应用/Docker/计划任务的查询与操作," +
 			"以及声明式 apply 与一键 deploy。所有操作经面板 HTTP API 执行,权限与 API token 所属用户一致。" +
-			"破坏性操作(site_delete、apply prune)执行前应先向用户确认;apply 可先 dryRun=true 看计划。",
+			"破坏性操作(site_delete、apply prune)执行前应先向用户确认;apply 可先 dryRun=true 看计划。" +
+			"agent_* 为内置 server-agent(读写文件/跑命令/后台任务,等同 root,仅管理员 token 可用,操作落审计)。",
 	}
 }
 
@@ -202,7 +204,7 @@ func toolDefinitions() []toolDef {
 			"description、ports([{host,container,protocol}])、volumes([{host,container}])、env([{name,value}])、autoStart。" +
 			"例: {\"name\":\"my-api\",\"mode\":\"docker\",\"image\":\"nginx:latest\",\"ports\":[{\"host\":8080,\"container\":80,\"protocol\":\"tcp\"}]}",
 	}
-	return []toolDef{
+	tools := []toolDef{
 		{Name: "site_list", Description: "列出全部站点(id、域名、类型、HTTPS 模式、启用状态)。",
 			InputSchema: schema(map[string]any{})},
 		{Name: "site_get", Description: "按 id 查单个站点详情。",
@@ -272,6 +274,15 @@ func toolDefinitions() []toolDef {
 				"tail": prop("integer", "尾部行数,默认 200"),
 			}, "id")},
 	}
+	// 内置 server-agent 工具(agent_ 前缀,转调 POST /agent/tools/<name>,仅管理员)。
+	for _, t := range agentcore.New(agentcore.Config{}).Tools() {
+		tools = append(tools, toolDef{
+			Name:        "agent_" + t.Name,
+			Description: "[server-agent] " + t.Description,
+			InputSchema: t.InputSchema,
+		})
+	}
+	return tools
 }
 
 // ---------- 工具调用 ----------
@@ -401,6 +412,13 @@ func argObject(args map[string]json.RawMessage, key string) (json.RawMessage, er
 // callTool 工具名 → API 调用,返回 data 原始 JSON(日志类包装为 {id,logs})。
 func (s *mcpServer) callTool(name string, args map[string]json.RawMessage) (json.RawMessage, error) {
 	c := s.client
+	if strings.HasPrefix(name, "agent_") {
+		body := map[string]json.RawMessage{}
+		for k, v := range args {
+			body[k] = v
+		}
+		return c.Do(http.MethodPost, "/agent/tools/"+strings.TrimPrefix(name, "agent_"), body)
+	}
 	switch name {
 	case "site_list":
 		return c.Do(http.MethodGet, "/sites", nil)

@@ -123,8 +123,20 @@ func openAPIDoc() gin.H {
 		"/approvals/{id}/approve": gin.H{"post": withID("批准并重放执行原写请求(仅网页登录态)", true)},
 		"/approvals/{id}/reject":  gin.H{"post": withID("拒绝待批写请求(仅网页登录态)", true)},
 
-		"/apply":  gin.H{"post": op("声明式清单 apply:dryRun=true 预演看差异(只读 token 可用),dryRun=false 执行", true)},
-		"/deploy": gin.H{"post": op("一键部署(站点/应用/反代声明式部署)", true)},
+		"/apply":       gin.H{"post": op("声明式清单 apply:dryRun=true 预演看差异(只读 token 可用),dryRun=false 执行", true)},
+		"/deploy":      gin.H{"post": op("一键部署(站点/应用/反代声明式部署)", true)},
+		"/agent/tools": gin.H{"get": op("内置 server-agent 工具清单(仅管理员)", false)},
+		"/agent/tools/{name}": gin.H{"post": gin.H{
+			"summary":     "执行 server-agent 工具:read_file/write_file/edit_file/list_dir/exec/grep/job_start/job_status/job_list/job_kill/system_info/process_list(仅管理员,等同 root,落审计);请求体为工具参数对象",
+			"security":    []gin.H{{"bearerAuth": []string{}}},
+			"parameters":  []gin.H{{"name": "name", "in": "path", "required": true, "schema": gin.H{"type": "string"}}},
+			"requestBody": gin.H{"required": false, "content": gin.H{"application/json": gin.H{"schema": gin.H{"type": "object"}}}},
+			"responses":   gin.H{"200": gin.H{"description": "成功,envelope data 为工具结果"}, "401": gin.H{"description": "未认证"}, "403": gin.H{"description": "需要管理员/只读 token"}, "404": gin.H{"description": "未知工具"}},
+		}},
+		"/agent/config": gin.H{
+			"get": op("server-agent 当前配置(仅管理员)", false),
+			"put": op("保存 server-agent 配置到 settings(仅管理员)", true),
+		},
 	}
 	// /docker/images/pull 真实路径单独列出(上面 /docker/images 的 post 为示意入口时以此为准)。
 	paths["/docker/images/pull"] = gin.H{"post": op("拉取镜像(admin,异步任务)", true)}

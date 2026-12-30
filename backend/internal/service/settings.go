@@ -70,3 +70,22 @@ func (s *SettingsService) SetAllowRegister(allow bool) error {
 	}
 	return nil
 }
+
+// GetSetting 读 settings 键值;不存在返回 ok=false。
+func (s *SettingsService) GetSetting(key string) (string, bool) {
+	var setting model.Setting
+	if err := s.db.Where("key = ?", key).First(&setting).Error; err != nil {
+		return "", false
+	}
+	return setting.Value, true
+}
+
+// SetSetting 写 settings 键值(upsert,持久化重启不丢)。
+func (s *SettingsService) SetSetting(key, value string) error {
+	setting := model.Setting{Key: key, Value: value}
+	err := s.db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{"value"})}).Create(&setting).Error
+	if err != nil && !errors.Is(err, gorm.ErrDuplicatedKey) {
+		return Errf(500, "保存设置失败: %v", err)
+	}
+	return nil
+}

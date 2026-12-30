@@ -243,6 +243,11 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	RegisterShareRoutes(authed, panel)
 	// 系统进程管理(整组 admin-only;契约见 docs/api/process.md)
 	RegisterProcessRoutes(admin, panel.Process, panel.Audit)
+	// 内置 server-agent(等同 root,整组 admin-only;普通用户 403)
+	admin.GET("/agent/tools", s.agentTools)
+	admin.POST("/agent/tools/:name", s.agentCall)
+	admin.GET("/agent/config", s.agentGetConfig)
+	admin.PUT("/agent/config", s.agentPutConfig)
 
 	// 静态托管 + SPA fallback
 	if panel.Cfg.Dist != "" {
