@@ -439,3 +439,35 @@ func TestStoreSourceSyncLocalRepo(t *testing.T) {
 		t.Fatalf("删除源后已导入条目应保留: %v", err)
 	}
 }
+
+// TestStoreGitCandidates GitHub 源生成镜像候选链(镜像在前直连最后),非 GitHub 只直连。
+func TestStoreGitCandidates(t *testing.T) {
+	got := storeGitCandidates("https://github.com/1Panel-dev/appstore.git")
+	if len(got) != len(githubMirrorPrefixes)+1 {
+		t.Fatalf("候选数不符: %v", got)
+	}
+	if got[0] != "https://gh-proxy.com/https://github.com/1Panel-dev/appstore.git" {
+		t.Fatalf("首选应为 gh-proxy 镜像: %s", got[0])
+	}
+	if got[len(got)-1] != "https://github.com/1Panel-dev/appstore.git" {
+		t.Fatalf("最后应为直连: %s", got[len(got)-1])
+	}
+	for _, u := range []string{
+		"https://gitee.com/foo/bar.git",
+		"https://gh-proxy.com/https://github.com/1Panel-dev/appstore.git",
+		"not a url",
+	} {
+		if c := storeGitCandidates(u); len(c) != 1 || c[0] != u {
+			t.Fatalf("%s 应只直连: %v", u, c)
+		}
+	}
+	// 可读错误:连接超时不只甩 exit status
+	buf := &syncOutputBuffer{}
+	buf.Write([]byte("fatal: unable to access 'https://github.com/x.git/': Failed to connect to github.com port 443 after 130631 ms: Couldn't connect to server"))
+	msg := storeGitReadableError("克隆", 5, buf).Error()
+	for _, want := range []string{"连接仓库超时", "已自动尝试 5 个地址", "重试同步"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("错误信息应含 %q: %s", want, msg)
+		}
+	}
+}

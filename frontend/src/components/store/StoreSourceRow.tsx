@@ -95,7 +95,7 @@ export const StoreSourceRow = memo(function StoreSourceRow({
         <div className="flex shrink-0 gap-2">
           <Button size="sm" variant="secondary" disabled={syncing} onClick={() => onSync(source)}>
             <RefreshCw className="size-3.5" aria-hidden />
-            同步
+            {source.status === 'error' ? '重试同步' : '同步'}
           </Button>
           <Button size="sm" variant="danger" disabled={syncing} onClick={() => onDelete(source)}>
             <Trash2 className="size-3.5" aria-hidden />

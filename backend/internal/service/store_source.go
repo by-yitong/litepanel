@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -176,33 +177,140 @@ func (s *StoreSourceService) fetchAndImport(ctx context.Context, taskID uint, lo
 	return imported, len(allSkips), allSkips, err
 }
 
+// githubMirrorPrefixes GitHub 仓库的国内镜像前缀(2026-12-30 十堰服务器实测:
+// gh-proxy.com/.org 可达,ghproxy.net/mirror.ghproxy.com 当时超时留作后备,直连最后)。
+// 国内服务器直连 github.com 常连接超时(130 秒),镜像链自动兜底,用户不用改源地址。
+var githubMirrorPrefixes = []string{
+	"https://gh-proxy.com/",
+	"https://gh-proxy.org/",
+	"https://ghproxy.net/",
+	"https://mirror.ghproxy.com/",
+}
+
+// storeGitCandidates 生成拉取候选地址:github.com 仓库依次试镜像→直连,其它地址只直连。
+// 已是镜像地址(包含 github.com 路径但 host 非 github.com)不重复套镜像。
+func storeGitCandidates(gitURL string) []string {
+	u, err := url.Parse(gitURL)
+	if err != nil || !strings.EqualFold(u.Hostname(), "github.com") {
+		return []string{gitURL}
+	}
+	candidates := make([]string, 0, len(githubMirrorPrefixes)+1)
+	for _, prefix := range githubMirrorPrefixes {
+		candidates = append(candidates, prefix+gitURL)
+	}
+	return append(candidates, gitURL)
+}
+
+// storeGitEnv git 拉取环境:禁交互式凭据询问(公开仓库不需要,卡住只会拖到超时)。
+var storeGitEnv = []string{"GIT_TERMINAL_PROMPT=0"}
+
+// storeGitArgs 低速熔断:速度低于 1KB/s 持续 60 秒即放弃该候选换下一个,
+// 避免单个候选连接挂死 130 秒以上;正常慢速下载(百 KB/s 级)不受影响。
+var storeGitArgs = []string{"-c", "http.lowSpeedLimit=1024", "-c", "http.lowSpeedTime=60"}
+
+// storeGitAttemptTimeout 单个候选的拉取上限(浅克隆大仓库在慢网下可能数分钟)。
+const storeGitAttemptTimeout = 15 * time.Minute
+
 // gitFetch 克隆或更新仓库:已克隆(存在 .git)则 fetch + reset,否则清目录后浅克隆。
+// GitHub 源自动依次尝试国内镜像与直连,任一成功即用;全失败返回可读错误。
 func (s *StoreSourceService) gitFetch(ctx context.Context, taskID uint, log *TaskLogger, repoDir string, src *model.StoreSource) error {
+	candidates := storeGitCandidates(src.GitURL)
 	gitDir := filepath.Join(repoDir, ".git")
+	cloned := false
 	if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
+		cloned = true
+	}
+	var lastBuf *syncOutputBuffer
+	for i, candidate := range candidates {
+		if len(candidates) > 1 {
+			log.Logf("尝试拉取(%d/%d): %s", i+1, len(candidates), candidate)
+		}
 		buf := &syncOutputBuffer{}
-		err := s.Tasks.Exec(ctx, taskID, io.MultiWriter(log, buf), repoDir, nil,
-			"git", "fetch", "--depth", "1", "origin", src.Branch)
+		lastBuf = buf
+		attemptCtx, cancel := context.WithTimeout(ctx, storeGitAttemptTimeout)
+		var err error
+		if cloned {
+			err = s.gitFetchExisting(attemptCtx, taskID, log, buf, repoDir, candidate, src.Branch)
+		} else {
+			_ = os.RemoveAll(repoDir)
+			if merr := os.MkdirAll(filepath.Dir(repoDir), 0o755); merr != nil {
+				cancel()
+				return fmt.Errorf("创建仓库目录失败: %v", merr)
+			}
+			args := append(append([]string{}, storeGitArgs...),
+				"clone", "--depth", "1", "-b", src.Branch, candidate, repoDir)
+			err = s.Tasks.Exec(attemptCtx, taskID, io.MultiWriter(log, buf), "", storeGitEnv, "git", args...)
+			if err != nil {
+				_ = os.RemoveAll(repoDir)
+			}
+		}
+		cancel()
 		if err == nil {
-			err = s.Tasks.Exec(ctx, taskID, io.MultiWriter(log, buf), repoDir, nil,
-				"git", "reset", "--hard", "FETCH_HEAD")
+			if i > 0 {
+				log.Logf("拉取成功(经 %s)", candidate)
+			}
+			return nil
 		}
-		if err != nil {
-			return fmt.Errorf("git 更新失败: %v%s", err, buf.tail())
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		return nil
+		log.Logf("该地址拉取失败%s", buf.tail())
 	}
-	_ = os.RemoveAll(repoDir)
-	if err := os.MkdirAll(filepath.Dir(repoDir), 0o755); err != nil {
-		return fmt.Errorf("创建仓库目录失败: %v", err)
+	action := "克隆"
+	if cloned {
+		action = "更新"
 	}
-	buf := &syncOutputBuffer{}
-	if err := s.Tasks.Exec(ctx, taskID, io.MultiWriter(log, buf), "", nil,
-		"git", "clone", "--depth", "1", "-b", src.Branch, src.GitURL, repoDir); err != nil {
-		_ = os.RemoveAll(repoDir)
-		return fmt.Errorf("git 克隆失败: %v%s", err, buf.tail())
+	return storeGitReadableError(action, len(candidates), lastBuf)
+}
+
+// gitFetchExisting 已克隆仓库的更新:先把 origin 切到候选地址再 fetch + reset。
+func (s *StoreSourceService) gitFetchExisting(ctx context.Context, taskID uint, log *TaskLogger, buf *syncOutputBuffer, repoDir, candidate, branch string) error {
+	out := io.MultiWriter(log, buf)
+	if err := s.Tasks.Exec(ctx, taskID, out, repoDir, storeGitEnv,
+		"git", "remote", "set-url", "origin", candidate); err != nil {
+		// 无 origin(手工放的仓库)时补加
+		_ = s.Tasks.Exec(ctx, taskID, out, repoDir, storeGitEnv,
+			"git", "remote", "add", "origin", candidate)
 	}
-	return nil
+	args := append(append([]string{}, storeGitArgs...),
+		"fetch", "--depth", "1", "origin", branch)
+	if err := s.Tasks.Exec(ctx, taskID, out, repoDir, storeGitEnv, "git", args...); err != nil {
+		return err
+	}
+	return s.Tasks.Exec(ctx, taskID, out, repoDir, storeGitEnv,
+		"git", "reset", "--hard", "FETCH_HEAD")
+}
+
+// storeGitReadableError 把 git 原始报错翻成可读原因(不只甩 exit status),
+// 原始输出尾部保留在括号里供排查。
+func storeGitReadableError(action string, attempts int, buf *syncOutputBuffer) error {
+	raw := ""
+	if buf != nil {
+		raw = buf.b.String()
+	}
+	reason := "拉取仓库失败"
+	switch {
+	case strings.Contains(raw, "Couldn't connect") || strings.Contains(raw, "Failed to connect") ||
+		strings.Contains(raw, "Connection timed out") || strings.Contains(raw, "Operation timed out") ||
+		strings.Contains(raw, "Could not resolve host") || strings.Contains(raw, "Network is unreachable") ||
+		strings.Contains(raw, "low speed") || strings.Contains(raw, "too slow"):
+		reason = "连接仓库超时:服务器外网慢或不通"
+	case strings.Contains(raw, "Repository not found") || strings.Contains(raw, "not found"):
+		reason = "仓库不存在或无权访问,请检查源地址"
+	case strings.Contains(raw, "Remote branch") && strings.Contains(raw, "not found"):
+		reason = "分支不存在,请检查源的分支设置"
+	case strings.Contains(raw, "Authentication failed") || strings.Contains(raw, "could not read Username"):
+		reason = "仓库需要登录凭据,应用源仅支持公开仓库"
+	}
+	tried := ""
+	if attempts > 1 {
+		tried = fmt.Sprintf(",已自动尝试 %d 个地址(含国内镜像)", attempts)
+	}
+	detail := ""
+	if buf != nil {
+		detail = buf.tail()
+	}
+	return fmt.Errorf("git %s失败:%s%s,请检查服务器网络后点「重试同步」%s", action, reason, tried, detail)
 }
 
 // syncOutputBuffer 收集 git 输出(用于失败 message),非并发安全(单任务内顺序执行)。
