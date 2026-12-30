@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
-import { RefreshCw, ScanLine, Smartphone, Unlink } from 'lucide-react'
+import { RefreshCw, ScanLine, Unlink } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, qk } from '../../api/client'
 import type { AppBindRequest, AppTicketData, SessionInfo } from '../../api/types'
 import { formatRelativeTime } from '../../lib/format'
 import { Button, IconButton } from '../ui/Button'
-import { DeviceIcon } from './DeviceIcon'
 import { Card, CardBody, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { useToast } from '../ui/Toast'
@@ -137,8 +136,17 @@ export function AppBindCard() {
 
   return (
     <Card>
-      <CardHeader title="App 绑定" actions={generateButton} />
-      <CardBody>
+      <CardHeader
+        title="App 绑定"
+        description={
+          consumed
+            ? '二维码已被使用,请重新生成。'
+            : '用 LitePanel App 扫码绑定。5 分钟内有效,仅可用一次。'
+        }
+        actions={generateButton}
+        className="pb-2"
+      />
+      <CardBody className="pt-2">
         {error ? <p className="mb-3 text-sm text-danger-ink">{error}</p> : null}
         {ticket ? (
           <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
@@ -146,22 +154,13 @@ export function AppBindCard() {
             <div className="shrink-0 rounded-xl bg-white p-3 shadow-xs">
               <QRCodeSVG value={qrValue} size={168} />
             </div>
-            <p className="min-w-0 text-sm leading-relaxed text-slate-500">
-              用 LitePanel App 扫码绑定,扫码后在弹窗中确认。5 分钟内有效,仅可用一次。
-            </p>
+            <p className="min-w-0 text-sm leading-relaxed text-slate-500">扫码后在弹窗中确认。</p>
           </div>
-        ) : (
-          <p className="text-sm leading-relaxed text-slate-500">
-            {consumed
-              ? '二维码已被使用,请重新生成。'
-              : '用 LitePanel App 扫码绑定。5 分钟内有效,仅可用一次。'}
-          </p>
-        )}
+        ) : null}
 
         {/* 已绑定设备列表 */}
-        <div className="mt-5">
+        <div className="mt-3">
           <p className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
-            <Smartphone className="size-4 text-slate-400" aria-hidden />
             已绑定设备
             {appDevices.length > 0 ? (
               <span className="text-xs font-normal text-slate-400">{appDevices.length} 台</span>
@@ -181,9 +180,8 @@ export function AppBindCard() {
               {appDevices.map((device) => (
                 <li
                   key={device.id}
-                  className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors duration-150 ease-out hover:bg-slate-50"
+                  className="flex items-center gap-3 rounded-xl py-2 transition-colors duration-150 ease-out hover:bg-slate-50"
                 >
-                  <DeviceIcon deviceType={device.deviceType} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-slate-900">
                       {device.deviceName || '未知设备'}
