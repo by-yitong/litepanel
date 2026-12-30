@@ -330,16 +330,7 @@ export function DatabaseTable({
 
   return (
     <Card className="flex flex-col overflow-hidden">
-      <CardHeader
-        title="数据库"
-        description={
-          isMysql
-            ? '列表来自 information_schema,系统库已隐藏;每库配套专属账号'
-            : isAdmin
-              ? '管理员可见全部库;普通用户仅见自己名下的库;每库配套专属账号'
-              : '仅显示你名下的库(带用户名前缀);每库配套专属账号'
-        }
-      />
+      <CardHeader title="数据库" />
       {listQuery.isPending ? (
         <SkeletonRows rows={4} />
       ) : listQuery.isError ? (

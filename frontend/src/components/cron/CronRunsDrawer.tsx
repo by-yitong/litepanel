@@ -69,7 +69,7 @@ function CronRunItem({ task, expanded, onToggle }: CronRunItemProps) {
         <span className="shrink-0 font-mono text-xs text-slate-400">#{task.id}</span>
         <span className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-slate-500">
           <span>{formatDateTime(task.startedAt || task.createdAt)}</span>
-          <span aria-hidden className="text-slate-300">
+          <span aria-hidden className="text-slate-400">
             ·
           </span>
           <span>耗时 {formatDuration(task.startedAt, task.finishedAt)}</span>

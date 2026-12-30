@@ -13,6 +13,7 @@ import { cn, formatDateTime, formatRelativeTime } from '../../lib/format'
 import { Badge, type BadgeTone } from '../ui/Badge'
 import { Button, IconButton } from '../ui/Button'
 import { Card, CardBody, CardHeader } from '../ui/Card'
+import { CodeView } from '../ui/CodeView'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { DataTable } from '../ui/DataTable'
 import { Dialog } from '../ui/Dialog'
@@ -538,9 +539,11 @@ function CodeBlock({ title, code }: { title: string; code: string }) {
         <p className="text-sm font-medium text-slate-700">{title}</p>
         <CopyButton text={code} />
       </div>
-      <pre className="lp-scroll overflow-x-auto rounded-xl bg-slate-50 px-4 py-3 font-mono text-xs leading-relaxed text-slate-700">
-        {code}
-      </pre>
+      <CodeView
+        code={code}
+        language={code.trimStart().startsWith('{') ? 'json' : 'shell'}
+        wrap={false}
+      />
     </div>
   )
 }

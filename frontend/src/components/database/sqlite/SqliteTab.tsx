@@ -151,7 +151,6 @@ export function SqliteTab() {
       <Card className="overflow-hidden">
         <CardHeader
           title="SQLite 文件库"
-          description={isAdmin ? '全部文件' : '你名下的数据库文件'}
           actions={
             <Button size="sm" variant="primary" onClick={openCreate}>
               <Plus className="size-3.5" />

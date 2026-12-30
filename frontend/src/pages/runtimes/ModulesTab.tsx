@@ -228,7 +228,7 @@ function StaticCatalogTable({ modules }: { modules: string[] }) {
               cellClassName: 'px-3 py-2 text-center',
               cell: (entry) =>
                 entry.matches.some((m) => builtIn.has(m)) ? (
-                  <span className="inline-flex items-center gap-1 font-medium text-blue-600" title="已在此 PHP 构建内">
+                  <span className="inline-flex items-center gap-1 font-medium text-accent-ink" title="已在此 PHP 构建内">
                     <Check className="size-3.5" aria-hidden />
                     已内置
                   </span>
@@ -359,7 +359,7 @@ function SourceCatalogTable({
               cellClassName: 'px-3 py-2 text-center',
               cell: (ext) =>
                 ext.installed ? (
-                  <span className="inline-flex items-center gap-1 font-medium text-blue-600" title="已安装,可卸载">
+                  <span className="inline-flex items-center gap-1 font-medium text-accent-ink" title="已安装,可卸载">
                     <Check className="size-3.5" aria-hidden />
                     已安装
                   </span>
@@ -387,7 +387,7 @@ function SourceCatalogTable({
                     title="创建卸载任务,进度在任务日志实时查看"
                     disabled={busy || mutating}
                     onClick={() => uninstallMutation.mutate(ext.name)}
-                    className={cn(ACTION_BUTTON_BASE, 'text-danger-ink hover:text-red-500')}
+                    className={cn(ACTION_BUTTON_BASE, 'text-danger-ink hover:text-danger-ink')}
                   >
                     {uninstallMutation.isPending && uninstallMutation.variables === ext.name ? (
                       <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
@@ -400,7 +400,7 @@ function SourceCatalogTable({
                     title="创建编译安装任务,耗时数分钟,进度在任务日志实时查看"
                     disabled={busy || mutating}
                     onClick={() => installMutation.mutate(ext.name)}
-                    className={cn(ACTION_BUTTON_BASE, 'text-blue-600 hover:text-blue-700')}
+                    className={cn(ACTION_BUTTON_BASE, 'text-accent-ink hover:text-accent-ink-hi')}
                   >
                     {installMutation.isPending && installMutation.variables === ext.name ? (
                       <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />

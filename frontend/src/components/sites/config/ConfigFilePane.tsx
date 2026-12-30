@@ -10,6 +10,7 @@ import { Check, Copy, RotateCw, Save } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, qk } from '../../../api/client'
 import { Button } from '../../ui/Button'
+import { CodeView } from '../../ui/CodeView'
 import { useToast } from '../../ui/Toast'
 import { PaneSection, ReadOnlyNote } from './common'
 import type { PaneProps } from './types'
@@ -94,9 +95,7 @@ export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
         {actionError ? (
           <div role="alert" className="rounded-lg bg-red-500/10 px-3 py-2.5 text-xs leading-relaxed text-danger-ink">
             <p className="font-medium">保存失败,nginx -t 未通过(配置未落盘):</p>
-            <pre className="lp-scroll mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono">
-              {actionError}
-            </pre>
+            <CodeView code={actionError} language="log" bare className="mt-1.5 max-h-32" />
           </div>
         ) : null}
 
@@ -129,6 +128,8 @@ export function ConfigFilePane({ site, canManage, onSaved }: PaneProps) {
               重试
             </Button>
           </div>
+        ) : !canManage ? (
+          <CodeView code={content} language="nginx" className="h-[46vh]" />
         ) : (
           <textarea
             aria-label="站点配置文件内容"

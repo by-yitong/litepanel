@@ -109,7 +109,7 @@ export function IndexDocsPane({ site, canManage, onSaved }: PaneProps) {
                     aria-label={`上移 ${doc}`}
                     disabled={i === 0}
                     onClick={() => move(i, -1)}
-                    className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-30"
+                    className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <ArrowUp className="size-3.5" aria-hidden />
                   </button>
@@ -118,7 +118,7 @@ export function IndexDocsPane({ site, canManage, onSaved }: PaneProps) {
                     aria-label={`下移 ${doc}`}
                     disabled={i === docs.length - 1}
                     onClick={() => move(i, 1)}
-                    className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-30"
+                    className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <ArrowDown className="size-3.5" aria-hidden />
                   </button>

@@ -1,12 +1,10 @@
 import { useMutation } from '@tanstack/react-query'
-import { Cable, CheckCircle2, Container, Database, Monitor, Pencil, Server, Trash2, XCircle } from 'lucide-react'
+import { Cable, CheckCircle2, Database, Pencil, Trash2, XCircle } from 'lucide-react'
 import { memo, useCallback, useState } from 'react'
 import { redisApi, type RedisServer } from '../../../api/database-redis'
-import { Badge } from '../../ui/Badge'
 import { Button, IconButton } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { useToast } from '../../ui/Toast'
-import { serverKindMeta } from '../meta'
 
 /** 测试连接的内联结果(契约返回可读 message) */
 interface TestState {
@@ -56,32 +54,11 @@ function RedisServerCardInner({ server, onOpen, onEdit, onDelete, onConnInfo }: 
     testMutation.mutate()
   }, [testMutation])
 
-  const meta = serverKindMeta[server.kind] ?? serverKindMeta.remote
-  const target = redisServerTarget(server)
-
   return (
     <Card className="flex flex-col p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold text-slate-900" title={server.name}>
-            {server.name}
-          </h3>
-          <p
-            className="mt-1.5 flex items-center gap-1.5 truncate font-mono text-xs text-slate-600"
-            title={target}
-          >
-            {server.kind === 'docker' ? (
-              <Container className="size-3.5 shrink-0 text-slate-400" aria-hidden />
-            ) : server.kind === 'local' ? (
-              <Monitor className="size-3.5 shrink-0 text-slate-400" aria-hidden />
-            ) : (
-              <Server className="size-3.5 shrink-0 text-slate-400" aria-hidden />
-            )}
-            <span className="truncate">{target}</span>
-          </p>
-        </div>
-        <Badge tone={meta.tone}>{meta.label}</Badge>
-      </div>
+      <h3 className="truncate text-sm font-semibold text-slate-900" title={server.name}>
+        {server.name}
+      </h3>
 
       {server.remark ? (
         <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-500">{server.remark}</p>

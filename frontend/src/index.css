@@ -14,9 +14,10 @@
   --color-slate-100: #303030;
   --color-slate-200: #3a3a3a;
   --color-slate-300: #4d4d4d;
-  --color-slate-400: #8a8a8a;
-  --color-slate-500: #a3a3a3;
-  --color-slate-600: #b4b4b4;
+  /* 次要文字档提亮(2026-12-30 对比度审计):400 作占位符/次行/徽章文字压 #2f2f2f 须可读,500/600 同步上移保持层级 */
+  --color-slate-400: #a3a3a3;
+  --color-slate-500: #b4b4b4;
+  --color-slate-600: #c4c4c4;
   --color-slate-700: #c9c9c9;
   --color-slate-800: #dedede;
   --color-slate-900: #ececec;
@@ -37,8 +38,14 @@
   /* 墨轨上的固定前景(chrome 两主题恒暗,不翻转) */
   --color-on-chrome: #ececec;
   --color-on-chrome-muted: #b4b4b4;
-  --color-on-chrome-faint: #8a8a8a;
+  --color-on-chrome-faint: #a3a3a3;
   --color-on-chrome-accent: oklch(0.707 0.165 254.6);
+  /* CodeView 语法高亮(暗色档,柔和蓝/青/玫瑰,避紫/琥珀/绿;亮色档见下方覆盖) */
+  --color-code-keyword: #7ab7ff;
+  --color-code-variable: #67e8f9;
+  --color-code-string: #f0a8a8;
+  --color-code-number: #f9c6d8;
+  --color-code-comment: #a3a3a3;
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -68,7 +75,8 @@ html[data-theme='light'] {
   --color-slate-100: oklch(0.968 0.003 247.9);
   --color-slate-200: oklch(0.929 0.013 255.5);
   --color-slate-300: oklch(0.869 0.022 252.9);
-  --color-slate-400: oklch(0.704 0.04 256.8);
+  /* 400 作文字(占位符/次行/徽章)时 0.704 压白底过浅,提深到 0.60(仍浅于 500 的 0.554) */
+  --color-slate-400: oklch(0.60 0.04 256.8);
   --color-slate-500: oklch(0.554 0.046 257.4);
   --color-slate-600: oklch(0.446 0.043 257.3);
   --color-slate-700: oklch(0.372 0.044 257.3);
@@ -86,6 +94,11 @@ html[data-theme='light'] {
   --color-ok-ink: oklch(0.546 0.245 262.9);
   --color-danger-ink: oklch(0.577 0.245 27.3);
   --color-info-ink: oklch(0.528 0.105 222.5);
+  --color-code-keyword: #1d4ed8;
+  --color-code-variable: #0e7490;
+  --color-code-string: #be123c;
+  --color-code-number: #9d174d;
+  --color-code-comment: oklch(0.60 0.04 256.8);
 }
 
 body {
@@ -108,7 +121,7 @@ body {
   }
 
   .lp-error-text {
-    @apply mt-1.5 text-xs text-red-400;
+    @apply mt-1.5 text-xs text-danger-ink;
   }
 
   /* 表格:min-w-max 让窄屏表格可撑开超出容器(外层 overflow-x-auto 横滚),列宽不被压缩导致内容折行 */

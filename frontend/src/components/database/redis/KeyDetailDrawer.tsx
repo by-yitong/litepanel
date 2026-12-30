@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { redisApi, redisQk, type RedisKeyDetail, type RedisKeyType } from '../../../api/database-redis'
 import { Badge } from '../../ui/Badge'
+import { CodeView } from '../../ui/CodeView'
 import { Drawer } from '../../ui/Drawer'
 import { ErrorState } from '../../ui/ErrorState'
 import { Skeleton } from '../../ui/Skeleton'
@@ -59,9 +60,7 @@ function KeyDetailBody({ serverId, name }: { serverId: number; name: string }) {
           {detail.name}
         </span>
       </div>
-      <pre className="lp-scroll max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 px-4 py-3 font-mono text-xs leading-relaxed text-slate-700">
-        {formatValue(detail.value)}
-      </pre>
+      <CodeView code={formatValue(detail.value)} language="json" className="max-h-[60vh]" />
     </div>
   )
 }

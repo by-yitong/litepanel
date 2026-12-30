@@ -3,6 +3,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import type { DbCreateTablePayload } from '../../../api/database'
 import { cn } from '../../../lib/format'
 import { Button } from '../../ui/Button'
+import { CodeView } from '../../ui/CodeView'
 import { Checkbox } from '../../ui/Checkbox'
 import { Dialog } from '../../ui/Dialog'
 import { FormError, TextField } from '../../ui/Field'
@@ -516,9 +517,7 @@ export function CreateTableDialog({ engine, loading, onSubmit, onClose }: Create
             <p className="text-sm font-medium text-slate-700">SQL 预览</p>
             <p className="text-[11px] text-slate-400">预览仅供参考,以服务端生成为准</p>
           </div>
-          <pre className="lp-scroll overflow-x-auto bg-slate-50 px-4 py-3 font-mono text-xs leading-relaxed text-slate-700">
-            {preview}
-          </pre>
+          <CodeView code={preview} language="sql" wrap={false} bare className="bg-slate-50 px-4 py-3" />
         </section>
 
         {errorSummary.length > 0 ? <FormError message={errorSummary.join('；')} /> : null}

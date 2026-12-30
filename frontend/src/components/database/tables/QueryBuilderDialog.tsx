@@ -187,7 +187,7 @@ export function QueryBuilderDialog({ table, structure, execute, onClose }: Query
         ) : (
           <div className="flex items-start gap-2 rounded-lg border border-hairline bg-slate-50/60 px-3 py-2">
             <p className="flex shrink-0 items-center gap-1.5 pt-0.5 text-[11px] font-medium text-slate-500">
-              <Terminal className="size-3.5 shrink-0 text-blue-600" aria-hidden />
+              <Terminal className="size-3.5 shrink-0 text-accent-ink" aria-hidden />
               执行 SQL
             </p>
             <p className="min-w-0 flex-1 text-xs leading-relaxed text-slate-400">

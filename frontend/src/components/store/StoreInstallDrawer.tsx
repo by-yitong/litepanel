@@ -192,7 +192,7 @@ export function StoreInstallDrawer({ app, onClose }: StoreInstallDrawerProps) {
       ) : detail && activeTemplate ? (
         <div className="space-y-5">
           {app.installed.length > 0 ? (
-            <p className="rounded-lg bg-blue-50 px-4 py-2.5 text-xs text-blue-700">
+            <p className="rounded-lg bg-blue-500/10 px-4 py-2.5 text-xs text-accent-ink-hi">
               该应用已有 {app.installed.length} 个实例。再次安装将复用同一数据目录,请务必修改宿主机端口避免冲突。
             </p>
           ) : null}
@@ -283,7 +283,7 @@ export function StoreInstallDrawer({ app, onClose }: StoreInstallDrawerProps) {
                     <label htmlFor={`store-env-${def.name}`} className="lp-label">
                       {def.label}
                       {def.required ? (
-                        <span className="ml-0.5 text-red-500" aria-hidden>
+                        <span className="ml-0.5 text-danger-ink" aria-hidden>
                           *
                         </span>
                       ) : null}

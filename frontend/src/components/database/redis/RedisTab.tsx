@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Cable, Database, Lock, Pencil, Plus, ServerCog } from 'lucide-react'
+import { ArrowLeft, Cable, Database, Lock, Pencil, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useMe } from '../../../hooks/useMe'
@@ -9,10 +9,8 @@ import { sysstoreApi, sysstoreQk } from '../../../api/sysstore'
 import { ConnInfoDrawer } from '../ConnInfoDrawer'
 import { GUIDE_APP_IDS, InstallGuideCard, InstallGuideSkeleton } from '../InstallGuideCard'
 import { LocalConnectCard } from '../LocalConnectCard'
-import { serverKindMeta } from '../meta'
 import { StatusChip } from '../StatusChip'
 import { SysInstallDrawer } from '../../sysstore/SysInstallDrawer'
-import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
@@ -23,7 +21,7 @@ import { Skeleton } from '../../ui/Skeleton'
 import { useToast } from '../../ui/Toast'
 import { RedisInfoDialog } from './RedisInfoDialog'
 import { RedisKeysCard } from './KeysCard'
-import { RedisServerCard, redisServerTarget } from './ServerCard'
+import { RedisServerCard } from './ServerCard'
 import { RedisServerDialog, type RedisServerDialogMode } from './ServerDialog'
 
 /** 实例网格骨架 */
@@ -43,8 +41,8 @@ function RedisGridSkeleton() {
 
 /**
  * Redis tab(admin-only):默认直接进入本机实例的详情
- * (header 右侧 Redis 状态 chip 点击弹窗看全部 INFO 指标,视图内只保留键浏览),
- * 多实例经头部切换器切换;实例卡片网格经「管理服务器」进入,「返回实例详情」回到默认视图。
+ * (工具栏 Redis 名称+状态圆点胶囊点击弹窗看全部 INFO 指标与管理远程数据库入口,视图内只保留键浏览),
+ * 多实例经头部切换器切换;实例卡片网格经「管理远程数据库」进入,「返回实例详情」回到默认视图。
  * 普通用户进入显示空态提示,不发请求。
  */
 export function RedisTab() {
@@ -61,7 +59,7 @@ export function RedisTab() {
 
   /** 默认视图当前实例 id;null = 未手动选择(自动落到本机) */
   const [selectedId, setSelectedId] = useState<number | null>(null)
-  /** 实例网格层(经「管理服务器」进入;无本机实例时为默认层) */
+  /** 实例网格层(经「管理远程数据库」进入;无本机实例时为默认层) */
   const [gridOpen, setGridOpen] = useState(false)
   const [serverDialogOpen, setServerDialogOpen] = useState(false)
   /** 弹窗形态:remote = 添加/编辑远程实例;local = 接入本机(编辑 local 记录时自动切换) */
@@ -71,7 +69,7 @@ export function RedisTab() {
   /** 连接信息抽屉目标(kind=local;null = 关闭) */
   const [connTarget, setConnTarget] = useState<RedisServer | null>(null)
   const [installOpen, setInstallOpen] = useState(false)
-  /** 实例详情弹窗(header 右侧 Redis 状态 chip 驱动) */
+  /** 实例详情弹窗(工具栏 Redis 状态胶囊驱动) */
   const [infoOpen, setInfoOpen] = useState(false)
 
   const servers = useMemo(() => serversQuery.data ?? [], [serversQuery.data])
@@ -82,7 +80,7 @@ export function RedisTab() {
     () => (selectedId === null ? localServer : servers.find((s) => s.id === selectedId) ?? null),
     [servers, selectedId, localServer],
   )
-  // INFO 指标(tab 层):header 状态 chip 与详情弹窗共用;与 RedisStatsCards 内部查询
+  // INFO 指标(tab 层):工具栏状态胶囊与详情弹窗共用;与 RedisStatsCards 内部查询
   // 同 redisQk.stats(serverId) 键,弹窗打开时直接命中缓存不重复请求
   const statsServerId = activeServer?.id ?? null
   const statsQuery = useQuery({
@@ -91,12 +89,12 @@ export function RedisTab() {
     enabled: statsServerId !== null,
     staleTime: 0,
   })
-  /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(blue + 版本) */
+  /** 胶囊状态映射:检测中(灰)/ 未连接(红)/ 运行中(蓝);版本只在弹窗里看 */
   const chipState = statsQuery.isPending
-    ? { tone: 'slate' as const, pulse: false, version: undefined }
+    ? { tone: 'slate' as const, pulse: true, stateLabel: '检测中' }
     : statsQuery.isError
-      ? { tone: 'red' as const, pulse: false, version: '未连接' }
-      : { tone: 'blue' as const, pulse: true, version: statsQuery.data?.version || undefined }
+      ? { tone: 'red' as const, pulse: false, stateLabel: '未连接' }
+      : { tone: 'blue' as const, pulse: false, stateLabel: '运行中' }
   /** 切换器选项:本机置顶,其余按列表顺序 */
   const switcherServers = useMemo(
     () => [...servers.filter((s) => s.kind === 'local'), ...servers.filter((s) => s.kind !== 'local')],
@@ -258,7 +256,6 @@ export function RedisTab() {
   // ---------- 默认视图:实例详情(有激活实例且未打开网格层) ----------
 
   if (activeServer && !gridOpen) {
-    const kindMeta = serverKindMeta[activeServer.kind] ?? serverKindMeta.remote
     return (
       <div className="space-y-4">
         {hasLocalServer ? null : (
@@ -274,7 +271,6 @@ export function RedisTab() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-semibold tracking-tight text-slate-900">{activeServer.name}</h2>
-              <Badge tone={kindMeta.tone}>{kindMeta.label}</Badge>
               {switcherServers.length > 1 ? (
                 <Select
                   value={String(activeServer.id)}
@@ -290,18 +286,14 @@ export function RedisTab() {
                 </Select>
               ) : null}
             </div>
-            <p className="mt-1 break-all font-mono text-xs text-slate-500" title={kindMeta.hint}>
-              {redisServerTarget(activeServer)}
-            </p>
             {activeServer.remark ? <p className="mt-1 text-xs text-slate-400">{activeServer.remark}</p> : null}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusChip
               label="Redis"
-              title="Redis 状态与详情"
+              title={`Redis ${chipState.stateLabel},点击管理`}
               tone={chipState.tone}
               pulse={chipState.pulse}
-              version={chipState.version}
               onClick={openInfo}
             />
             {activeServer.kind === 'local' ? (
@@ -314,10 +306,6 @@ export function RedisTab() {
               <Pencil className="size-3.5" />
               编辑
             </Button>
-            <Button size="sm" variant="secondary" onClick={openGrid}>
-              <ServerCog className="size-3.5" />
-              管理服务器
-            </Button>
           </div>
         </header>
 
@@ -328,6 +316,7 @@ export function RedisTab() {
             serverId={activeServer.id}
             onClose={closeInfo}
             onOpenConnInfo={() => openConnInfo(activeServer)}
+            onManageRemote={openGrid}
           />
         ) : null}
 
@@ -349,7 +338,7 @@ export function RedisTab() {
     )
   }
 
-  // ---------- 网格层:实例列表(无本机时的默认层;有本机时经「管理服务器」进入) ----------
+  // ---------- 网格层:实例列表(无本机时的默认层;有本机时经「管理远程数据库」进入) ----------
 
   return (
     <div className="space-y-4">
@@ -364,7 +353,7 @@ export function RedisTab() {
 
       <header className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500">
-          Redis 服务器管理{servers.length > 0 ? ` · 共 ${servers.length} 个实例` : ''}
+          远程数据库{servers.length > 0 ? ` · 共 ${servers.length} 个实例` : ''}
         </p>
         <Button variant="primary" onClick={openCreate}>
           <Plus className="size-4" />

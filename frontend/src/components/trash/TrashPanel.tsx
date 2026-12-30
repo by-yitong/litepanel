@@ -228,7 +228,7 @@ export function TrashPanel({ tab, onTabChange }: TrashPanelProps) {
                     cell: (item) => (
                       <div className="flex min-w-0 items-center gap-1.5">
                         {item.isDir ? (
-                          <Folder className="size-4 shrink-0 text-blue-400" aria-hidden />
+                          <Folder className="size-4 shrink-0 text-accent-ink" aria-hidden />
                         ) : (
                           <FileText className="size-4 shrink-0 text-slate-400" aria-hidden />
                         )}

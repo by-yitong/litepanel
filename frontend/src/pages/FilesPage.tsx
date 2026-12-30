@@ -727,7 +727,7 @@ export default function FilesPage() {
                       return (
                         <span key={seg.path} className="flex shrink-0 items-center gap-0.5">
                           {idx > 0 ? (
-                            <ChevronRight className="size-3.5 shrink-0 text-slate-300" aria-hidden />
+                            <ChevronRight className="size-3.5 shrink-0 text-slate-400" aria-hidden />
                           ) : null}
                           {isLast ? (
                             <span

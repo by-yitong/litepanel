@@ -26,7 +26,7 @@ export function DockerBoundDomains({ sites }: { sites: Site[] }) {
                     rel="noreferrer"
                     title={`访问 ${url}`}
                     className={cn(
-                      'min-w-0 truncate text-xs transition-colors hover:text-blue-600 hover:underline',
+                      'min-w-0 truncate text-xs transition-colors hover:text-accent-ink hover:underline',
                       site.enabled ? 'text-accent-ink' : 'text-slate-400',
                     )}
                   >

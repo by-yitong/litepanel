@@ -44,7 +44,7 @@ import { useTheme } from '../components/ui/ThemeProvider'
  * 双线方向区分:primary 蓝 / secondary 蓝灰(禁紫/琥珀/绿);loadMid 为负载中间线浅蓝。
  */
 const CHART_COLORS = {
-  dark: { cpu: '#3b82f6', mem: '#22d3ee', primary: '#3b82f6', secondary: '#94a3b8', loadMid: '#60a5fa', grid: '#252b38', axis: '#7c8698' },
+  dark: { cpu: '#3b82f6', mem: '#22d3ee', primary: '#3b82f6', secondary: '#94a3b8', loadMid: '#60a5fa', grid: '#252b38', axis: '#9aa7ba' },
   light: { cpu: '#2563eb', mem: '#0891b2', primary: '#2563eb', secondary: '#64748b', loadMid: '#60a5fa', grid: '#e2e8f0', axis: '#94a3b8' },
 } as const
 

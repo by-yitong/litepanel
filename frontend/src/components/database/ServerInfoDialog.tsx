@@ -1,4 +1,4 @@
-import { Cable, RefreshCw } from 'lucide-react'
+import { Cable, RefreshCw, ServerCog } from 'lucide-react'
 import { Badge, StatusDot } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -27,11 +27,13 @@ export interface ServerInfoDialogProps {
   onClose: () => void
   /** 传入才渲染「连接信息」按钮(仅本机入口由调用方决定) */
   onOpenConnInfo?: () => void
+  /** 传入才渲染「管理远程数据库」按钮(admin;进入服务器网格层) */
+  onManageRemote?: () => void
 }
 
 /**
- * 数据库服务详情弹窗(header 右侧版本 chip 点击进入,MySQL / PostgreSQL 共用):
- * 运行状态 / 版本 / 地址 + 接入方式 / 用户名,附「测试连接」「连接信息」操作。
+ * 数据库服务详情弹窗(工具栏名称+状态圆点胶囊点击进入,MySQL / PostgreSQL 共用):
+ * 运行状态 / 版本 / 地址 + 接入方式 / 用户名,附「测试连接」「连接信息」「管理远程数据库」操作。
  * 数据来自父组件下传的 test 查询(与 chip 共用同一缓存)。
  */
 export function ServerInfoDialog({
@@ -44,6 +46,7 @@ export function ServerInfoDialog({
   test,
   onClose,
   onOpenConnInfo,
+  onManageRemote,
 }: ServerInfoDialogProps) {
   return (
     <Dialog open={open} title={title} description={description} onClose={onClose} widthClassName="max-w-xl">
@@ -95,6 +98,19 @@ export function ServerInfoDialog({
             <RefreshCw className="size-3.5" />
             测试连接
           </Button>
+          {onManageRemote ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                onClose()
+                onManageRemote()
+              }}
+            >
+              <ServerCog className="size-3.5" />
+              管理远程数据库
+            </Button>
+          ) : null}
           {onOpenConnInfo ? (
             <Button
               size="sm"

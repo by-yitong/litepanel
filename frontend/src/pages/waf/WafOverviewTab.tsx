@@ -25,8 +25,8 @@ import { wafCategoryLabel } from '../../lib/labels'
 
 /** 图表主题色:事件=蓝锚色,拦截=红色语义 */
 const CHART_COLORS = {
-  dark: { events: '#3b82f6', blocked: '#f87171', grid: '#252b38', axis: '#7c8698' },
-  light: { events: '#2563eb', blocked: '#dc2626', grid: '#e2e8f0', axis: '#94a3b8' },
+  dark: { events: '#3b82f6', blocked: '#f87171', grid: '#252b38', axis: '#9aa7ba' },
+  light: { events: '#2563eb', blocked: '#dc2626', grid: '#e2e8f0', axis: '#64748b' },
 } as const
 
 /** 蓝色信息条(引擎不可用引导/说明;主题禁 amber) */

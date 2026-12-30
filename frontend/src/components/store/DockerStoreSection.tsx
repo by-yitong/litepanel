@@ -110,7 +110,7 @@ export function DockerStoreSection() {
                 >
                   {tab}
                   {typeof count === 'number' ? (
-                    <span className={cn('ml-1', active ? 'text-blue-100' : 'text-slate-400')}>
+                    <span className={cn('ml-1', active ? 'text-white/85' : 'text-slate-400')}>
                       {count}
                     </span>
                   ) : null}

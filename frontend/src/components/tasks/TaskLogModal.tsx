@@ -10,6 +10,7 @@ import { api, apiText } from '../../api/client'
 import { formatDateTime } from '../../lib/format'
 import { taskStatusMeta, taskTypeLabel } from '../../lib/labels'
 import { Badge, StatusDot } from '../ui/Badge'
+import { CodeView } from '../ui/CodeView'
 import { Dialog } from '../ui/Dialog'
 import { ErrorState } from '../ui/ErrorState'
 import { Skeleton } from '../ui/Skeleton'
@@ -124,7 +125,7 @@ export function TaskLogModal({ taskId, onClose }: TaskLogModalProps) {
             ref={boxRef}
             onScroll={handleScroll}
             aria-label="任务日志"
-            className="lp-scroll h-80 overflow-y-auto rounded-lg bg-black/40 px-4 py-3"
+            className="lp-scroll h-80 overflow-y-auto rounded-lg bg-slate-50 px-4 py-3"
           >
             {logsQuery.isPending ? (
               <p className="font-mono text-xs text-slate-500">日志加载中…</p>
@@ -137,9 +138,7 @@ export function TaskLogModal({ taskId, onClose }: TaskLogModalProps) {
                 <p className="font-sans text-xs">{active ? '暂无输出,任务执行中…' : '暂无日志'}</p>
               </div>
             ) : (
-              <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-slate-200">
-                {logsQuery.data}
-              </pre>
+              <CodeView code={logsQuery.data ?? ''} language="log" bare breakAll />
             )}
           </div>
 

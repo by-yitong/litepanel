@@ -46,6 +46,7 @@ import { copyText } from '../../../lib/clipboard'
 import { Badge } from '../../ui/Badge'
 import { Button, IconButton } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
+import { HighlightedCode } from '../../ui/CodeView'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { DataTable, type DataColumn } from '../../ui/DataTable'
 import { Dialog } from '../../ui/Dialog'
@@ -176,7 +177,7 @@ const TableListItem = memo(function TableListItem({ table, onSelect }: TableList
         {meta ? <span className="mt-0.5 block text-[10px] text-slate-400">{meta}</span> : null}
       </span>
       <ChevronRight
-        className="size-4 shrink-0 text-slate-300 transition-colors group-hover/titem:text-slate-500"
+        className="size-4 shrink-0 text-slate-400 transition-colors group-hover/titem:text-slate-600"
         aria-hidden
       />
     </button>
@@ -223,7 +224,7 @@ export const SqlEchoBar = memo(function SqlEchoBar({ sql, onClose }: SqlEchoBarP
   return (
     <div className="flex items-start gap-2 rounded-lg border border-hairline bg-slate-50/60 px-3 py-2">
       <p className="flex shrink-0 items-center gap-1.5 pt-0.5 text-[11px] font-medium text-slate-500">
-        <Terminal className="size-3.5 shrink-0 text-blue-600" aria-hidden />
+        <Terminal className="size-3.5 shrink-0 text-accent-ink" aria-hidden />
         执行 SQL
       </p>
       <button
@@ -233,23 +234,23 @@ export const SqlEchoBar = memo(function SqlEchoBar({ sql, onClose }: SqlEchoBarP
         aria-expanded={expanded}
         aria-label={expanded ? '收起 SQL 全文' : '展开查看完整 SQL'}
         className={cn(
-          'min-w-0 flex-1 select-text rounded text-left text-slate-700 transition-colors',
+          'min-w-0 flex-1 select-text rounded text-left text-slate-800 transition-colors',
           'hover:text-slate-900',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400',
         )}
       >
         {expanded ? (
           <code className="lp-scroll block max-h-48 overflow-y-auto whitespace-pre-wrap break-all font-mono text-xs leading-relaxed">
-            {sql}
+            <HighlightedCode code={sql} language="sql" />
           </code>
         ) : (
-          <code className="block truncate font-mono text-xs leading-relaxed">{sql}</code>
+          <code className="block truncate font-mono text-xs leading-relaxed"><HighlightedCode code={sql} language="sql" /></code>
         )}
       </button>
       <div className="flex shrink-0 items-center gap-0.5">
         <IconButton label={copied ? '已复制' : '复制 SQL'} className="size-6" onClick={() => void copy()}>
           {copied ? (
-            <Check className="size-3.5 text-blue-600" aria-hidden />
+            <Check className="size-3.5 text-accent-ink" aria-hidden />
           ) : (
             <Copy className="size-3.5" aria-hidden />
           )}

@@ -74,7 +74,7 @@ export function FormRow({ children, onRemove, removeLabel = '删除此行' }: { 
             type="button"
             aria-label={removeLabel}
             onClick={onRemove}
-            className="text-xs text-slate-400 transition-colors hover:text-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+            className="text-xs text-slate-400 transition-colors hover:text-danger-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
           >
             删除
           </button>

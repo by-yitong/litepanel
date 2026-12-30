@@ -7,6 +7,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { api, qk } from '../../../api/client'
+import { CodeView } from '../../ui/CodeView'
 import { SelectField } from '../../ui/Field'
 import { useToast } from '../../ui/Toast'
 import { PaneSection, RawModeBanner, ReadOnlyNote, SaveFooter, usePaneSave } from './common'
@@ -115,9 +116,7 @@ export function RewritePane({ site, canManage, onSaved }: PaneProps) {
         ) : selectedTemplate ? (
           <div>
             <p className="lp-label">模板内容预览</p>
-            <pre className="lp-scroll max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/40 px-3 py-2.5 font-mono text-xs leading-relaxed text-slate-200">
-              {selectedTemplate.content}
-            </pre>
+            <CodeView code={selectedTemplate.content} language="nginx" className="max-h-52" />
           </div>
         ) : null}
       </div>

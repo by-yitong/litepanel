@@ -24,6 +24,7 @@ import type { App, AppOperation, NginxOperation, NginxStatus, Site, SiteOperatio
 import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button, IconButton, IconLink } from '../components/ui/Button'
 import { Card, CardHeader } from '../components/ui/Card'
+import { CodeView } from '../components/ui/CodeView'
 import { DataTable } from '../components/ui/DataTable'
 import { Dialog } from '../components/ui/Dialog'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -131,9 +132,7 @@ function NginxConfPanel() {
           onRetry={() => void configQuery.refetch()}
         />
       ) : (
-        <pre className="lp-scroll max-h-[65vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/40 px-4 py-3 font-mono text-xs leading-relaxed text-slate-200">
-          {configQuery.data.content || '# (空配置)'}
-        </pre>
+        <CodeView code={configQuery.data.content || '# (空配置)'} language="nginx" className="max-h-[65vh]" />
       )}
     </div>
   )
@@ -657,7 +656,7 @@ export default function SitesPage() {
                               title={`配置站点 ${d}${i === 0 ? '(主域名)' : ''}`}
                               onClick={() => setConfigTarget(site)}
                               className={cn(
-                                'max-w-48 truncate text-left transition-colors hover:text-blue-600 hover:underline',
+                                'max-w-48 truncate text-left transition-colors hover:text-accent-ink hover:underline',
                                 i === 0 ? 'font-medium text-slate-900' : 'text-xs text-slate-500',
                               )}
                             >

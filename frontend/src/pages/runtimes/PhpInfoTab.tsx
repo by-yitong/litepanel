@@ -9,6 +9,7 @@ import { Copy, Info } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { api, qk } from '../../api/client'
 import { Button } from '../../components/ui/Button'
+import { CodeView } from '../../components/ui/CodeView'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { Spinner } from '../../components/ui/Spinner'
 import { useToast } from '../../components/ui/Toast'
@@ -83,14 +84,14 @@ export function PhpInfoTab({ runtimeId }: { runtimeId: number }) {
           复制
         </Button>
       </div>
-      <pre className="lp-scroll max-h-[46vh] overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/40 px-4 py-3 font-mono text-xs leading-relaxed text-slate-200">
-        {filtered || (
-          <span className="flex h-full flex-col items-center justify-center gap-2 font-sans text-slate-500">
-            <Info className="size-5" aria-hidden />
-            {deferredKeyword.trim() ? '无匹配行' : 'phpinfo 内容为空'}
-          </span>
-        )}
-      </pre>
+      {filtered ? (
+        <CodeView code={filtered} language="ini" breakAll className="max-h-[46vh]" />
+      ) : (
+        <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg bg-slate-50 text-slate-500">
+          <Info className="size-5" aria-hidden />
+          <span className="text-xs">{deferredKeyword.trim() ? '无匹配行' : 'phpinfo 内容为空'}</span>
+        </div>
+      )}
     </section>
   )
 }

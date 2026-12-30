@@ -10,6 +10,7 @@ import { apiText } from '../api/client'
 import { useLogStream } from '../api/sse'
 import { cn } from '../lib/format'
 import { Button } from './ui/Button'
+import { CodeView } from './ui/CodeView'
 
 export interface LogViewerProps {
   mode: 'sse' | 'text'
@@ -108,7 +109,7 @@ export function LogViewer({ mode, url, heightClass = 'h-96' }: LogViewerProps) {
         ref={boxRef}
         onScroll={onScroll}
         className={cn(
-          'lp-scroll overflow-y-auto rounded-lg bg-black/40 px-4 py-3',
+          'lp-scroll overflow-y-auto rounded-lg bg-slate-50 px-4 py-3',
           heightClass,
         )}
       >
@@ -120,9 +121,7 @@ export function LogViewer({ mode, url, heightClass = 'h-96' }: LogViewerProps) {
             <p className="mt-2 font-sans text-xs">暂无日志</p>
           </div>
         ) : (
-          <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-slate-200">
-            {joinedLines}
-          </pre>
+          <CodeView code={joinedLines} language="log" bare breakAll />
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Cable, Database, Plus, ServerCog } from 'lucide-react'
+import { ArrowLeft, Cable, Database, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
@@ -22,7 +22,6 @@ import { PgTab } from '../components/database/pg/PgTab'
 import { RedisTab } from '../components/database/redis/RedisTab'
 import { SqliteTab } from '../components/database/sqlite/SqliteTab'
 import { SysInstallDrawer } from '../components/sysstore/SysInstallDrawer'
-import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -51,10 +50,10 @@ function ServerGridSkeleton() {
 /**
  * MySQL tab:有本机(local)服务器时默认直达库管理视图(宝塔式):
  * 头部「MySQL 数据库」+ 服务器切换器(本机默认选中 + 各远程),
- * 工具栏右侧「MySQL 状态 chip(admin,含版本号,点击开服务详情弹窗)/
- * 添加数据库 / 连接信息(仅本机)/ 管理服务器(admin)」,库表格置顶。
+ * 工具栏右侧「MySQL 名称+状态圆点胶囊(admin,点击开服务详情弹窗,
+ * 版本/连接信息/管理远程数据库入口都在弹窗内)/ 添加数据库 / 连接信息(仅本机)」,库表格置顶。
  * 无本机服务器时保持原流程(引导卡 / 未接入提示卡 / 服务器网格),
- * 网格层经「管理服务器」进入,「返回数据库列表」回到默认视图。
+ * 网格层经「管理远程数据库」进入,「返回数据库列表」回到默认视图。
  */
 function MySqlTab() {
   const queryClient = useQueryClient()
@@ -65,7 +64,7 @@ function MySqlTab() {
 
   /** 默认视图当前服务器 id;null = 未手动选择(自动落到本机) */
   const [selectedId, setSelectedId] = useState<number | null>(null)
-  /** 服务器网格层(admin 经「管理服务器」进入;无本机时为默认层) */
+  /** 服务器网格层(admin 经「管理远程数据库」进入;无本机时为默认层) */
   const [gridOpen, setGridOpen] = useState(false)
   /** 新建库弹窗(工具栏「添加数据库」驱动,DatabaseTable 内受控挂载) */
   const [createDbOpen, setCreateDbOpen] = useState(false)
@@ -74,7 +73,7 @@ function MySqlTab() {
   const [dialogMode, setDialogMode] = useState<ServerDialogMode>('remote')
   const [editTarget, setEditTarget] = useState<DbServer | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DbServer | null>(null)
-  /** 服务详情弹窗(header 右侧 MySQL 状态 chip 驱动) */
+  /** 服务详情弹窗(工具栏 MySQL 状态 chip 驱动) */
   const [infoOpen, setInfoOpen] = useState(false)
   /** 连接信息抽屉目标(kind=local;null = 关闭) */
   const [connTarget, setConnTarget] = useState<DbServer | null>(null)
@@ -195,19 +194,19 @@ function MySqlTab() {
     }
   }, [manageServerId, manageDbName, queryClient])
 
-  // 连接测试(admin-only):header 状态 chip 与服务详情弹窗共用同一查询;
+  // 连接测试(admin-only):工具栏状态胶囊与服务详情弹窗共用同一查询;
   // enabled 保证仅 admin + 默认视图有激活服务器时发请求(普通用户不发,避免 403 噪音)
   const testQuery = useQuery({
     queryKey: dbQk.test(manageServerId ?? 0),
     queryFn: () => dbApi.testServer(manageServerId as number),
     enabled: isAdmin === true && manageServerId !== null && !gridOpen,
   })
-  /** chip 状态映射:检测中(slate,无版本)/ 未连接(red,mono 文案)/ 运行中(blue + 版本) */
+  /** 胶囊状态映射:检测中(灰)/ 未连接(红)/ 运行中(蓝);版本只在弹窗里看 */
   const chipState = testQuery.isPending
-    ? { tone: 'slate' as const, pulse: false, version: undefined }
+    ? { tone: 'slate' as const, pulse: true, stateLabel: '检测中' }
     : testQuery.isError
-      ? { tone: 'red' as const, pulse: false, version: '未连接' }
-      : { tone: 'blue' as const, pulse: true, version: testQuery.data?.version || undefined }
+      ? { tone: 'red' as const, pulse: false, stateLabel: '未连接' }
+      : { tone: 'blue' as const, pulse: false, stateLabel: '运行中' }
 
   const openInfo = useCallback(() => setInfoOpen(true), [])
   const closeInfo = useCallback(() => setInfoOpen(false), [])
@@ -237,7 +236,7 @@ function MySqlTab() {
     setManageTarget(null)
     setInfoOpen(false)
   }, [])
-  /** 网格层「管理服务器」入口(admin);返回时回退到默认视图 */
+  /** 网格层「管理远程数据库」入口(admin);返回时回退到默认视图 */
   const openGrid = useCallback(() => {
     setGridOpen(true)
     setCreateDbOpen(false)
@@ -328,7 +327,6 @@ function MySqlTab() {
       )
     }
 
-    const kindMeta = serverKindMeta[activeServer.kind] ?? serverKindMeta.remote
     return (
       <div className="space-y-4">
         {hasLocalServer ? null : (
@@ -344,7 +342,6 @@ function MySqlTab() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-semibold tracking-tight text-slate-900">MySQL 数据库</h2>
-              <Badge tone={kindMeta.tone}>{kindMeta.label}</Badge>
               {switcherServers.length > 1 ? (
                 <Select
                   value={String(activeServer.id)}
@@ -360,19 +357,15 @@ function MySqlTab() {
                 </Select>
               ) : null}
             </div>
-            <p className="mt-1 break-all font-mono text-xs text-slate-500" title={kindMeta.hint}>
-              {activeServer.username} @ {serverTarget(activeServer)}
-            </p>
             {activeServer.remark ? <p className="mt-1 text-xs text-slate-400">{activeServer.remark}</p> : null}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isAdmin ? (
               <StatusChip
                 label="MySQL"
-                title="MySQL 状态与详情"
+                title={`MySQL ${chipState.stateLabel},点击管理`}
                 tone={chipState.tone}
                 pulse={chipState.pulse}
-                version={chipState.version}
                 onClick={openInfo}
               />
             ) : null}
@@ -386,12 +379,6 @@ function MySqlTab() {
                 连接信息
               </Button>
             ) : null}
-            {isAdmin ? (
-              <Button size="sm" variant="secondary" onClick={openGrid}>
-                <ServerCog className="size-3.5" />
-                管理服务器
-              </Button>
-            ) : null}
           </div>
         </header>
 
@@ -403,7 +390,7 @@ function MySqlTab() {
           onManage={setManageTarget}
         />
 
-        {/* MySQL 服务详情弹窗(header 状态 chip 驱动;test 查询在 tab 层,结果下传) */}
+        {/* MySQL 服务详情弹窗(工具栏状态胶囊驱动;test 查询在 tab 层,结果下传) */}
         {activeServer ? (
           <ServerInfoDialog
             open={infoOpen && activeServer !== null}
@@ -414,6 +401,7 @@ function MySqlTab() {
             test={testQuery}
             onClose={closeInfo}
             onOpenConnInfo={activeServer.kind === 'local' ? () => openConnInfo(activeServer) : undefined}
+            onManageRemote={isAdmin ? openGrid : undefined}
           />
         ) : null}
 
@@ -431,7 +419,7 @@ function MySqlTab() {
     )
   }
 
-  // ---------- 服务器网格层(无本机时的默认层;有本机时经「管理服务器」进入) ----------
+  // ---------- 服务器网格层(无本机时的默认层;有本机时经「管理远程数据库」进入) ----------
 
   return (
     <div className="space-y-4">
@@ -446,7 +434,7 @@ function MySqlTab() {
 
       <header className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500">
-          MySQL 服务器管理{servers.length > 0 ? ` · 共 ${servers.length} 台服务器` : ''}
+          远程数据库{servers.length > 0 ? ` · 共 ${servers.length} 台服务器` : ''}
         </p>
         {isAdmin ? (
           <Button variant="primary" onClick={openCreate}>

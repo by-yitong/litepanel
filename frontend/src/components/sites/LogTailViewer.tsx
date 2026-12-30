@@ -10,6 +10,7 @@ import { RefreshCw, ScrollText, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../lib/format'
 import { Button } from '../ui/Button'
+import { HighlightedCode } from '../ui/CodeView'
 import { Select } from '../ui/Select'
 import { Switch } from '../ui/Switch'
 
@@ -142,13 +143,13 @@ export function LogTailViewer({
         ref={boxRef}
         onScroll={handleScroll}
         aria-label={ariaLabel}
-        className={cn('lp-scroll overflow-y-auto rounded-lg bg-black/40 px-4 py-3', heightClass)}
+        className={cn('lp-scroll overflow-y-auto rounded-lg bg-slate-50 px-4 py-3', heightClass)}
       >
         {!loaded ? (
           <p className="font-mono text-xs text-slate-500">日志加载中…</p>
         ) : lines.length === 0 ? (
           error && total === 0 ? (
-            <p className="font-mono text-xs text-red-400">{error}</p>
+            <p className="font-mono text-xs text-danger-ink">{error}</p>
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
               <ScrollText className="size-8" aria-hidden />
@@ -164,10 +165,10 @@ export function LogTailViewer({
                 key={i}
                 className={cn(
                   'whitespace-pre-wrap break-all',
-                  line.error ? 'text-red-300' : 'text-slate-300',
+                  line.error ? 'text-danger-ink' : 'text-slate-800',
                 )}
               >
-                {line.text}
+                {line.error ? line.text : <HighlightedCode code={line.text} language="log" />}
               </div>
             ))}
           </div>
