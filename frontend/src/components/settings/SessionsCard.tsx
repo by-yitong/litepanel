@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { LogOut, Search, Smartphone } from 'lucide-react'
+import { ChevronDown, LogOut, Search, Smartphone } from 'lucide-react'
 import { useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { SessionInfo } from '../../api/types'
@@ -81,7 +81,9 @@ export function SessionsCard() {
       ) : filtered.length === 0 ? (
         <EmptyState icon={Search} title="没有匹配的会话" />
       ) : (
-        <div className="max-h-[21rem] overflow-y-auto overflow-x-auto">
+        <div className="relative">
+          {/* 限高约5条(表头37px+5行×58px),不半行硬裁;表头吸顶,底部渐隐+常显滚动条提示可滚 */}
+          <div className="lp-scroll-visible max-h-[20.5rem] overflow-y-auto overflow-x-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10">
           <DataTable
             data={filtered}
             rowKey={(session) => session.id}
@@ -98,7 +100,7 @@ export function SessionsCard() {
                         <span className="truncate">{session.deviceName || '未知设备'}</span>
                         {session.current ? <Badge tone="blue">当前</Badge> : null}
                       </p>
-                      <p className="text-xs text-slate-400">登录于 {formatRelativeTime(session.createdAt)}</p>
+                      <p className="text-xs text-slate-500">登录于 {formatRelativeTime(session.createdAt)}</p>
                     </div>
                   </div>
                 ),
@@ -107,7 +109,7 @@ export function SessionsCard() {
                 id: 'lastSeenAt',
                 header: '最近活跃',
                 accessor: (session) => session.lastSeenAt,
-                cellClassName: 'whitespace-nowrap text-xs',
+                cellClassName: 'whitespace-nowrap text-xs text-slate-600',
                 cell: (session) => formatRelativeTime(session.lastSeenAt),
               },
               {
@@ -129,6 +131,19 @@ export function SessionsCard() {
               },
             ]}
           />
+          </div>
+          {filtered.length > 5 ? (
+            <>
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-surface via-surface/70 to-transparent"
+              />
+              <p className="pointer-events-none absolute bottom-1.5 right-4 flex items-center gap-0.5 text-[11px] text-slate-500">
+                滚动查看更多
+                <ChevronDown className="size-3" aria-hidden />
+              </p>
+            </>
+          ) : null}
         </div>
       )}
 

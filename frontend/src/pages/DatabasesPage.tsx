@@ -460,14 +460,6 @@ function MySqlTab() {
             icon={Database}
             title="暂无数据库服务器"
             description="点击「添加远程服务器」接入"
-            action={
-              isAdmin ? (
-                <Button variant="primary" onClick={openCreate}>
-                  <Plus className="size-4" />
-                  添加远程服务器
-                </Button>
-              ) : undefined
-            }
           />
         </Card>
       ) : (

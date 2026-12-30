@@ -20,13 +20,13 @@ export const DEFAULT_APPEARANCE: AppearancePrefs = {
 /** 主题色预设(避紫/琥珀/绿;名称仅作无障碍标签) */
 export const ACCENT_PRESETS: Array<{ name: string; value: string }> = [
   { name: '蓝', value: '#2563eb' },
-  { name: '天蓝', value: '#0284c7' },
-  { name: '青', value: '#0891b2' },
-  { name: '粉', value: '#db2777' },
-  { name: '玫红', value: '#e11d48' },
-  { name: '红', value: '#dc2626' },
-  { name: '灰蓝', value: '#475569' },
-  { name: '墨黑', value: '#1f2937' },
+  { name: '天蓝', value: '#3a8fd9' },
+  { name: '雾蓝', value: '#6b87a3' },
+  { name: '钢蓝', value: '#3e6b8f' },
+  { name: '砖红', value: '#b04a4a' },
+  { name: '玫瑰灰', value: '#a86a72' },
+  { name: '灰蓝', value: '#5b6b7f' },
+  { name: '墨黑', value: '#23272e' },
 ]
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/
@@ -131,7 +131,7 @@ function luminance([r, g, b]: Rgb): number {
  * 由 accent 派生全站 CSS 变量并写入 <html> 内联样式(覆盖 index.css 的 @theme 默认):
  * - blue-400..800 一族:按钮/开关/导航选中/选中底色/焦点环全站随主题色走
  * - accent-ink / accent-ink-hi / ok-ink:深底提亮、浅底压暗,保证文字可读
- * - on-chrome-accent:墨色侧栏(恒暗)上的强调色,恒提亮
+ * - on-chrome-accent:侧栏上的强调色,随亮暗提亮/压暗
  */
 export function applyAccentVars(accent: string, resolved: 'dark' | 'light'): void {
   const rgb = hexToRgb(isValidAccent(accent) ? accent : DEFAULT_APPEARANCE.accent)
@@ -157,8 +157,14 @@ export function applyAccentVars(accent: string, resolved: 'dark' | 'light'): voi
     root.setProperty('--color-accent-ink-hi', rgbToHex(darken(rgb, Math.min(0.68, sink + 0.14))))
     root.setProperty('--color-ok-ink', rgbToHex(darken(rgb, sink)))
   }
-  const chromeLift = Math.min(0.62, Math.max(0.18, 0.42 - lum))
-  root.setProperty('--color-on-chrome-accent', rgbToHex(lighten(rgb, chromeLift)))
+  // 侧栏随亮暗同步:深色侧栏提亮、浅色侧栏压暗
+  if (resolved === 'dark') {
+    const chromeLift = Math.min(0.62, Math.max(0.18, 0.42 - lum))
+    root.setProperty('--color-on-chrome-accent', rgbToHex(lighten(rgb, chromeLift)))
+  } else {
+    const chromeSink = Math.min(0.55, Math.max(0.04, lum - 0.1))
+    root.setProperty('--color-on-chrome-accent', rgbToHex(darken(rgb, chromeSink)))
+  }
 }
 
 /**

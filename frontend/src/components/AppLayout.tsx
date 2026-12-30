@@ -61,10 +61,10 @@ function SidebarNavLink({
         cn(
           'flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition-colors',
           collapsed ? 'w-full justify-center px-0' : 'px-3',
-          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400',
           isActive
             ? 'bg-blue-600 text-white'
-            : 'text-on-chrome-muted hover:bg-white/5 hover:text-on-chrome',
+            : 'text-on-chrome-muted hover:bg-raised-hover hover:text-on-chrome',
         )
       }
     >
@@ -158,7 +158,7 @@ export function AppLayout() {
           <BrandLogo size={32} />
           {sidebarCollapsed ? null : (
             <>
-              <span className="whitespace-nowrap text-sm font-semibold tracking-wide text-white">
+              <span className="whitespace-nowrap text-sm font-semibold tracking-wide text-on-chrome">
                 LitePanel
               </span>
               {/* 任务徽标:点击弹任务列表;收起时移到底部图标列,入口不丢 */}
@@ -198,8 +198,8 @@ export function AppLayout() {
               aria-expanded={!sidebarCollapsed}
               className={cn(
                 'lp-icon-btn flex size-9 items-center justify-center rounded-lg transition-colors',
-                'text-on-chrome-muted hover:bg-white/5 hover:text-on-chrome',
-                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+                'text-on-chrome-muted hover:bg-raised-hover hover:text-on-chrome',
+                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400',
               )}
             >
               {sidebarCollapsed ? (
@@ -220,7 +220,7 @@ export function AppLayout() {
             className={cn(
               'lp-nav-panel fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85%] flex-col bg-chrome shadow-2xl outline-none',
               'pl-[max(0.75rem,env(safe-area-inset-left))] pb-[max(0.75rem,env(safe-area-inset-bottom))]',
-              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-400',
             )}
             /* 无 Description,显式置空避免 Radix 控制台告警 */
             aria-describedby={undefined}
@@ -228,7 +228,7 @@ export function AppLayout() {
             <DialogPrimitive.Title className="sr-only">主导航</DialogPrimitive.Title>
             <div className="flex h-14 shrink-0 items-center gap-2.5 pr-4">
               <BrandLogo size={32} />
-              <span className="text-sm font-semibold tracking-wide text-white">LitePanel</span>
+              <span className="text-sm font-semibold tracking-wide text-on-chrome">LitePanel</span>
               <TasksBadge />
             </div>
             <nav className="lp-scroll flex-1 space-y-1 overflow-y-auto px-2 py-3" aria-label="主导航">
@@ -249,7 +249,7 @@ export function AppLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* 顶栏(高度 h-14 与 TerminalPage 的 100dvh 计算耦合,勿改) */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 bg-canvas px-4 lg:px-6">
+        <header className="lp-topbar flex h-14 shrink-0 items-center justify-between gap-3 bg-canvas px-4 lg:px-6">
           {/* 左:页标题(移动端带汉堡);侧栏收起时标题紧随图标栏,不留空缺 */}
           <div className="flex min-w-0 items-center gap-1">
             <Button
@@ -284,10 +284,10 @@ export function AppLayout() {
                   >
                     {(me?.username ?? '?').slice(0, 1).toUpperCase()}
                   </span>
-                  <span className="max-w-16 truncate text-sm text-slate-700 sm:max-w-32">
+                  <span className="max-w-16 truncate text-sm font-medium text-slate-800 sm:max-w-32">
                     {me?.username ?? '…'}
                   </span>
-                  <ChevronDown className="size-3.5 shrink-0 text-slate-400" aria-hidden />
+                  <ChevronDown className="size-3.5 shrink-0 text-slate-500" aria-hidden />
                 </button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>

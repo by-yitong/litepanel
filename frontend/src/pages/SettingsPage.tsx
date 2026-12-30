@@ -193,7 +193,7 @@ export default function SettingsPage() {
         {/* 二级导航:移动端横向 pill 行,桌面端左侧竖列 */}
         <nav
           aria-label="设置分区"
-          className="lp-scroll -mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 lg:sticky lg:top-5 lg:mx-0 lg:w-44 lg:flex-col lg:self-start lg:overflow-visible lg:px-0"
+          className="lp-subnav lp-scroll -mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 lg:sticky lg:top-5 lg:mx-0 lg:w-44 lg:flex-col lg:self-start lg:overflow-visible lg:px-0"
         >
           {visibleSections.map(({ key, label, icon: Icon }) => {
             const selected = active === key

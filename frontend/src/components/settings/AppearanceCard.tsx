@@ -226,7 +226,13 @@ export function AppearanceCard() {
                     'flex size-9 items-center justify-center rounded-full shadow-xs transition-transform duration-150 ease-out hover:scale-110',
                     selected && 'scale-110',
                   )}
-                  style={{ backgroundColor: value }}
+                  style={{
+                    backgroundColor: value,
+                    // 近黑等深色点在深底上加可辨识内描边;选中加外环反馈
+                    boxShadow: selected
+                      ? `inset 0 0 0 1.5px rgb(255 255 255 / 0.45), 0 0 0 2px var(--color-surface), 0 0 0 4px ${value}`
+                      : 'inset 0 0 0 1.5px rgb(255 255 255 / 0.35)',
+                  }}
                 >
                   {selected ? <Check className="size-4 text-white" aria-hidden /> : null}
                 </button>
@@ -238,7 +244,7 @@ export function AppearanceCard() {
               className="relative flex size-9 cursor-pointer items-center justify-center overflow-hidden rounded-full shadow-xs transition-transform duration-150 ease-out hover:scale-110"
               style={{
                 background:
-                  'conic-gradient(#e11d48, #db2777, #2563eb, #0891b2, #475569, #e11d48)',
+                  'conic-gradient(#b04a4a, #a86a72, #2563eb, #3a8fd9, #5b6b7f, #b04a4a)',
               }}
             >
               <input

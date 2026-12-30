@@ -160,7 +160,7 @@ export function AppBindCard() {
 
         {/* 已绑定设备列表 */}
         <div className="mt-3">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
             已绑定设备
             {appDevices.length > 0 ? <span>{appDevices.length} 台</span> : null}
           </p>
@@ -184,7 +184,7 @@ export function AppBindCard() {
                     <p className="truncate text-sm font-medium text-slate-900">
                       {device.deviceName || '未知设备'}
                     </p>
-                    <p className="truncate text-xs text-slate-400">
+                    <p className="truncate text-xs text-slate-500">
                       绑定于 {formatRelativeTime(device.createdAt)} · 最近活跃{' '}
                       {formatRelativeTime(device.lastSeenAt)}
                     </p>

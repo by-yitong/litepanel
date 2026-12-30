@@ -457,14 +457,6 @@ export function PgTab() {
                 ? '点击「添加远程服务器」接入外部 PostgreSQL;本机已安装的服务会被自动检测,提示一键接入。'
                 : '管理员尚未接入 PostgreSQL 服务器。'
             }
-            action={
-              isAdmin ? (
-                <Button variant="primary" onClick={openCreate}>
-                  <Plus className="size-4" />
-                  添加远程服务器
-                </Button>
-              ) : undefined
-            }
           />
         </Card>
       ) : (

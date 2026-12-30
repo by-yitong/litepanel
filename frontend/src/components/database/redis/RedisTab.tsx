@@ -379,12 +379,6 @@ export function RedisTab() {
             icon={Database}
             title="暂无 Redis 实例"
             description="点击「添加远程实例」接入"
-            action={
-              <Button variant="primary" onClick={openCreate}>
-                <Plus className="size-4" />
-                添加远程实例
-              </Button>
-            }
           />
         </Card>
       ) : (
