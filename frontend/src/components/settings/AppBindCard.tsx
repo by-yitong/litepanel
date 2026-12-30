@@ -160,11 +160,9 @@ export function AppBindCard() {
 
         {/* 已绑定设备列表 */}
         <div className="mt-3">
-          <p className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
             已绑定设备
-            {appDevices.length > 0 ? (
-              <span className="text-xs font-normal text-slate-400">{appDevices.length} 台</span>
-            ) : null}
+            {appDevices.length > 0 ? <span>{appDevices.length} 台</span> : null}
           </p>
           {sessionsQuery.isPending ? (
             <p className="mt-3 text-sm text-slate-400">加载中…</p>
@@ -180,7 +178,7 @@ export function AppBindCard() {
               {appDevices.map((device) => (
                 <li
                   key={device.id}
-                  className="flex items-center gap-3 rounded-xl py-2 transition-colors duration-150 ease-out hover:bg-slate-50"
+                  className="-mx-3 flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors duration-150 ease-out hover:bg-slate-50"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-slate-900">
