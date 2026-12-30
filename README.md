@@ -20,6 +20,14 @@
 
 详细设计见 [docs/design.md](docs/design.md),API 契约见 [docs/api.md](docs/api.md)。
 
+## AI 接入(一句话)
+
+把 [skill/SKILL.md](skill/SKILL.md) 的链接发给你的 AI,再给它面板地址和 API Token
+(面板「设置 → API Token → 新建 Token」创建),它就能通过 API/MCP 建站、部署应用、
+管 Docker、声明式 apply;管理员 Token 还能用内置 agent 工具读写文件、跑命令。
+零依赖客户端在 [skill/litepanel_client.py](skill/litepanel_client.py),
+完整规范见 [docs/ai-operations.md](docs/ai-operations.md)。
+
 ## 快速开始
 
 ### 开发模式
