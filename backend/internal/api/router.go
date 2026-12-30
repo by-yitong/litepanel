@@ -139,6 +139,12 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	// 个人资料-自定义头像(登录即可;契约见 docs/api/me-avatar.md):base64 上传 + 固定名读取
 	authed.POST("/me/avatar", s.uploadMeAvatar)
 	authed.GET("/avatars/:file", s.getAvatarFile)
+	// 按用户外观偏好(登录即可;契约见 docs/api/me-appearance.md):模式/主题色/背景图/透明度/模糊
+	authed.GET("/me/appearance", s.getMeAppearance)
+	authed.PUT("/me/appearance", s.putMeAppearance)
+	authed.POST("/me/background", s.uploadMeBackground)
+	authed.DELETE("/me/background", s.deleteMeBackground)
+	authed.GET("/backgrounds/:file", s.getBackgroundFile)
 	// v0.16 系统摘要(登录即可,首页系统信息卡;契约见 docs/api/system-summary.md)
 	authed.GET("/system/summary", s.systemSummary)
 	// 声明式清单 apply + 一键 deploy(登录即可,仅作用于本人资源)

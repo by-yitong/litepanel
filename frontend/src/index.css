@@ -295,3 +295,128 @@ a { transition: background-color 150ms ease-out, color 150ms ease-out; }
   }
   button:active:not(:disabled) { transform: none; }
 }
+
+/* ---- 按用户外观:全站背景层 + 卡片/侧栏毛玻璃(ThemeProvider 写入 data-bg/data-glass 与 --lp-*) ---- */
+:root {
+  --lp-card-opacity: 1;
+  --lp-blur: 0px;
+  /* 背景遮罩:深色压暗、浅色压亮,图片再花前景也读得清 */
+  --lp-bg-mask: rgb(18 18 18 / 0.55);
+}
+
+html[data-theme='light'] {
+  --lp-bg-mask: rgb(247 247 247 / 0.55);
+}
+
+/* 背景层固定铺满在内容之下:负 z 在 #root 层叠上下文内垫底,
+ * 否则 fixed+z-0 会盖住无定位的顶栏文字(弹窗/Toast 走 Portal 自带 z-50/60) */
+.lp-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.lp-bg-image {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.lp-bg-mask {
+  position: absolute;
+  inset: 0;
+  background: var(--lp-bg-mask);
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* 有背景时页面底色透出图片:body 与 bg-canvas(顶栏/登录页)不再涂实色 */
+html[data-bg='1'] body,
+html[data-bg='1'] .bg-canvas {
+  background-color: transparent;
+}
+
+/* 毛玻璃:卡片/弹窗/下拉(bg-surface)与侧栏(bg-chrome)按用户透明度半透 + backdrop 模糊。
+ * 无背景时同样生效(透出 canvas 底色),透明度 100 且模糊 0 时 data-glass=0 不介入。 */
+html[data-glass='1'] .bg-surface,
+html[data-glass='1'] .lp-card {
+  background-color: color-mix(in srgb, var(--color-surface) calc(var(--lp-card-opacity) * 100%), transparent);
+  -webkit-backdrop-filter: blur(var(--lp-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--lp-blur)) saturate(1.25);
+}
+
+html[data-glass='1'] .bg-chrome {
+  background-color: color-mix(in srgb, var(--color-chrome) calc(min(1, var(--lp-card-opacity) + 0.12) * 100%), transparent);
+  -webkit-backdrop-filter: blur(var(--lp-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--lp-blur)) saturate(1.25);
+}
+
+/* 卡内瓷砖/表头底色随玻璃一并半透,避免实色块浮在毛玻璃上 */
+html[data-glass='1'] .bg-slate-50 {
+  background-color: color-mix(in srgb, var(--color-slate-50) 62%, transparent);
+}
+
+/* 外观滑杆:主题色填充,无焦点环(规范:输入控件不显选中边框) */
+.lp-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 1.5rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lp-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-slate-200);
+}
+
+.lp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--color-blue-600);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+  transition: transform 120ms ease-out;
+}
+
+.lp-range::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+.lp-range::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-slate-200);
+}
+
+.lp-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 9999px;
+  background: var(--color-blue-600);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+}
+
+.lp-range:focus,
+.lp-range:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-range::-webkit-slider-thumb {
+    transition: none;
+  }
+}

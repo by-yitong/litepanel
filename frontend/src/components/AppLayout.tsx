@@ -1,6 +1,6 @@
 import { Dialog as DialogPrimitive, DropdownMenu } from 'radix-ui'
-import { ChevronDown, KeyRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
-import { Suspense, useCallback, useState } from 'react'
+import { ChevronDown, KeyRound, LogOut, Menu, Moon, Palette, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, clearToken } from '../api/client'
 import { useMe } from '../hooks/useMe'
@@ -85,7 +85,7 @@ export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const { me, isAdmin } = useMe()
-  const { theme, toggle } = useTheme()
+  const { theme, toggle, applyServerAppearance } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed)
@@ -100,6 +100,11 @@ export function AppLayout() {
       return !prev
     })
   }, [])
+
+  // 登录后应用服务端外观(authMe.appearance;每用户仅同步一次,本地预览不被 refetch 回滚)
+  useEffect(() => {
+    if (me) applyServerAppearance(me.id, me.appearance ?? null)
+  }, [me, applyServerAppearance])
 
   const navItems = (mergeNav(me?.navPrefs) as NavItemMaybeAdmin[]).filter(
     (item) => !item.adminOnly || isAdmin,
@@ -322,6 +327,13 @@ export function AppLayout() {
                       <Moon className="size-3.5 shrink-0" aria-hidden />
                     )}
                     <span className="min-w-0 truncate">{theme === 'dark' ? '浅色模式' : '深色模式'}</span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    onSelect={() => navigate('/settings?section=appearance')}
+                    className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-slate-700 outline-none data-[highlighted]:bg-raised-hover"
+                  >
+                    <Palette className="size-3.5 shrink-0" aria-hidden />
+                    <span className="min-w-0 truncate">外观</span>
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => setPasswordOpen(true)}

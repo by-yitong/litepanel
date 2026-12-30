@@ -1,7 +1,10 @@
 // Package model 定义 GORM 数据模型与状态常量。
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // 应用运行模式
 const (
@@ -282,16 +285,140 @@ func normalizeNavIDs(in []string, valid map[string]struct{}) []string {
 	return out
 }
 
+// 外观模式(AppearancePrefs.Mode)。
+const (
+	AppearanceModeDark   = "dark"
+	AppearanceModeLight  = "light"
+	AppearanceModeSystem = "system" // 跟随操作系统 prefers-color-scheme
+)
+
+// AppearancePrefs 按用户外观偏好(NULL=全默认;契约见 docs/api/me-appearance.md)。
+type AppearancePrefs struct {
+	Mode        string `json:"mode"`        // dark | light | system
+	Accent      string `json:"accent"`      // 主题色 #rrggbb(小写)
+	BgImage     string `json:"bgImage"`     // 空=无背景;http(s):// 外链;/api/v1/backgrounds/<uid>.jpg=上传
+	CardOpacity int    `json:"cardOpacity"` // 卡片/侧栏不透明度 40..100(%)
+	Blur        int    `json:"blur"`        // 毛玻璃模糊 0..24(px)
+}
+
+// DefaultAppearance 全默认外观(与前端 DEFAULT_APPEARANCE 一致:深色 + blue-600 + 无背景 + 不透明无模糊)。
+func DefaultAppearance() *AppearancePrefs {
+	return &AppearancePrefs{
+		Mode:        AppearanceModeDark,
+		Accent:      "#2563eb",
+		BgImage:     "",
+		CardOpacity: 100,
+		Blur:        0,
+	}
+}
+
+// Normalize 规范化已存外观:空/非法字段回落默认值、数值钳制到合法区间、accent 转小写。
+// 读取路径(GET /me/appearance、authMe)恒经此输出,存量/手改的坏数据不下发前端。
+func (p *AppearancePrefs) Normalize() *AppearancePrefs {
+	out := DefaultAppearance()
+	if p == nil {
+		return out
+	}
+	switch p.Mode {
+	case AppearanceModeDark, AppearanceModeLight, AppearanceModeSystem:
+		out.Mode = p.Mode
+	}
+	if ValidAccentHex(p.Accent) {
+		out.Accent = lowerHex(p.Accent)
+	}
+	if ValidBgImage(p.BgImage) {
+		out.BgImage = p.BgImage
+	}
+	out.CardOpacity = clampInt(p.CardOpacity, 40, 100)
+	if p.CardOpacity == 0 {
+		out.CardOpacity = 100 // 零值视为未设置(旧数据/部分写入),不钳到 40
+	}
+	out.Blur = clampInt(p.Blur, 0, 24)
+	return out
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func lowerHex(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'F' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
+// ValidAccentHex accent 是否为 #rrggbb 六位十六进制色。
+func ValidAccentHex(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for _, c := range s[1:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidBgImage bgImage 是否合法:空串 / 本人上传固定路径 / http(s) 外链(≤2048,无空白与引号)。
+func ValidBgImage(s string) bool {
+	if s == "" {
+		return true
+	}
+	if len(s) > 2048 {
+		return false
+	}
+	for _, c := range s {
+		if c <= ' ' || c == '"' || c == '\'' || c == '<' || c == '>' || c == '\\' {
+			return false
+		}
+	}
+	if isUploadedBgPath(s) {
+		return true
+	}
+	return strings.HasPrefix(s, "https://") && len(s) > len("https://") ||
+		strings.HasPrefix(s, "http://") && len(s) > len("http://")
+}
+
+// isUploadedBgPath 是否为上传背景固定路径 /api/v1/backgrounds/<纯数字>.jpg。
+func isUploadedBgPath(s string) bool {
+	const prefix = "/api/v1/backgrounds/"
+	if !strings.HasPrefix(s, prefix) || len(s) <= len(prefix)+len(".jpg") {
+		return false
+	}
+	name := s[len(prefix):]
+	if name[len(name)-4:] != ".jpg" {
+		return false
+	}
+	for _, c := range name[:len(name)-4] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // User 面板用户。
 type User struct {
-	ID        uint      `json:"id" gorm:"primaryKey"`
-	Username  string    `json:"username" gorm:"uniqueIndex;size:64"`
-	Password  string    `json:"-" gorm:"size:128"`
-	Role      string    `json:"role" gorm:"size:16;default:user;index"` // admin | user
-	Status    string    `json:"status" gorm:"size:16;default:enabled"`  // enabled | disabled
-	Avatar    string    `json:"avatar" gorm:"size:64;default:''"`       // 头像三态:空=默认首字母;a01..a12=预设键;/api/v1/avatars/<uid>.png=自定义上传
-	NavPrefs  *NavPrefs `json:"navPrefs" gorm:"serializer:json"`        // 菜单偏好,NULL=全默认
-	CreatedAt time.Time `json:"createdAt"`
+	ID         uint             `json:"id" gorm:"primaryKey"`
+	Username   string           `json:"username" gorm:"uniqueIndex;size:64"`
+	Password   string           `json:"-" gorm:"size:128"`
+	Role       string           `json:"role" gorm:"size:16;default:user;index"` // admin | user
+	Status     string           `json:"status" gorm:"size:16;default:enabled"`  // enabled | disabled
+	Avatar     string           `json:"avatar" gorm:"size:64;default:''"`       // 头像三态:空=默认首字母;a01..a12=预设键;/api/v1/avatars/<uid>.png=自定义上传
+	NavPrefs   *NavPrefs        `json:"navPrefs" gorm:"serializer:json"`        // 菜单偏好,NULL=全默认
+	Appearance *AppearancePrefs `json:"appearance" gorm:"serializer:json"`      // 外观偏好,NULL=全默认
+	CreatedAt  time.Time        `json:"createdAt"`
 }
 
 // App 应用实例(docker 模式或本地进程模式)。

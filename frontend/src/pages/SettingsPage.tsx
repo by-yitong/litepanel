@@ -1,17 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   KeyRound,
+  Palette,
   PanelLeft,
   Server,
   UserRound,
   Users,
   type LucideIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, qk } from '../api/client'
 import type { MeData } from '../api/types'
 import { AllSessionsPanel } from '../components/settings/AllSessionsPanel'
 import { ApiTokenSection } from '../components/settings/ApiTokenPanel'
+import { AppearanceCard } from '../components/settings/AppearanceCard'
 import { AppBindCard } from '../components/settings/AppBindCard'
 import { MenuSettingsCard } from '../components/settings/MenuSettingsCard'
 import { SessionsCard } from '../components/settings/SessionsCard'
@@ -26,16 +29,18 @@ import { cn } from '../lib/format'
 /**
  * 设置页分区(名实相符,不重复卡片):
  * - account 账号:身份(头像/用户名/角色)+ App 绑定 + 登录会话,所有用户
+ * - appearance 外观:模式/主题色/背景图/透明度/模糊,所有用户(?section=appearance 深链)
  * - apiToken API Token:Token 管理 + 写审批 + CLI/MCP 接入示例,所有用户
  * - users   用户管理:用户列表 + 全部会话,仅 admin
  * - menu    菜单设置:侧栏菜单顺序与可见性,所有用户
  * - system  系统信息:版本/端口/数据目录只读概览,仅 admin(GET /settings 为 admin-only)
  * 桌面端左侧二级导航 + 右侧内容,移动端导航横向滚动为顶部 pill 行。
  */
-type SettingsSection = 'account' | 'apiToken' | 'users' | 'menu' | 'system'
+type SettingsSection = 'account' | 'appearance' | 'apiToken' | 'users' | 'menu' | 'system'
 
 const SECTIONS: Array<{ key: SettingsSection; label: string; icon: LucideIcon; adminOnly?: boolean }> = [
   { key: 'account', label: '账号', icon: UserRound },
+  { key: 'appearance', label: '外观', icon: Palette },
   { key: 'apiToken', label: 'API Token', icon: KeyRound },
   { key: 'users', label: '用户管理', icon: Users, adminOnly: true },
   { key: 'menu', label: '菜单设置', icon: PanelLeft },
@@ -145,7 +150,16 @@ function RegistrationCard() {
 
 export default function SettingsPage() {
   const { me, isAdmin, isPending, error } = useMe()
+  const [searchParams] = useSearchParams()
   const [section, setSection] = useState<SettingsSection>('account')
+
+  // 深链 ?section=appearance(头像菜单「外观」入口):参数变化时切到对应分区
+  const sectionParam = searchParams.get('section')
+  useEffect(() => {
+    if (sectionParam && SECTIONS.some((s) => s.key === sectionParam)) {
+      setSection(sectionParam as SettingsSection)
+    }
+  }, [sectionParam])
 
   if (isPending) {
     return (
@@ -222,6 +236,8 @@ export default function SettingsPage() {
               <AppBindCard />
               <SessionsCard />
             </>
+          ) : active === 'appearance' ? (
+            <AppearanceCard />
           ) : active === 'apiToken' ? (
             <ApiTokenSection />
           ) : active === 'users' ? (

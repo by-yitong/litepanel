@@ -46,17 +46,22 @@ func (s *Server) authLogin(c *gin.Context) {
 }
 
 // authMe 当前用户信息(v0.5:{id, username, role};菜单偏好扩展:navPrefs,无偏好时为 null;
-// v0.14 头像扩展:avatar,未设置/查库失败时为空串 "",已设置为预设键 a01..a12)。
+// v0.14 头像扩展:avatar,未设置/查库失败时为空串 "",已设置为预设键 a01..a12;
+// 外观扩展:appearance,未设置时为 null(前端据此保留本地缓存/旧主题键做迁移),已设置时为规范化对象)。
 func (s *Server) authMe(c *gin.Context) {
 	viewer := viewerFrom(c)
 	var user model.User
 	var navPrefs *model.NavPrefs
+	var appearance *model.AppearancePrefs
 	avatar := ""
 	if err := s.Panel.DB.First(&user, viewer.ID).Error; err == nil {
 		navPrefs = user.NavPrefs
 		avatar = user.Avatar
+		if user.Appearance != nil {
+			appearance = user.Appearance.Normalize()
+		}
 	}
-	ok(c, gin.H{"id": viewer.ID, "username": viewer.Username, "role": viewer.Role, "navPrefs": navPrefs, "avatar": avatar})
+	ok(c, gin.H{"id": viewer.ID, "username": viewer.Username, "role": viewer.Role, "navPrefs": navPrefs, "avatar": avatar, "appearance": appearance})
 }
 
 // authLogout 退出登录:吊销当前会话(契约 2)。

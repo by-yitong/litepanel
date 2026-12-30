@@ -110,12 +110,35 @@ export interface NavPrefsPayload {
   hidden?: string[]
 }
 
+/** 外观模式:深色 / 浅色 / 跟随系统 */
+export type AppearanceMode = 'dark' | 'light' | 'system'
+
+/** 按用户外观偏好(契约 docs/api/me-appearance.md) */
+export interface AppearancePrefs {
+  mode: AppearanceMode
+  /** 主题色 #rrggbb */
+  accent: string
+  /** 空=无背景;http(s) 外链;/api/v1/backgrounds/<uid>.jpg=上传 */
+  bgImage: string
+  /** 卡片/侧栏不透明度 40~100(%) */
+  cardOpacity: number
+  /** 毛玻璃模糊 0~24(px) */
+  blur: number
+}
+
+/** PUT /me/appearance 请求体:字段全可选,部分合并 */
+export type AppearancePayload = Partial<AppearancePrefs>
+
 export interface MeData {
   id: number
   username: string
   role: UserRole
   /** v0.10:菜单偏好(未设置 = null) */
   navPrefs: NavPrefs | null
+  /** 头像三态:空=默认首字母;a01..a12=预设键;/api/v1/avatars/<uid>.png=自定义上传 */
+  avatar?: string
+  /** 外观偏好(未设置 = null,前端保留本地缓存/旧主题键迁移) */
+  appearance: AppearancePrefs | null
 }
 
 // ---------- Dashboard ----------

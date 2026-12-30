@@ -4,6 +4,8 @@
  */
 import type {
   AdminSessionInfo,
+  AppearancePayload,
+  AppearancePrefs,
   ApiTokenInfo,
   App,
   AppBindPendingData,
@@ -478,6 +480,19 @@ export const api = {
   myPreferences: () => request<NavPrefs>('/me/preferences'),
   updateMyPreferences: (payload: NavPrefsPayload) =>
     request<NavPrefs>('/me/preferences', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  // Me appearance(按用户外观:模式/主题色/背景图/透明度/模糊,所有登录用户)
+  myAppearance: () => request<AppearancePrefs>('/me/appearance'),
+  updateMyAppearance: (payload: AppearancePayload) =>
+    request<AppearancePrefs>('/me/appearance', { method: 'PUT', body: JSON.stringify(payload) }),
+  /** 上传背景图(base64,≤8MB);成功返回新 bgImage 与完整外观 */
+  uploadBackground: (data: string, mime: string) =>
+    post('/me/background', { data, mime }) as Promise<{ bgImage: string; appearance: AppearancePrefs }>,
+  /** 清除背景(外链/上传均清);返回清除后的完整外观 */
+  clearBackground: () =>
+    request<AppearancePrefs>('/me/background', { method: 'DELETE' }),
+  /** 带 token 拉取站内背景图字节(CSS 背景无法携带 Authorization,前端转 blob URL) */
+  backgroundBlob: (path: string) => apiBlob(path.replace(/^\/api\/v1/, '')),
 
   // Docker 扩展(v0.10,admin-only;DELETE 路径参数一律 encodeURIComponent)
   dockerImages: () => request<DockerImageList>('/docker/images'),
