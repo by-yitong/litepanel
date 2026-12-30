@@ -191,8 +191,9 @@ export function AppBindCard() {
                   </div>
                   <IconButton
                     label={`解绑 ${device.deviceName || '该设备'}`}
+                    tone="danger"
                     onClick={() => setUnbindTarget(device)}
-                    className="shrink-0 text-danger-ink"
+                    className="shrink-0"
                   >
                     <Unlink className="size-4" />
                   </IconButton>

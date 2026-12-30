@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { LogOut, Smartphone } from 'lucide-react'
+import { LogOut, Search, Smartphone } from 'lucide-react'
 import { useState } from 'react'
 import { api, qk } from '../../api/client'
 import type { SessionInfo } from '../../api/types'
@@ -21,6 +21,7 @@ export function SessionsCard() {
   const { toast } = useToast()
   const sessionsQuery = useQuery({ queryKey: qk.sessions, queryFn: api.sessions })
   const [revokeTarget, setRevokeTarget] = useState<SessionInfo | null>(null)
+  const [keyword, setKeyword] = useState('')
 
   const revokeMutation = useMutation({
     mutationFn: (session: SessionInfo) => api.revokeSession(session.id),
@@ -37,11 +38,33 @@ export function SessionsCard() {
   })
 
   const sessions = sessionsQuery.data ?? []
+  const kw = keyword.trim().toLowerCase()
+  const filtered = kw
+    ? sessions.filter((s) =>
+        [s.deviceName, s.deviceType].some((v) => v?.toLowerCase().includes(kw)),
+      )
+    : sessions
 
   return (
     <Card className="overflow-hidden">
       <CardHeader
         title="登录会话"
+        actions={
+          <div className="relative w-44 sm:w-52">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+              aria-hidden
+            />
+            <input
+              type="search"
+              className="lp-input h-9 pl-8"
+              placeholder="搜索设备"
+              aria-label="搜索登录会话"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+          </div>
+        }
       />
       {sessionsQuery.isPending ? (
         <SkeletonRows rows={3} />
@@ -55,10 +78,12 @@ export function SessionsCard() {
           icon={Smartphone}
           title="暂无登录会话"
         />
+      ) : filtered.length === 0 ? (
+        <EmptyState icon={Search} title="没有匹配的会话" />
       ) : (
-        <div className="overflow-x-auto">
+        <div className="max-h-[21rem] overflow-y-auto overflow-x-auto">
           <DataTable
-            data={sessions}
+            data={filtered}
             rowKey={(session) => session.id}
             columns={[
               {

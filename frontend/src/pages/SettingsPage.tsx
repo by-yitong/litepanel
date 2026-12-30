@@ -13,11 +13,9 @@ import type { MeData } from '../api/types'
 import { AllSessionsPanel } from '../components/settings/AllSessionsPanel'
 import { ApiTokenSection } from '../components/settings/ApiTokenPanel'
 import { AppBindCard } from '../components/settings/AppBindCard'
-import { ChangePasswordDialog } from '../components/settings/ChangePasswordDialog'
 import { MenuSettingsCard } from '../components/settings/MenuSettingsCard'
 import { SessionsCard } from '../components/settings/SessionsCard'
 import { Badge } from '../components/ui/Badge'
-import { Button } from '../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
 import { Skeleton, SkeletonRows } from '../components/ui/Skeleton'
 import { Switch } from '../components/ui/Switch'
@@ -27,7 +25,7 @@ import { cn } from '../lib/format'
 
 /**
  * 设置页分区(名实相符,不重复卡片):
- * - account 账号:身份(头像/用户名/角色)+ 修改密码 + App 绑定 + 登录会话,所有用户
+ * - account 账号:身份(头像/用户名/角色)+ App 绑定 + 登录会话,所有用户
  * - apiToken API Token:Token 管理 + 写审批 + CLI/MCP 接入示例,所有用户
  * - users   用户管理:用户列表 + 全部会话,仅 admin
  * - menu    菜单设置:侧栏菜单顺序与可见性,所有用户
@@ -63,25 +61,6 @@ function ProfileCard({ me }: { me: MeData }) {
           </Badge>
         </div>
       </CardBody>
-    </Card>
-  )
-}
-
-/** 修改密码行:只留标题 + 按钮,表单收进弹窗(与顶栏头像菜单共用) */
-function PasswordCard() {
-  const [open, setOpen] = useState(false)
-  return (
-    <Card>
-      <CardHeader
-        title="修改密码"
-        actions={
-          <Button variant="primary" onClick={() => setOpen(true)}>
-            <KeyRound className="size-4" />
-            修改密码
-          </Button>
-        }
-      />
-      <ChangePasswordDialog open={open} onClose={() => setOpen(false)} />
     </Card>
   )
 }
@@ -240,7 +219,6 @@ export default function SettingsPage() {
           {active === 'account' ? (
             <>
               <ProfileCard me={me} />
-              <PasswordCard />
               <AppBindCard />
               <SessionsCard />
             </>
