@@ -346,6 +346,7 @@ export const api = {
   authStatus: () => request<AuthStatus>('/auth/status'),
   setup: (payload: SetupPayload) => post('/auth/setup', payload) as Promise<TokenData>,
   login: (payload: LoginPayload) => post('/auth/login', payload) as Promise<TokenData>,
+  register: (payload: LoginPayload) => post('/auth/register', payload) as Promise<TokenData>,
   /** v0.13:吊销当前会话(退出登录时 fire-and-forget 调用,失败不阻塞本地登出) */
   logout: () => post('/auth/logout') as Promise<{ ok: boolean }>,
   me: () => request<MeData>('/auth/me'),
@@ -517,6 +518,11 @@ export const api = {
 
   // Settings
   settings: () => request<Settings>('/settings'),
+  updateRegisterSetting: (allowRegister: boolean) =>
+    request<{ allowRegister: boolean }>('/settings/register', {
+      method: 'PUT',
+      body: JSON.stringify({ allowRegister }),
+    }),
   changePassword: (payload: PasswordPayload) => post('/settings/password', payload) as Promise<null>,
 
   // API Token 与写审批(AI 操作;仅本人,admin 也只管自己的)

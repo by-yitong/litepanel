@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Server) authStatus(c *gin.Context) {
-	ok(c, gin.H{"initialized": s.Panel.Auth.Initialized()})
+	ok(c, gin.H{"initialized": s.Panel.Auth.Initialized(), "allowRegister": s.Panel.Settings.RegistrationAllowed()})
 }
 
 func (s *Server) authSetup(c *gin.Context) {

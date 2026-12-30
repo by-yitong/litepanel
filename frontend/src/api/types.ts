@@ -11,6 +11,8 @@ export interface Envelope<T> {
 
 export interface AuthStatus {
   initialized: boolean
+  /** 后台是否开放自助注册(关闭时登录页不显示注册入口) */
+  allowRegister: boolean
 }
 
 export interface TokenData {
@@ -547,6 +549,7 @@ export interface Settings {
   dataDir: string
   serverPort: number
   panelVersion: string
+  allowRegister: boolean
 }
 
 export interface PasswordPayload {

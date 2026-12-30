@@ -57,6 +57,7 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	v1.GET("/auth/status", s.authStatus)
 	v1.POST("/auth/setup", s.authSetup)
 	v1.POST("/auth/login", s.authLogin)
+	v1.POST("/auth/register", s.authRegister) // 自助注册(后台开关控制,默认关闭)
 	// v0.13 扫码协议(契约见 docs/api/auth.md;修订:app-bind 两段式授权)
 	// App 扫码绑定(公开):提交 ticket 建待批请求 / 轮询批准结果
 	v1.POST("/auth/app-bind", s.authAppBind)
@@ -174,6 +175,7 @@ func NewRouter(panel *service.Panel) *gin.Engine {
 	admin.POST("/websites/php-fpm/operations", s.phpFPMOperate)
 	admin.GET("/websites/php-fpm/logs", s.phpFPMLogs)
 	admin.GET("/settings", s.getSettings)
+	admin.PUT("/settings/register", s.updateRegisterSetting)
 	// v0.13 全站设备会话管理(admin-only,契约见 docs/api/auth.md)
 	admin.GET("/auth/admin/sessions", s.adminListSessions)
 	admin.DELETE("/auth/admin/sessions/:id", s.adminRevokeSession)

@@ -12,6 +12,17 @@ type setupRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
+type registerRequest struct {
+	Username   string `json:"username" binding:"required"`
+	Password   string `json:"password" binding:"required"`
+	DeviceName string `json:"deviceName"`
+	DeviceType string `json:"deviceType"`
+}
+
+type updateRegisterSettingRequest struct {
+	AllowRegister *bool `json:"allowRegister" binding:"required"`
+}
+
 type loginRequest struct {
 	Username   string `json:"username" binding:"required"`
 	Password   string `json:"password" binding:"required"`

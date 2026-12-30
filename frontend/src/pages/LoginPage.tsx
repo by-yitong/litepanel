@@ -17,7 +17,7 @@ const FEATURES = [
   { icon: Container, title: '容器与任务' },
 ] as const
 
-type LoginMode = 'password' | 'qr'
+type LoginMode = 'password' | 'qr' | 'register'
 
 /** 扫码面板阶段:creating=申请 qrId / waiting / scanned / expired / failed=创建失败 */
 type QrPhase = 'creating' | 'waiting' | 'scanned' | 'expired' | 'failed'
@@ -150,6 +150,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState<LoginMode>('password')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -191,6 +192,40 @@ export default function LoginPage() {
     }
   }
 
+  const allowRegister = Boolean(status?.allowRegister)
+
+  const onRegister = async (e: FormEvent) => {
+    e.preventDefault()
+    setFormError(null)
+    if (!username.trim() || !password) {
+      setFormError('请输入用户名与密码')
+      return
+    }
+    if (password.length < 8) {
+      setFormError('密码长度至少 8 位')
+      return
+    }
+    if (confirm !== password) {
+      setFormError('两次输入的密码不一致')
+      return
+    }
+    setSubmitting(true)
+    try {
+      const { token } = await api.register({
+        username: username.trim(),
+        password,
+        deviceName: describeDevice(),
+        deviceType: 'web',
+      })
+      setToken(token)
+      navigate('/', { replace: true })
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : '注册失败,请重试')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <div className="flex min-h-full">
       {/* 品牌栏(墨色,与面板侧栏同源):窄屏隐藏 */}
@@ -221,7 +256,7 @@ export default function LoginPage() {
                 <p className="text-sm font-semibold text-slate-900">LitePanel</p>
               </div>
             </div>
-            <h1 className="text-lg font-semibold text-slate-900">登录</h1>
+            <h1 className="text-lg font-semibold text-slate-900">{mode === 'register' ? '注册' : '登录'}</h1>
           </div>
           <Tabs value={mode} onValueChange={(v) => setMode(v as LoginMode)}>
             <TabsList aria-label="登录方式" className="mb-5 w-full rounded-lg bg-canvas p-1">
@@ -231,6 +266,11 @@ export default function LoginPage() {
               <TabsTrigger value="qr" className="flex-1 justify-center">
                 扫码登录
               </TabsTrigger>
+              {allowRegister ? (
+                <TabsTrigger value="register" className="flex-1 justify-center">
+                  注册
+                </TabsTrigger>
+              ) : null}
             </TabsList>
           </Tabs>
           {mode === 'password' ? (
@@ -253,6 +293,38 @@ export default function LoginPage() {
               <FormError message={formError} />
               <Button type="submit" variant="primary" className="w-full" loading={submitting}>
                 登录
+              </Button>
+            </form>
+          ) : mode === 'register' && allowRegister ? (
+            <form onSubmit={onRegister} noValidate className="space-y-4">
+              <TextField
+                label="用户名"
+                name="register-username"
+                autoComplete="username"
+                placeholder="3-32 字符,小写字母或下划线开头"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+              <TextField
+                label="密码"
+                name="register-password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="至少 8 个字符"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <TextField
+                label="确认密码"
+                name="register-confirm"
+                type="password"
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+              <FormError message={formError} />
+              <Button type="submit" variant="primary" className="w-full" loading={submitting}>
+                注册
               </Button>
             </form>
           ) : (

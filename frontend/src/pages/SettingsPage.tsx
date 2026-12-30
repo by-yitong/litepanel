@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
   KeyRound,
@@ -22,6 +22,7 @@ import { Button } from '../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
 import { FormError, TextField } from '../components/ui/Field'
 import { Skeleton, SkeletonRows } from '../components/ui/Skeleton'
+import { Switch } from '../components/ui/Switch'
 import { UsersPanel } from '../components/users/UsersPanel'
 import { useMe } from '../hooks/useMe'
 import { cn } from '../lib/format'
@@ -214,6 +215,41 @@ function SystemInfoCard() {
   )
 }
 
+/** 允许用户注册开关卡(仅 admin,「用户管理」分区):默认关闭,开启后登录页出现注册入口 */
+function RegistrationCard() {
+  const queryClient = useQueryClient()
+  const settingsQuery = useQuery({ queryKey: qk.settings, queryFn: api.settings })
+  const allowRegister = Boolean(settingsQuery.data?.allowRegister)
+  const mutation = useMutation({
+    mutationFn: (next: boolean) => api.updateRegisterSetting(next),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.settings })
+      void queryClient.invalidateQueries({ queryKey: qk.authStatus })
+    },
+  })
+  return (
+    <Card>
+      <CardHeader title="用户注册" />
+      <CardBody>
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-sm font-medium text-slate-900">允许用户注册</p>
+          <Switch
+            checked={allowRegister}
+            label="允许用户注册"
+            disabled={settingsQuery.isPending || mutation.isPending}
+            onChange={(next) => mutation.mutate(next)}
+          />
+        </div>
+        {mutation.isError ? (
+          <p className="mt-3 text-sm text-danger-ink">
+            保存失败:{mutation.error instanceof Error ? mutation.error.message : '未知错误'}
+          </p>
+        ) : null}
+      </CardBody>
+    </Card>
+  )
+}
+
 export default function SettingsPage() {
   const { me, isAdmin, isPending, error } = useMe()
   const [section, setSection] = useState<SettingsSection>('account')
@@ -298,6 +334,7 @@ export default function SettingsPage() {
             <ApiTokenSection />
           ) : active === 'users' ? (
             <>
+              <RegistrationCard />
               <UsersPanel />
               <AllSessionsPanel />
             </>
