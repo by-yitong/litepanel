@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Cable, Database, Plus } from 'lucide-react'
+import { ArrowLeft, Cable, Database, Plus, ServerCog } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useMe } from '../../../hooks/useMe'
@@ -374,6 +374,12 @@ export function PgTab() {
                 连接信息
               </Button>
             ) : null}
+            {isAdmin ? (
+              <Button size="sm" variant="secondary" onClick={openGrid}>
+                <ServerCog className="size-3.5" />
+                管理远程数据库
+              </Button>
+            ) : null}
           </div>
         </header>
 
@@ -395,7 +401,6 @@ export function PgTab() {
           test={testQuery}
           onClose={closeInfo}
           onOpenConnInfo={activeServer.kind === 'local' ? () => openConnInfo(activeServer) : undefined}
-          onManageRemote={isAdmin ? openGrid : undefined}
         />
 
         {connTarget ? (
