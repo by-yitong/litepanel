@@ -1,26 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  CheckCircle2,
   KeyRound,
   PanelLeft,
-  Save,
   Server,
   UserRound,
   Users,
   type LucideIcon,
 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { api, qk } from '../api/client'
 import type { MeData } from '../api/types'
 import { AllSessionsPanel } from '../components/settings/AllSessionsPanel'
 import { ApiTokenSection } from '../components/settings/ApiTokenPanel'
 import { AppBindCard } from '../components/settings/AppBindCard'
+import { ChangePasswordDialog } from '../components/settings/ChangePasswordDialog'
 import { MenuSettingsCard } from '../components/settings/MenuSettingsCard'
 import { SessionsCard } from '../components/settings/SessionsCard'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
-import { FormError, TextField } from '../components/ui/Field'
 import { Skeleton, SkeletonRows } from '../components/ui/Skeleton'
 import { Switch } from '../components/ui/Switch'
 import { UsersPanel } from '../components/users/UsersPanel'
@@ -69,105 +67,21 @@ function ProfileCard({ me }: { me: MeData }) {
   )
 }
 
-/** 设置项行:左标签右控件(窄屏标签在上);错误文案对齐控件列 */
-const ROW_CLASS =
-  'sm:grid sm:grid-cols-[6.5rem_minmax(0,24rem)] sm:items-center sm:gap-x-4 [&_.lp-label]:sm:mb-0 [&_.lp-error-text]:sm:col-start-2'
-
-/** 修改密码卡(admin 与普通用户共用,仅出现在「账号」分区) */
+/** 修改密码行:只留标题 + 按钮,表单收进弹窗(与顶栏头像菜单共用) */
 function PasswordCard() {
-  const [oldPassword, setOldPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [errors, setErrors] = useState<{ oldPassword?: string; newPassword?: string; confirm?: string }>({})
-  const [formError, setFormError] = useState<string | null>(null)
-
-  const passwordMutation = useMutation({
-    mutationFn: () => api.changePassword({ oldPassword, newPassword }),
-    onSuccess: () => {
-      // 表单清空即为保存成功的可见反馈,不发成功 toast
-      setOldPassword('')
-      setNewPassword('')
-      setConfirm('')
-      setErrors({})
-      setFormError(null)
-    },
-    onError: (err) => {
-      setFormError(err instanceof Error ? err.message : '修改失败,请重试')
-    },
-  })
-
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault()
-    setFormError(null)
-    const next: typeof errors = {}
-    if (!oldPassword) next.oldPassword = '请输入当前密码'
-    if (newPassword.length < 8) next.newPassword = '新密码至少 8 个字符'
-    if (confirm !== newPassword) next.confirm = '两次输入的新密码不一致'
-    setErrors(next)
-    if (Object.keys(next).length > 0) return
-    passwordMutation.mutate()
-  }
-
+  const [open, setOpen] = useState(false)
   return (
     <Card>
-      <CardHeader title="修改密码" />
-      <CardBody>
-        <form onSubmit={onSubmit} noValidate className="space-y-4">
-          <TextField
-            label="当前密码"
-            name="old-password"
-            type="password"
-            autoComplete="current-password"
-            value={oldPassword}
-            error={errors.oldPassword}
-            onChange={(e) => setOldPassword(e.target.value)}
-            className={ROW_CLASS}
-          />
-          <TextField
-            label="新密码"
-            name="new-password"
-            type="password"
-            autoComplete="new-password"
-            placeholder="至少 8 个字符"
-            value={newPassword}
-            error={errors.newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            className={ROW_CLASS}
-          />
-          <TextField
-            label="确认新密码"
-            name="confirm-password"
-            type="password"
-            autoComplete="new-password"
-            value={confirm}
-            error={errors.confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            className={ROW_CLASS}
-          />
-          <FormError message={formError} />
-          {/* 保存按钮与控件列右边缘对齐,位置在各卡片间一致 */}
-          <div className="flex items-center justify-end gap-3 sm:grid sm:grid-cols-[6.5rem_minmax(0,24rem)] sm:gap-x-4">
-            {passwordMutation.isSuccess ? (
-              <p
-                className="flex items-center gap-1.5 text-xs text-ok-ink sm:col-start-2 sm:row-start-1 sm:justify-self-start"
-                role="status"
-              >
-                <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
-                其他设备已全部退出登录
-              </p>
-            ) : null}
-            <Button
-              type="submit"
-              variant="primary"
-              loading={passwordMutation.isPending}
-              className="sm:col-start-2 sm:row-start-1 sm:justify-self-end"
-            >
-              <Save className="size-4" />
-              保存新密码
-            </Button>
-          </div>
-        </form>
-      </CardBody>
+      <CardHeader
+        title="修改密码"
+        actions={
+          <Button variant="primary" onClick={() => setOpen(true)}>
+            <KeyRound className="size-4" />
+            修改密码
+          </Button>
+        }
+      />
+      <ChangePasswordDialog open={open} onClose={() => setOpen(false)} />
     </Card>
   )
 }

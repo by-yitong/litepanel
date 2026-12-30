@@ -1,11 +1,12 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
-import { RefreshCw, ScanLine } from 'lucide-react'
+import { RefreshCw, ScanLine, Smartphone, Unlink } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { api, ApiError } from '../../api/client'
-import type { AppBindRequest, AppTicketData } from '../../api/types'
+import { api, ApiError, qk } from '../../api/client'
+import type { AppBindRequest, AppTicketData, SessionInfo } from '../../api/types'
 import { formatRelativeTime } from '../../lib/format'
-import { Button } from '../ui/Button'
+import { Button, IconButton } from '../ui/Button'
+import { DeviceIcon } from './DeviceIcon'
 import { Card, CardBody, CardHeader } from '../ui/Card'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { useToast } from '../ui/Toast'
@@ -20,6 +21,12 @@ const POLL_MS = 2000
  */
 export function AppBindCard() {
   const { toast } = useToast()
+  const queryClient = useQueryClient()
+  /** 待解绑设备(确认弹窗) */
+  const [unbindTarget, setUnbindTarget] = useState<SessionInfo | null>(null)
+  // 已绑定 App 设备 = 本人未吊销会话中 deviceType=app 的记录(绑定时即建会话)
+  const sessionsQuery = useQuery({ queryKey: qk.sessions, queryFn: api.sessions })
+  const appDevices = (sessionsQuery.data ?? []).filter((d) => d.deviceType === 'app')
   const [ticket, setTicket] = useState<AppTicketData | null>(null)
   const [error, setError] = useState<string | null>(null)
   /** 二维码已随决策消费,提示重新生成 */
@@ -79,6 +86,7 @@ export function AppBindCard() {
           : `已拒绝 ${vars.request.deviceName}`,
         vars.approve ? 'success' : 'info',
       )
+      void queryClient.invalidateQueries({ queryKey: qk.sessions })
       // 决策即消费原 ticket:停轮询并切换为「请重新生成」
       setTicket(null)
       setConsumed(true)
@@ -93,6 +101,16 @@ export function AppBindCard() {
         toast(err instanceof Error ? err.message : '操作失败,请重试', 'error')
       }
     },
+  })
+
+  const unbindMutation = useMutation({
+    mutationFn: (device: SessionInfo) => api.revokeSession(device.id),
+    onSuccess: (_data, device) => {
+      toast(`已解绑 ${device.deviceName || '该设备'}`, 'success')
+      setUnbindTarget(null)
+      void queryClient.invalidateQueries({ queryKey: qk.sessions })
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : '解绑失败,请重试', 'error'),
   })
 
   const handleDecide = (approve: boolean) => {
@@ -119,7 +137,7 @@ export function AppBindCard() {
 
   return (
     <Card>
-      <CardHeader title="App 绑定" />
+      <CardHeader title="App 绑定" actions={generateButton} />
       <CardBody>
         {error ? <p className="mb-3 text-sm text-danger-ink">{error}</p> : null}
         {ticket ? (
@@ -128,23 +146,65 @@ export function AppBindCard() {
             <div className="shrink-0 rounded-xl bg-white p-3 shadow-xs">
               <QRCodeSVG value={qrValue} size={168} />
             </div>
-            <div className="min-w-0 space-y-3">
-              <p className="text-sm leading-relaxed text-slate-500">
-                用 LitePanel App 扫码绑定,扫码后在弹窗中确认。5 分钟内有效,仅可用一次。
-              </p>
-              {generateButton}
-            </div>
+            <p className="min-w-0 text-sm leading-relaxed text-slate-500">
+              用 LitePanel App 扫码绑定,扫码后在弹窗中确认。5 分钟内有效,仅可用一次。
+            </p>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 text-sm leading-relaxed text-slate-500">
-              {consumed
-                ? '二维码已被使用,请重新生成。'
-                : '用 LitePanel App 扫码绑定。5 分钟内有效,仅可用一次。'}
-            </p>
-            {generateButton}
-          </div>
+          <p className="text-sm leading-relaxed text-slate-500">
+            {consumed
+              ? '二维码已被使用,请重新生成。'
+              : '用 LitePanel App 扫码绑定。5 分钟内有效,仅可用一次。'}
+          </p>
         )}
+
+        {/* 已绑定设备列表 */}
+        <div className="mt-5">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
+            <Smartphone className="size-4 text-slate-400" aria-hidden />
+            已绑定设备
+            {appDevices.length > 0 ? (
+              <span className="text-xs font-normal text-slate-400">{appDevices.length} 台</span>
+            ) : null}
+          </p>
+          {sessionsQuery.isPending ? (
+            <p className="mt-3 text-sm text-slate-400">加载中…</p>
+          ) : sessionsQuery.isError ? (
+            <p className="mt-3 text-sm text-danger-ink">
+              设备列表加载失败:
+              {sessionsQuery.error instanceof Error ? sessionsQuery.error.message : '未知错误'}
+            </p>
+          ) : appDevices.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-400">暂无已绑定设备</p>
+          ) : (
+            <ul className="mt-2 space-y-1">
+              {appDevices.map((device) => (
+                <li
+                  key={device.id}
+                  className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors duration-150 ease-out hover:bg-slate-50"
+                >
+                  <DeviceIcon deviceType={device.deviceType} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-900">
+                      {device.deviceName || '未知设备'}
+                    </p>
+                    <p className="truncate text-xs text-slate-400">
+                      绑定于 {formatRelativeTime(device.createdAt)} · 最近活跃{' '}
+                      {formatRelativeTime(device.lastSeenAt)}
+                    </p>
+                  </div>
+                  <IconButton
+                    label={`解绑 ${device.deviceName || '该设备'}`}
+                    onClick={() => setUnbindTarget(device)}
+                    className="shrink-0 text-danger-ink"
+                  >
+                    <Unlink className="size-4" />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </CardBody>
 
       {/* 绑定授权弹窗:确认=允许,取消/关闭=拒绝;决策请求期间保持开窗(loading) */}
@@ -161,6 +221,23 @@ export function AppBindCard() {
         loading={decideMutation.isPending}
         onConfirm={() => handleDecide(true)}
         onClose={() => handleDecide(false)}
+      />
+
+      {/* 解绑确认:吊销该设备会话,App 需重新扫码绑定 */}
+      <ConfirmDialog
+        open={unbindTarget !== null}
+        title="解绑设备"
+        description={
+          unbindTarget
+            ? `解绑「${unbindTarget.deviceName || '该设备'}」后,该设备将退出登录,需重新扫码绑定。`
+            : undefined
+        }
+        confirmText="解绑"
+        loading={unbindMutation.isPending}
+        onConfirm={() => {
+          if (unbindTarget) unbindMutation.mutate(unbindTarget)
+        }}
+        onClose={() => setUnbindTarget(null)}
       />
     </Card>
   )

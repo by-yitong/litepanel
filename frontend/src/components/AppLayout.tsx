@@ -1,5 +1,5 @@
 import { Dialog as DialogPrimitive, DropdownMenu } from 'radix-ui'
-import { ChevronDown, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
+import { ChevronDown, KeyRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
 import { Suspense, useCallback, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, clearToken } from '../api/client'
@@ -7,6 +7,7 @@ import { useMe } from '../hooks/useMe'
 import { cn } from '../lib/format'
 import { mergeNav, NAV_ITEMS, type NavItem } from '../lib/nav'
 import { BrandLogo } from './BrandLogo'
+import { ChangePasswordDialog } from './settings/ChangePasswordDialog'
 import { TasksBadge } from './tasks/TasksBadge'
 import { Badge } from './ui/Badge'
 import { Button } from './ui/Button'
@@ -86,6 +87,7 @@ export function AppLayout() {
   const { me, isAdmin } = useMe()
   const { theme, toggle } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed)
 
   const toggleSidebar = useCallback(() => {
@@ -322,6 +324,13 @@ export function AppLayout() {
                     <span className="min-w-0 truncate">{theme === 'dark' ? '浅色模式' : '深色模式'}</span>
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
+                    onSelect={() => setPasswordOpen(true)}
+                    className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-slate-700 outline-none data-[highlighted]:bg-raised-hover"
+                  >
+                    <KeyRound className="size-3.5 shrink-0" aria-hidden />
+                    <span className="min-w-0 truncate">修改密码</span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
                     onSelect={handleLogout}
                     className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-danger-ink outline-none data-[highlighted]:bg-raised-hover"
                   >
@@ -333,6 +342,8 @@ export function AppLayout() {
             </DropdownMenu.Root>
           </div>
         </header>
+
+        <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
 
         <main className="lp-scroll min-w-0 flex-1 overflow-x-clip overflow-y-auto p-4 lg:px-6 lg:py-5">
           {/* 页面级 Suspense 必须在布局内部:懒加载 fallback 只替换内容区,侧边栏不卸载 */}
